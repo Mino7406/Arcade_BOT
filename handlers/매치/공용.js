@@ -15,7 +15,7 @@ const {
 const { awardMatchCompletionXp, announceLevelUp } = require('../레벨/레벨링');
 const { KST_OFFSET_MS } = require('../공통/시간');
 const { ADMIN_IDS, STEAM_EMOJI_ID } = require('../../config');
-const { logSystem, logError } = require('../공통/로그');
+const { logAction, logSystem, logError } = require('../공통/로그');
 const { writeJsonIfChanged } = require('../공통/저장');
 const { isDmEnabled } = require('./DM설정');
 const { card, payload, text, messageText, footerSide, COLORS, clipLines, emojiUrl, customEmojiId } = require('../공통/카드');
@@ -424,7 +424,7 @@ function buildNotifyModal(type, matchMsgId, notifyAt, is12h, onClose = false) {
 // 카드·버튼에 보여 줄 알림 시점: 알림 시각이 이미 지나 마감 때 바로 보내는 알림은 시각 대신 "마감 시 발송",
 // 일시를 보고 봇이 잡은 알림(일시 10분 전)은 시각 뒤에 "(자동)", 주최자가 직접 적은 시각은 그대로.
 function notifyWhenText(data) {
-  if (data?.notifyOnClose) return data.notifyAuto ? '마감 시 발송 (자동)' : '마감 시 발송';
+  if (data?.notifyOnClose) return data.notifyAuto ? '자동 · 마감 시 발송' : '마감 시 발송';
   const when = formatNotifyTimeSmart(data.notifyAt, data.notify12h);
   return data?.notifyAuto ? `${when} (자동)` : when;
 }
@@ -647,11 +647,8 @@ function getCancelledDeletions(client) {
   return getClientMap(client, 'cancelledDeletions');
 }
 
-// 취소된(🔴 취소됨) 임베드를 취소 시각(cancelledAt) 기준 CANCELLED_DELETE_DELAY_MS 후 자동 삭제한다.
-// 취소는 마감(closed)과 달리 재개(마감 해제) 개념이 없는 종결 상태이므로,
-// autoClose 토글과 무관하게 항상 예약한다. naejeonMatches/mojipMatches에는
-// 이미 취소 시점에 매치가 제거되어 있어(활성 매치 관리 로직과 뒤섞이지 않도록)
-// 별도의 client.cancelledDeletions에 채널/취소 시각만 기록해 추적한다.
+// 취소된(🔴 취소됨) 임베드는 취소 시각(cancelledAt) 기준 지연시간 후 자동 삭제한다.
+// 취소 삭제 예약은 client.cancelledDeletions에서 추적하고, 복구용 매치 스냅샷은 match-recovery.json에서 별도로 관리한다.
 // deleteAt이 아닌 cancelledAt을 원본으로 저장해두면, 지연시간(CANCELLED_DELETE_DELAY_MS)이
 // 나중에 또 바뀌더라도 재시작 시 항상 최신 지연시간 기준으로 다시 계산된다.
 function scheduleCancelledDelete(client, msgId, channelId, cancelledAt = Date.now(), title = null) {
@@ -662,6 +659,7 @@ function scheduleCancelledDelete(client, msgId, channelId, cancelledAt = Date.no
   setTimeout(async () => {
     if (!getCancelledDeletions(client).has(msgId)) return;
     getCancelledDeletions(client).delete(msgId);
+    saveNow(client);
     try {
       const channel = client.channels.cache.get(channelId) || await client.channels.fetch(channelId).catch(() => null);
       const message = channel && await channel.messages.fetch(msgId).catch(() => null);
@@ -1255,6 +1253,7 @@ function buildCancelComponents(type) {
 // 파일명 N-M.json은 이 파일이 담는 두 매치 타입, 내전(N)/모집(M)의 앞글자를 딴 것.
 const DB_DIR  = path.join(__dirname, '..', '..', 'DB');
 const DB_PATH = path.join(DB_DIR, 'N-M.json');
+const MATCH_RECOVERY_PATH = path.join(DB_DIR, 'match-recovery.json');
 
 fs.mkdirSync(DB_DIR, { recursive: true });
 
@@ -1262,6 +1261,84 @@ fs.mkdirSync(DB_DIR, { recursive: true });
 function matchToJSON(match) {
   const { message, data, _autoEndTimer, _notifyTimer, ...rest } = match;
   return JSON.stringify({ ...rest, data: data || {} });
+}
+
+function getMatchRecoveries(client) {
+  return getClientMap(client, 'matchRecoveries');
+}
+
+function saveMatchRecoveries(client) {
+  const rows = [...getMatchRecoveries(client)].map(([messageId, entry]) => ({
+    message_id: messageId,
+    channel_id: entry.channelId,
+    type: entry.type,
+    saved_at: entry.savedAt,
+    reason: entry.reason,
+    match: entry.match,
+  }));
+  writeJsonIfChanged(MATCH_RECOVERY_PATH, rows);
+}
+
+function addMatchRecovery(client, type, messageId, channelId, match, savedAt = Date.now(), reason = 'cancelled') {
+  const recoveries = getMatchRecoveries(client);
+  const latestSavedAt = Math.max(0, ...[...recoveries.values()].map(entry => entry.savedAt || 0));
+  savedAt = Math.max(savedAt, latestSavedAt + 1);
+  recoveries.set(messageId, {
+    type,
+    channelId,
+    savedAt,
+    reason,
+    match: JSON.parse(matchToJSON(match)),
+  });
+  const newest = [...recoveries.entries()]
+    .map((entry, index) => ({ entry, index }))
+    .sort((a, b) => b.entry[1].savedAt - a.entry[1].savedAt || b.index - a.index)
+    .map(item => item.entry)
+    .slice(0, 10);
+  recoveries.clear();
+  for (const [id, entry] of newest) recoveries.set(id, entry);
+  saveMatchRecoveries(client);
+}
+
+function removeMatchRecovery(client, messageId) {
+  const recoveries = getMatchRecoveries(client);
+  if (!recoveries.delete(messageId)) return;
+  try {
+    saveMatchRecoveries(client);
+  } catch (err) {
+    console.error('내전/모집 복구 저장 파일 갱신 실패:', err);
+    logError('저장 오류', `내전/모집 복구 기록 제거 실패 (${messageId})`, err);
+  }
+}
+
+function loadMatchRecoveries(client) {
+  try {
+    if (!fs.existsSync(MATCH_RECOVERY_PATH)) return;
+    const rows = JSON.parse(fs.readFileSync(MATCH_RECOVERY_PATH, 'utf8'));
+    if (!Array.isArray(rows)) throw new Error('복구 기록 형식이 배열이 아닙니다.');
+    const recoveries = getMatchRecoveries(client);
+    for (const row of rows) {
+      if (!row?.message_id || !row?.channel_id || !['naejeon', 'mojip'].includes(row.type) || !row?.match?.data || !Array.isArray(row.match.participants)) continue;
+      recoveries.set(row.message_id, {
+        type: row.type,
+        channelId: row.channel_id,
+        savedAt: Number(row.saved_at ?? row.cancelled_at) || Date.now(),
+        reason: row.reason === 'deleted' ? 'deleted' : 'cancelled',
+        match: row.match,
+      });
+    }
+    const newest = [...recoveries.entries()]
+      .map((entry, index) => ({ entry, index }))
+      .sort((a, b) => b.entry[1].savedAt - a.entry[1].savedAt || b.index - a.index)
+      .map(item => item.entry)
+      .slice(0, 10);
+    recoveries.clear();
+    for (const [id, entry] of newest) recoveries.set(id, entry);
+    if (recoveries.size < rows.length) saveMatchRecoveries(client);
+  } catch (err) {
+    console.error('내전/모집 복구 저장 파일 읽기 실패:', err);
+    logSystem({ 유형: '저장 오류', 내용: `내전/모집 복구 저장 파일 읽기 실패: ${err?.message ?? err}` });
+  }
 }
 
 // 현재 메모리의 모든 내전/모집을 N-M.json에 저장
@@ -1326,6 +1403,58 @@ function saveNow(client) {
   }
 }
 
+async function recoverCancelledMatch(interaction, msgId) {
+  const { client, guildId } = interaction;
+  const recovery = getMatchRecoveries(client).get(msgId);
+  const deletion = getCancelledDeletions(client).get(msgId);
+  if (!recovery) return false;
+
+  const channel = client.channels.cache.get(recovery.channelId)
+    || await client.channels.fetch(recovery.channelId).catch(() => null);
+  if (!channel || channel.guildId !== guildId) return false;
+  let message = null;
+  try {
+    message = await channel.messages.fetch(msgId);
+  } catch (err) {
+    if (err?.code !== 10008) throw err; // 네트워크/권한 오류를 삭제로 오인해 중복 게시하지 않는다.
+  }
+
+  const type = recovery.type;
+  const label = type === 'naejeon' ? '내전' : '모집';
+  const matches = type === 'naejeon' ? getNaejeonMatches(client) : getMojipMatches(client);
+  if (matches.has(msgId)) return false;
+  const match = { ...recovery.match, message, guildId: channel.guildId };
+  try {
+    const buildPayload = type === 'naejeon'
+      ? require('./내전').buildPublicMessagePayload
+      : require('./모집').buildMojipMessagePayload;
+    if (message) {
+      await message.edit(buildPayload(match));
+    } else {
+      match.message = await channel.send({ ...buildPayload(match), allowedMentions: { parse: [] } });
+    }
+  } catch (err) {
+    throw err;
+  }
+  const activeMsgId = match.message.id;
+  matches.set(activeMsgId, match);
+  if (deletion) getCancelledDeletions(client).delete(msgId);
+  saveNow(client);
+  removeMatchRecovery(client, msgId);
+
+  if (match.closed && match.data?.autoClose) {
+    armAutoEnd(matches, activeMsgId, match, label, autoEndAt(match) - Date.now());
+  }
+  if (match.data?.notifyAt && !match.notifySent) armNotifyReminder(matches, activeMsgId, match, label);
+  if (type === 'naejeon') {
+    await require('./팀').restoreBoard(client, activeMsgId, match).catch(err => {
+      logError('팀 카드', `취소한 내전 복구 후 팀 카드 복원 실패 — ${err?.message ?? err}`, err);
+    });
+  }
+  logAction(interaction, '매치 복구', `${label} '${match.data.title}'(${activeMsgId}) 관리자 복구`);
+  return true;
+}
+
 // 저장된 모든 행을 읽어옴 (봇 시작 시 복원할 때 사용)
 function loadRows() {
   try {
@@ -1350,6 +1479,11 @@ module.exports = {
   getNaejeonMatches,
   getMojipMatches,
   getCancelledDeletions,
+  getMatchRecoveries,
+  addMatchRecovery,
+  removeMatchRecovery,
+  loadMatchRecoveries,
+  recoverCancelledMatch,
   scheduleCancelledDelete,
   recoverCancelledEmbeds,
   scheduleMessageDelete,

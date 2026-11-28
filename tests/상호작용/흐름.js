@@ -737,6 +737,54 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     assert(JSON.stringify(m2.message.components).includes('<@&ROLE1>'), '새로고침하면 옛 카드에도 역할 멘션 줄이 붙음');
   });
 
+  await flow('내전/모집 복구: 별도 파일 최근 10건 유지·기존/삭제 메시지 복구', async () => {
+    const recoveryClient = {};
+    const makeMatch = (title) => ({
+      data: {
+        game: 'lol',
+        gameInfo: { name: '리그 오브 레전드', emoji: '🎮', color: 0xC89B3C },
+        title, datetime: '11/29 21:00', players: '5', description: '',
+        organizer: { id: 'host', displayName: '주최자' }, notifyAt: null, autoClose: false,
+      },
+      participants: [{ id: 'player1', displayName: '참가자 1' }],
+      closed: false, closedAt: null, mentionSent: false, guildId: 'g1',
+    });
+    const now = Date.now();
+    for (let i = 0; i < 12; i++) {
+      common.addMatchRecovery(recoveryClient, i % 2 ? 'mojip' : 'naejeon', `old-${i}`, 'c-recovery', makeMatch(`이전 기록 ${i}`), now + i, 'deleted');
+    }
+    const recent = common.getMatchRecoveries(recoveryClient);
+    assert(recent.size === 10 && !recent.has('old-0') && !recent.has('old-1') && recent.has('old-11'), '복구 기록은 최근 10건만 보관');
+    const loadedClient = {};
+    common.loadMatchRecoveries(loadedClient);
+    assert(common.getMatchRecoveries(loadedClient).size === 10 && common.getMatchRecoveries(loadedClient).has('old-11'), '별도 JSON에서 최근 10건을 다시 읽음');
+
+    const oldMessage = { id: 'cancelled-mojip', channelId: 'c-recovery', url: 'https://discord.com/channels/g1/c-recovery/cancelled-mojip', edit: async (p) => { oldMessage.edited = p; } };
+    const newMessage = { id: 'restored-naejeon', channelId: 'c-recovery', url: 'https://discord.com/channels/g1/c-recovery/restored-naejeon', edit: async (p) => { newMessage.edited = p; } };
+    let postedPayload;
+    const channel = {
+      id: 'c-recovery', guildId: 'g1',
+      messages: { fetch: async (id) => id === oldMessage.id ? oldMessage : null },
+      send: async (p) => { postedPayload = p; return newMessage; },
+    };
+    const client = {
+      channels: { cache: new Map([['c-recovery', channel]]), fetch: async () => channel },
+      naejeonMatches: new Map(), mojipMatches: new Map(),
+      cancelledDeletions: new Map(),
+    };
+    const interaction = { client, guildId: 'g1', channelId: 'c-recovery', user: { id: ADMIN, username: '관리자' } };
+    const mojip = makeMatch('복구할 모집');
+    client.cancelledDeletions.set(oldMessage.id, { channelId: channel.id, deleteAt: now + 60_000 });
+    common.addMatchRecovery(client, 'mojip', oldMessage.id, channel.id, mojip, now, 'cancelled');
+    assert(await common.recoverCancelledMatch(interaction, oldMessage.id), '취소 카드를 원 게시물에서 복구');
+    assert(client.mojipMatches.get(oldMessage.id)?.participants[0]?.id === 'player1' && oldMessage.edited, '모집과 참가자 명단을 함께 복구');
+
+    const naejeon = makeMatch('삭제된 내전');
+    common.addMatchRecovery(client, 'naejeon', 'deleted-naejeon', channel.id, naejeon, now + 1, 'deleted');
+    assert(await common.recoverCancelledMatch(interaction, 'deleted-naejeon'), '삭제된 내전을 새 게시물로 복구');
+    assert(client.naejeonMatches.get(newMessage.id)?.participants[0]?.id === 'player1' && postedPayload?.components, '새 게시물 ID로 내전과 참가자 명단을 복구');
+  });
+
   // ── 틱택토 ──
   const ttt =require(path.join(root, 'handlers/게임/틱택토.js'));
   await flow('틱택토: 로비 → 참가 → 시작 → 한 판 → 재대결 → 종료', async () => {
@@ -858,11 +906,11 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     assert(shown2.includes('JACKPOT') && !JSON.stringify(spin2._replied ?? '').includes('먼저 베팅'), '게이트웨이 사용 버튼만 눌러도 최대 베팅으로 자동 베팅 → 바로 돌려 JACKPOT');
   });
 
-  await flow('역린: 보유량은 최대 1개, 사용은 개수만큼만', async () => {
+  await flow('역린: 보유량은 최대 2개, 사용은 개수만큼만', async () => {
     const rr = require(path.join(root, 'handlers/게임/역린.js'));
-    assert(rr.grantReroll('g1', 'rru1') === true && rr.grantReroll('g1', 'rru1') === false, '역린은 최대 1개(두 번째 지급은 false)');
-    assert(rr.getRerolls('g1', 'rru1') === 1 && rr.getRerolls('g2', 'rru1') === 0, '보유량은 서버(길드)별');
-    assert(rr.useReroll('g1', 'rru1') === true && rr.getRerolls('g1', 'rru1') === 0 && rr.useReroll('g1', 'rru1') === false, '사용은 개수만큼만');
+    assert(rr.grantReroll('g1', 'rru1') === 1 && rr.grantReroll('g1', 'rru1') === 1 && rr.grantReroll('g1', 'rru1') === 0, '역린은 최대 2개까지 실제 지급 수량을 반환');
+    assert(rr.getRerolls('g1', 'rru1') === 2 && rr.getRerolls('g2', 'rru1') === 0, '보유량은 서버(길드)별');
+    assert(rr.useReroll('g1', 'rru1') === true && rr.getRerolls('g1', 'rru1') === 1 && rr.useReroll('g1', 'rru1') === true && rr.getRerolls('g1', 'rru1') === 0 && rr.useReroll('g1', 'rru1') === false, '사용은 개수만큼만');
   });
 
   // ── 룰렛 동시 사용 부하: 여러 명이 한꺼번에 돌려도 모두 결과를 받고 서버가 버텨야 한다 ──

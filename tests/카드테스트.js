@@ -54,6 +54,12 @@ function rowsIn(list, acc = []) {
 (async () => {
   const screens = await buildScreens();
 
+  check('자동 알림이 마감 시 fallback 되면 상태에 자동 설정을 먼저 표시', () => {
+    const common = require('../handlers/매치/공용');
+    assert.strictEqual(common.notifyWhenText({ notifyOnClose: true, notifyAuto: true }), '자동 · 마감 시 발송');
+    assert.strictEqual(common.notifyWhenText({ notifyOnClose: true, notifyAuto: false }), '마감 시 발송');
+  });
+
   for (const s of screens) {
     const label = `[${s.group}] ${s.title}`;
     const p = s.payload;
@@ -383,7 +389,7 @@ function rowsIn(list, acc = []) {
     assert.strictEqual(th.upgradeThumbUrl('https://cdn.discordapp.com/emojis/999.png'), null, '모르는 그림은 그대로');
   });
 
-  await checkAsync('/관리 새로고침: 채널마다 최근 10개 봇 카드의 배치·썸네일을 맞추고 바뀔 게 없으면 안 고침', async () => {
+  await checkAsync('관리 메뉴 새로고침: 채널마다 최근 20개 봇 카드의 배치·썸네일을 맞추고 바뀔 게 없으면 안 고침', async () => {
     const { relayoutCardJson, V2_FLAG } = require('../handlers/공통/카드');
     const { refreshRecentBotCards } = require('../handlers/관리/최신화');
     const lolUrl = 'https://cdn.discordapp.com/emojis/1510933684750913626.png?size=128';
@@ -410,7 +416,7 @@ function rowsIn(list, acc = []) {
     const voice = { isTextBased: () => false };
     const client = { user: { id: 'bot' }, guilds: { cache: new Map([['g', { channels: { fetch: async () => new Map([['c1', channel], ['v1', voice]]) } }]]) } };
     const r = await refreshRecentBotCards(client);
-    assert.deepStrictEqual(fetchLimits, [10], '글 채널마다 최근 10개');
+    assert.deepStrictEqual(fetchLimits, [20], '글 채널마다 최근 20개');
     assert.strictEqual(r.scanned, 2, '봇이 올린 v2 카드만 본다(유저 글·옛 임베드 제외)');
     assert.deepStrictEqual(edits.map(e => e.id), ['a'], '배치가 옛날인 카드만 고친다');
     assert.ok(edits[0].p.flags === V2_FLAG && !('attachments' in edits[0].p), 'v2 플래그 유지, 첨부는 건드리지 않음');

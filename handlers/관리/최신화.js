@@ -119,7 +119,7 @@ async function rebuildFromMessage(m) {
   return rebuildCorrectCard(m);
 }
 
-async function refreshRecentBotCards(client, { perChannel = 10 } = {}) {
+async function refreshRecentBotCards(client, { perChannel = 20 } = {}) {
   let done = 0, scanned = 0;
   // 썸네일용 앱 이모지가 아직 준비 안 됐으면(봇 시작 때 실패 등) 여기서 한 번 더 시도한다.
   const { ensureThumbEmojis, thumbStatus } = require('../공통/썸네일');
@@ -133,16 +133,28 @@ async function refreshRecentBotCards(client, { perChannel = 10 } = {}) {
       if (!messages) continue; // 볼 권한이 없는 채널 등
       for (const m of messages.values()) {
         if (m.author?.id !== client.user.id) continue;
-        const isV2 = typeof m.flags?.has === 'function' ? m.flags.has(V2_FLAG) : !!(Number(m.flags) & V2_FLAG);
-        if (!isV2) continue; // 옛 임베드 메시지는 배치를 알 수 없어 그대로 둔다
-        scanned++;
-        // 글자에서 다시 만들 수 있는 카드(옛 퀴즈 정답 카드 등)는 지금 코드로 새로 그린다.
+        if (isRecruitPanelMessage(m, client.user.id)) {
+          scanned++;
+          const { buildSetupPanelPayload } = require('./패널');
+          const guild = m.guild || client.guilds.cache.get(m.guildId);
+          const ok = await m.edit(buildSetupPanelPayload({ client, guild })).then(() => true).catch(err => {
+            logError('처리 오류', `최근 게임모집 패널 다시 그리기 실패 (${m.channelId}/${m.id})`, err);
+            return false;
+          });
+          if (ok) done++;
+          continue;
+        }
+        // 메시지 글만으로 재구성할 수 있는 구형 카드도 V2 여부와 관계없이 먼저 최신화한다.
         const rebuilt = await rebuildFromMessage(m).catch(() => null);
         if (rebuilt) {
+          scanned++;
           const ok = await m.edit(rebuilt).then(() => true).catch(err => { logError('처리 오류', `최근 카드 다시 그리기 실패 (${m.channelId}/${m.id})`, err); return false; });
           if (ok) done++;
           continue;
         }
+        const isV2 = typeof m.flags?.has === 'function' ? m.flags.has(V2_FLAG) : !!(Number(m.flags) & V2_FLAG);
+        if (!isV2) continue; // 일반 구형 임베드는 해당 종류의 데이터 복원 경로가 없으면 그대로 둔다
+        scanned++;
         const next = relayoutCardJson(m.components, { mapThumbUrl: upgradeThumbUrl }); // 배치 + 여백 넣은 게임 썸네일
         if (!next) continue;
         // 첨부(그림)는 그대로 두고(attachments 생략) 배치만 고친다. 수정은 알림이 가지 않지만 멘션 해석도 막아 둔다.
@@ -162,7 +174,7 @@ async function refreshRecentBotCards(client, { perChannel = 10 } = {}) {
  * @param {object} [o]
  * @param {boolean} [o.includeCobblemon]  코블몬 패널도 다시 그릴지(봇 시작 때는 코블몬 쪽이 따로 하므로 false)
  * @param {boolean} [o.includeMatches]    진행 중 내전/모집도 다시 그릴지(봇 시작 때는 복원 과정에서 이미 함)
- * @param {boolean} [o.includeRecent]     채널마다 최근 10개 봇 카드의 배치도 맞출지(/관리 새로고침)
+ * @param {boolean} [o.includeRecent]     채널마다 최근 20개 봇 카드의 배치도 맞출지(관리 메뉴 새로고침)
  * @returns {{ summary: string, counts: object }}
  */
 async function refreshPostedMessages(client, { includeCobblemon = false, includeMatches = true, includeRecent = false } = {}) {

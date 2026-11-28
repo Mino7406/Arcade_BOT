@@ -9,7 +9,7 @@ const {
   MessageFlags,
 } = require('discord.js');
 
-const { ADMIN_IDS, autoEndAt, disarmAutoEnd, clearNotifyTimer, deleteMentionMessage, announceMatchCompletionXp, getCancelledDeletions } = require('../매치/공용');
+const { ADMIN_IDS, autoEndAt, disarmAutoEnd, clearNotifyTimer, deleteMentionMessage, announceMatchCompletionXp, getCancelledDeletions, getMatchRecoveries, addMatchRecovery, saveNow } = require('../매치/공용');
 // 끝말잇기/틱택토/레벨/랭킹은 이 채널(놀이터)에서만 사용 가능.
 const { PLAYGROUND_CHANNEL_ID, RECRUIT_CHANNEL_ID, isTestGuild, REALM_OPEN } = require('../../config');
 const { card, payload, menu, footerSide, COLORS, notice: quick } = require('../공통/카드');
@@ -171,10 +171,11 @@ function buildAdminMenuPayload(panelMessageId, notice) {
   // 기능마다 한 줄: 설명 + 오른쪽에 실행 버튼. 지우는 기능은 빨강, 나머지는 회색으로 구분한다.
   const blocks = [
     notice || null,
-    fromAdmin ? null : { text: '### 🔄 새로고침\n-# 이 안내 패널을 지금 코드의 디자인으로 다시 그려요', button: btn('refresh', '새로고침', ButtonStyle.Primary) },
+    fromAdmin ? null : { text: '### 🔄 새로고침\n-# 안내 패널과 최근 봇 카드들을 최신 코드로 다시 그려요', button: btn('refresh', '새로고침', ButtonStyle.Primary) },
     { text: '### 🧹 게임모집 채널 청소\n-# 게임모집 채널의 유저 메시지를 한꺼번에 지워요(봇 메시지는 그대로) · 어느 채널에서 눌러도 게임모집 채널만 청소해요', button: btn('purge', '청소', ButtonStyle.Danger) },
     { text: '### 🔁 모집 ↔ 내전 변환\n-# 잘못 올린 모집을 내전으로(또는 반대로) 바꿔요 · 참가자·마감 상태는 그대로 유지돼요', button: btn('match_convert', '변환', ButtonStyle.Primary) },
     { text: '### 🗑️ 내전/모집 삭제\n-# 목록에서 골라 지우거나 전부 지워요', button: btn('match_delete', '삭제', ButtonStyle.Danger) },
+    { text: '### ♻️ 삭제·취소한 내전/모집 복구\n-# 최근 기록 10개에서 참가자 명단과 함께 되살려요', button: btn('match_recover', '복구', ButtonStyle.Success) },
   ];
   return menu({
     header: fromAdmin ? '🧹 게임모집 관리' : '⚙️ 패널 관리',
@@ -280,9 +281,7 @@ async function collectGuildMatchEntries(interaction) {
   return entries;
 }
 
-// 취소되어 자동삭제 대기 중인 게시글 하나를 즉시 삭제한다. scheduleCancelledDelete가 건 타이머는
-// 별도 핸들 없이 client.cancelledDeletions에 있는지만 확인하고 발동하므로(handlers/공용.js),
-// 여기서 맵에서 지우는 것만으로 이후 타이머가 조용히 no-op된다 — clearTimeout이 따로 필요 없다.
+// 취소 카드 하나를 즉시 삭제한다. 복구 스냅샷은 최근 10건 기록에 그대로 남긴다.
 async function deleteCancelledEntry(interaction, msgId) {
   const info = getCancelledDeletions(interaction.client).get(msgId);
   if (!info) return false;
@@ -292,13 +291,15 @@ async function deleteCancelledEntry(interaction, msgId) {
   if (!channel || channel.guildId !== interaction.guildId) return false;
 
   getCancelledDeletions(interaction.client).delete(msgId);
+  saveNow(interaction.client);
+  const recovery = getMatchRecoveries(interaction.client).get(msgId);
+  if (recovery) addMatchRecovery(interaction.client, recovery.type, msgId, info.channelId, recovery.match, Date.now(), 'deleted');
   const message = await channel.messages.fetch(msgId).catch(() => null);
   if (message) await message.delete().catch(() => {});
   return true;
 }
 
-// "🗑️ 내전/모집 삭제"·"🗑️ 전체 삭제" 공통 삭제 로직 — type에 따라 활성 매치 정리 절차
-// (자동삭제 타이머 취소, 완료 보너스 XP 지급, 참가자 멘션 삭제) 또는 취소된 게시글 삭제로 분기한다.
+// 활성 매치를 삭제할 때도 스냅샷을 먼저 보관해 최근 10건 복구 목록에서 되살릴 수 있게 한다.
 async function deleteMatchEntry(interaction, type, msgId) {
   if (type === 'cancelled') return deleteCancelledEntry(interaction, msgId);
 
@@ -306,10 +307,14 @@ async function deleteMatchEntry(interaction, type, msgId) {
   const match = map?.get(msgId);
   if (!match || match.guildId !== interaction.guildId) return false;
 
+  const closedAt = match.closedAt;
   disarmAutoEnd(match); // 마감된 매치라면 걸려있던 자동 삭제 타이머를 취소 — 즉시 삭제와 중복 실행되지 않도록.
   clearNotifyTimer(match); // 삭제된 매치는 알림을 보내지 않으므로 남은 예약 타이머를 취소한다.
   await announceMatchCompletionXp(match);
+  match.closedAt = closedAt;
+  addMatchRecovery(interaction.client, type, msgId, match.message.channelId, match, Date.now(), 'deleted');
   map.delete(msgId);
+  saveNow(interaction.client);
   await deleteMentionMessage(interaction.client, match);
   await match.message.delete().catch(() => {});
   return true;
@@ -338,6 +343,45 @@ async function buildMatchDeleteListPayload(interaction, panelMessageId) {
         new ButtonBuilder().setCustomId(`panel:match_delete_all:${panelMessageId}`).setLabel('🗑️ 전체 삭제').setStyle(ButtonStyle.Danger),
         new ButtonBuilder().setCustomId(`panel:menu:${panelMessageId}`).setLabel('↩️ 돌아가기').setStyle(ButtonStyle.Secondary),
       ),
+    ],
+  });
+}
+
+async function buildMatchRecoveryListPayload(interaction, panelMessageId) {
+  const recoveries = getMatchRecoveries(interaction.client);
+  const deletions = getCancelledDeletions(interaction.client);
+  const entries = [];
+  for (const [msgId, recovery] of recoveries) {
+    const activeMatches = recovery.type === 'naejeon'
+      ? interaction.client.naejeonMatches
+      : interaction.client.mojipMatches;
+    if (activeMatches?.has(msgId)) continue;
+    const deletion = deletions.get(msgId);
+    const channel = interaction.client.channels.cache.get(recovery.channelId)
+      || await interaction.client.channels.fetch(recovery.channelId).catch(() => null);
+    if (!channel || channel.guildId !== interaction.guildId) continue;
+    const title = recovery.match?.data?.title ?? deletion?.title ?? '제목 없음';
+    const label = recovery.type === 'naejeon' ? '내전' : '모집';
+    entries.push({ msgId, title, label, channel, recovery, deletion });
+  }
+  if (entries.length === 0) {
+    return menu({ color: 'warn', header: '♻️ 삭제·취소한 내전/모집 복구', note: '⚠️ **최근 삭제·취소 기록이 없습니다.**', rows: [buildBackRow(panelMessageId)] });
+  }
+  return menu({
+    header: '♻️ 삭제·취소한 내전/모집 복구',
+    note: '최근 기록 10개까지 표시됩니다. 복구할 항목을 선택하세요. 참가자 명단도 저장 당시 상태로 돌아옵니다.',
+    rows: [
+      new ActionRowBuilder().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`panel:match_recover_select:${panelMessageId}`)
+          .setPlaceholder('삭제·취소된 내전/모집 선택...')
+          .addOptions(entries.slice(0, 25).map(e => ({
+            label: `[${e.label}] ${e.title}`.slice(0, 100),
+            description: `#${e.channel.name} · ${e.recovery.reason === 'deleted' ? '삭제됨' : e.deletion && Date.now() < e.deletion.deleteAt ? `취소됨 · ${formatTimeLeft(e.deletion.deleteAt)}` : '취소됨 · 기록 보관 중'}`.slice(0, 100),
+            value: e.msgId,
+          }))),
+      ),
+      buildBackRow(panelMessageId),
     ],
   });
 }
@@ -550,13 +594,15 @@ async function handlePanelButton(interaction) {
 
   if (action === 'refresh') {
     await interaction.deferUpdate();
-    const panelMessage = await interaction.channel.messages.fetch(panelMessageId).catch(() => null);
-    if (!panelMessage) {
-      await interaction.editReply(buildAdminMenuPayload(panelMessageId, '⚠️ **패널 메시지를 찾을 수 없습니다.**'));
-      return;
+    await interaction.editReply(buildAdminMenuPayload(panelMessageId, '♻️ **새로고침 중이에요...**'));
+    try {
+      const { refreshPostedMessages } = require('./최신화');
+      const result = await refreshPostedMessages(interaction.client, { includeCobblemon: true, includeRecent: true });
+      await interaction.editReply(buildAdminMenuPayload(panelMessageId, `✅ **새로고침 완료**\n-# ${result.summary}`));
+    } catch (err) {
+      console.error('게시물 새로고침 실패:', err);
+      await interaction.editReply(buildAdminMenuPayload(panelMessageId, '⚠️ **새로고침 중 오류가 발생했습니다.** 잠시 후 다시 시도해 주세요.'));
     }
-    await panelMessage.edit(buildSetupPanelPayload(interaction));
-    await interaction.editReply(buildAdminMenuPayload(panelMessageId, '✅ **패널을 새로고침했습니다.**'));
     return;
   }
 
@@ -579,6 +625,26 @@ async function handlePanelButton(interaction) {
   if (action === 'match_delete') {
     await interaction.deferUpdate();
     await interaction.editReply(await buildMatchDeleteListPayload(interaction, panelMessageId));
+    return;
+  }
+
+  if (action === 'match_recover') {
+    await interaction.deferUpdate();
+    await interaction.editReply(await buildMatchRecoveryListPayload(interaction, panelMessageId));
+    return;
+  }
+
+  if (action === 'match_recover_confirm') {
+    const msgId = extra[0];
+    await interaction.deferUpdate();
+    try {
+      const { recoverCancelledMatch } = require('../매치/공용');
+      const restored = await recoverCancelledMatch(interaction, msgId);
+      await interaction.editReply(buildAdminMenuPayload(panelMessageId, restored ? '✅ **내전/모집을 참가자 명단과 함께 복구했습니다.**' : '⚠️ **복구 기록이 없거나, 채널에 접근할 수 없습니다.**'));
+    } catch (err) {
+      console.error('내전/모집 복구 실패:', err);
+      await interaction.editReply(buildAdminMenuPayload(panelMessageId, '⚠️ **복구에 실패했습니다.** 잠시 후 다시 시도해 주세요.'));
+    }
     return;
   }
 
@@ -688,6 +754,28 @@ async function handlePanelMatchDeleteSelect(interaction) {
   await interaction.editReply(buildMatchDeleteConfirmPayload(panelMessageId, type, msgId, entry.confirmText));
 }
 
+async function handlePanelMatchRecoverySelect(interaction) {
+  if (!ADMIN_IDS.includes(interaction.user.id)) {
+    await interaction.reply(quick('❌ **권한이 없습니다.**', { ephemeral: true }));
+    return;
+  }
+  const panelMessageId = interaction.customId.split(':')[2];
+  const msgId = interaction.values[0];
+  const recovery = getMatchRecoveries(interaction.client).get(msgId);
+  if (!recovery) {
+    await interaction.update(buildAdminMenuPayload(panelMessageId, '⚠️ **해당 매치의 복구 기록을 찾을 수 없습니다.**'));
+    return;
+  }
+  await interaction.update(menu({
+    header: '♻️ 삭제·취소한 내전/모집 복구',
+    note: `**${recovery.match.data.title}** ${recovery.type === 'naejeon' ? '내전' : '모집'}을 저장 당시 참가자 명단과 함께 복구할까요?`,
+    rows: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`panel:match_recover_confirm:${panelMessageId}:${msgId}`).setLabel('✅ 복구').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`panel:match_recover:${panelMessageId}`).setLabel('↩️ 돌아가기').setStyle(ButtonStyle.Secondary),
+    )],
+  }));
+}
+
 // ── 관리 메뉴 셀렉트 메뉴 처리 ("🔁 모집 ↔ 내전 변환" 목록) ──────────
 async function handlePanelMatchConvertSelect(interaction) {
   if (!ADMIN_IDS.includes(interaction.user.id)) {
@@ -712,4 +800,5 @@ async function handlePanelMatchConvertSelect(interaction) {
 module.exports.handlePanelMatchConvertSelect = handlePanelMatchConvertSelect;
 module.exports.handlePanelButton = handlePanelButton;
 module.exports.handlePanelMatchDeleteSelect = handlePanelMatchDeleteSelect;
+module.exports.handlePanelMatchRecoverySelect = handlePanelMatchRecoverySelect;
 module.exports.handlePanelBotMessageDeleteModal = handlePanelBotMessageDeleteModal;

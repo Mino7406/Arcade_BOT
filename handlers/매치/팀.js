@@ -828,6 +828,14 @@ async function endBoard(client, matchMsgId, match) {
   if (msg) await msg.edit(buildBoardPayload(match, matchMsgId));
 }
 
+async function restoreBoard(client, matchMsgId, match) {
+  if (!match?.board?.channelId || !match.board.messageId) return;
+  delete match.boardEnded;
+  boardClient = client;
+  await refreshBoard(client, matchMsgId, match);
+  if (mapLocked(match)) scheduleMapUnlock(client, matchMsgId, match);
+}
+
 // 봇이 켜질 때: 이미 올라가 있는 팀 설정 카드를 지금 티어 DB·지금 디자인으로 다시 그린다(꺼져 있던 동안 바뀐 티어도 반영).
 // 한꺼번에 고치면 디스코드 제한에 걸리므로 하나씩 천천히 처리하고, 실패한 카드는 건너뛴다.
 async function refreshAllBoards(client) {
@@ -1711,6 +1719,7 @@ module.exports = {
   buildResetAllConfirmPayload,
   postBoard,
   endBoard,
+  restoreBoard,
   refreshAllBoards,
   handleTeamSelect,
   handleTeamButton,

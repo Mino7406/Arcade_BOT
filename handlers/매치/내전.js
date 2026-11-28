@@ -9,6 +9,7 @@ const {
 const {
   ADMIN_IDS, getClientMap, getNaejeonMatches: getMatches, buildCancelledCard, buildMatchCard, findMatchRole, buildMatchMessagePayload, buildPreviewPayload, buildManagePayload, buildMentionPayload, markClosed, markReopened, toggleAutoCloseWhileClosed, announceMatchCompletionXp,
   ROLE_NAMES, scheduleCancelledDelete, deleteMentionMessage, deleteMentionOnly, mentionCooldownLeft, mentionButtonLabel, autoEndAt, armAutoEnd, saveNow,
+  addMatchRecovery, removeMatchRecovery,
   buildModal: buildModalBase, buildLeaveButton: buildLeaveButtonBase, buildPreviewComponents: buildPreviewComponentsBase, buildCancelComponents: buildCancelComponentsBase,
   buildNotifyModal: buildNotifyModalBase, parseNotifyTime, deriveNotifyFromDatetime, syncAutoNotify, buildNotifyModeRows, notifyModeMenuText, applyNotifyMode, syncNotifyOnEdit, notifySyncNote, notifySentMessage, notifyTooFarMessage, lateJoinNote, notifyWhenText, notifyButtonLabel, formatNotifyTimeSmart, isNotify12HourInput, armNotifyReminder, clearNotifyTimer, isNotifyTooFar,
   setPublicPayloadBuilder,
@@ -638,16 +639,23 @@ async function handleNaejeonButton(interaction) {
       return;
     }
     const cancelledByOrganizer = match.data.organizer.id === interaction.user.id;
+    const cancelledAt = Date.now();
+    addMatchRecovery(interaction.client, 'naejeon', matchMsgId, match.message.channelId, match, cancelledAt);
     const cancelledCard = buildCancelledCard({ label: '내전', data: match.data, byOrganizer: cancelledByOrganizer });
 
     logAction(interaction, '매치 취소', `내전 '${match.data.title}'(${matchMsgId}) ${cancelledByOrganizer ? '주최자' : '관리자'}가 취소 (참가자 ${match.participants.length}명)`);
     clearNotifyTimer(match); // 취소된 매치는 알림을 보내지 않으므로 남은 예약 타이머를 취소한다.
-    await match.message.edit(payload(cancelledCard, { allowedMentions: { parse: [] } }));
+    try {
+      await match.message.edit(payload(cancelledCard, { allowedMentions: { parse: [] } }));
+    } catch (err) {
+      removeMatchRecovery(interaction.client, matchMsgId);
+      throw err;
+    }
     getMatches(interaction.client).delete(matchMsgId);
     // 마감 후 취소면 내전채팅의 팀 카드 버튼도 비활성화(내전 종료 처리). 실패해도 취소는 계속한다.
     await require('./팀').endBoard(interaction.client, matchMsgId, match).catch(err => logError('팀 카드', `취소 때 팀 카드 비활성화 실패 — ${err?.message ?? err}`, err));
     await deleteMentionMessage(interaction.client, match);
-    scheduleCancelledDelete(interaction.client, matchMsgId, match.message.channelId, Date.now(), match.data.title);
+    scheduleCancelledDelete(interaction.client, matchMsgId, match.message.channelId, cancelledAt, match.data.title);
     await interaction.update(notice('✅ **내전이 취소되었습니다.**'));
     return;
   }

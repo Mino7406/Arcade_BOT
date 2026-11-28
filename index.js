@@ -14,7 +14,7 @@ require('./migrate').migrateOldDbFiles();
 
 const { handleGameSelect, handleNaejeonModal, handleNaejeonEditModal, handleNaejeonButton, handleNaejeonMatchEditModal, handleNaejeonNotifyModal, handleNaejeonMemberAdd, handleNaejeonMemberRemove, buildPublicMessagePayload: buildNaejeonMessagePayload } = require('./handlers/매치/내전');
 const { handleMojipGameSelect, handleMojipModal, handleMojipEditModal, handleMojipButton, handleMojipMatchEditModal, handleMojipNotifyModal, handleMojipMemberAdd, handleMojipMemberRemove, buildMojipMessagePayload } = require('./handlers/매치/모집');
-const { armAutoEnd, autoEndAt, AUTO_CLOSE_DELAY_MS, GENERAL_MESSAGE_DELETE_DELAY_MS, announceMatchCompletionXp, scheduleCancelledDelete, scheduleMessageDelete, deleteMentionMessage, armNotifyReminder, autoEnableNotifyOnRestore, ADMIN_IDS, saveAll, enableSaveNow, loadRows, recoverCancelledEmbeds, ensureMatchRole } = require('./handlers/매치/공용');
+const { armAutoEnd, autoEndAt, AUTO_CLOSE_DELAY_MS, GENERAL_MESSAGE_DELETE_DELAY_MS, announceMatchCompletionXp, scheduleCancelledDelete, scheduleMessageDelete, deleteMentionMessage, armNotifyReminder, autoEnableNotifyOnRestore, ADMIN_IDS, saveAll, enableSaveNow, loadRows, loadMatchRecoveries, recoverCancelledEmbeds, ensureMatchRole } = require('./handlers/매치/공용');
 const { handleTeamSelect, handleTeamButton, handleTeamAssignSelect, handleTeamModal } = require('./handlers/매치/팀');
 const { handleRMatchSelect } = require('./handlers/매치/불러오기');
 const { handleWcButton, handleWcMessage } = require('./handlers/게임/끝말잇기');
@@ -38,7 +38,7 @@ const RAID_PAUSED_COMMANDS = {
 };
 const { handleQuizAdminButton, handleQuizCreateModal } = require('./handlers/관리/퀴즈관리');
 const { buildNaejeonGameSelectPayload, buildMojipGameSelectPayload, buildReloadListPayload } = require('./handlers/매치/메뉴');
-const { buildCommandListPayload, buildAdminMenuPayload, handlePanelButton, handlePanelMatchDeleteSelect, handlePanelMatchConvertSelect, handlePanelBotMessageDeleteModal, handlePanelSelectButton } = require('./handlers/관리/패널');
+const { buildCommandListPayload, buildAdminMenuPayload, handlePanelButton, handlePanelMatchDeleteSelect, handlePanelMatchRecoverySelect, handlePanelMatchConvertSelect, handlePanelBotMessageDeleteModal, handlePanelSelectButton } = require('./handlers/관리/패널');
 const { handleRealmButton, handleRealmModal, handleRealmRosterModal, initRulesAgreementCache, handleRealmRulesReactionAdd, handleRealmRulesReactionRemove } = require('./forms/마크');
 const { handleCobblemonButton, startCobblemonOpenTimer } = require('./forms/코블몬');
 const { handleLevelShareButton } = require('./handlers/레벨/레벨카드');
@@ -127,6 +127,7 @@ async function fetchWithRetry(fetcher, attempts = 3) {
 async function restoreMatches(c) {
   if (!c.naejeonMatches) c.naejeonMatches = new Map();
   if (!c.mojipMatches)   c.mojipMatches   = new Map();
+  loadMatchRecoveries(c);
 
   let ok = 0, dropped = 0;
   for (const row of loadRows()) {
@@ -529,6 +530,8 @@ client.on('interactionCreate', async (interaction) => {
         await handleRMatchSelect(interaction);
       } else if (interaction.customId.startsWith('panel:match_delete_select:')) {
         await handlePanelMatchDeleteSelect(interaction);
+      } else if (interaction.customId.startsWith('panel:match_recover_select:')) {
+        await handlePanelMatchRecoverySelect(interaction);
       } else if (interaction.customId.startsWith('panel:match_convert_select:')) {
         await handlePanelMatchConvertSelect(interaction);
       }

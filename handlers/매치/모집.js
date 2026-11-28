@@ -9,6 +9,7 @@ const {
 const {
   ADMIN_IDS, buildCancelledCard, buildMatchCard, findMatchRole, buildMatchMessagePayload, buildPreviewPayload, buildManagePayload, buildMentionPayload, markClosed, markReopened, toggleAutoCloseWhileClosed, announceMatchCompletionXp,
   ROLE_NAMES, scheduleCancelledDelete, deleteMentionMessage, deleteMentionOnly, mentionCooldownLeft, mentionButtonLabel, autoEndAt, armAutoEnd, saveNow,
+  addMatchRecovery, removeMatchRecovery,
   getClientMap, getMojipMatches: getMojips,
   buildModal: buildModalBase, buildLeaveButton: buildLeaveButtonBase, buildPreviewComponents: buildPreviewComponentsBase, buildCancelComponents: buildCancelComponentsBase,
   buildNotifyModal: buildNotifyModalBase, parseNotifyTime, deriveNotifyFromDatetime, syncAutoNotify, buildNotifyModeRows, notifyModeMenuText, applyNotifyMode, syncNotifyOnEdit, notifySyncNote, notifySentMessage, notifyTooFarMessage, lateJoinNote, notifyWhenText, notifyButtonLabel, formatNotifyTimeSmart, isNotify12HourInput, armNotifyReminder, clearNotifyTimer, isNotifyTooFar,
@@ -595,14 +596,21 @@ async function handleMojipButton(interaction) {
       return;
     }
     const cancelledByOrganizer = match.data.organizer.id === interaction.user.id;
+    const cancelledAt = Date.now();
+    addMatchRecovery(interaction.client, 'mojip', msgId, match.message.channelId, match, cancelledAt);
     const cancelledCard = buildCancelledCard({ label: '모집', data: match.data, byOrganizer: cancelledByOrganizer });
 
     logAction(interaction, '매치 취소', `모집 '${match.data.title}'(${msgId}) ${cancelledByOrganizer ? '주최자' : '관리자'}가 취소 (참가자 ${match.participants.length}명)`);
     clearNotifyTimer(match); // 취소된 매치는 알림을 보내지 않으므로 남은 예약 타이머를 취소한다.
-    await match.message.edit(payload(cancelledCard, { allowedMentions: { parse: [] } }));
+    try {
+      await match.message.edit(payload(cancelledCard, { allowedMentions: { parse: [] } }));
+    } catch (err) {
+      removeMatchRecovery(interaction.client, msgId);
+      throw err;
+    }
     getMojips(interaction.client).delete(msgId);
     await deleteMentionMessage(interaction.client, match);
-    scheduleCancelledDelete(interaction.client, msgId, match.message.channelId, Date.now(), match.data.title);
+    scheduleCancelledDelete(interaction.client, msgId, match.message.channelId, cancelledAt, match.data.title);
     await interaction.update(notice('✅ **모집이 취소되었습니다.**'));
     return;
   }
