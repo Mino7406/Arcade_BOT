@@ -32,7 +32,8 @@
     "drain": {
       "intervalMs": 5000,
       "minPerMin": 12,
-      "maxPerMin": 18
+      "maxPerMin": 18,
+      "maxTotal": 1000
     }
   },
   "ui": {

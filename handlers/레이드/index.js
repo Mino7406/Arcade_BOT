@@ -824,7 +824,7 @@ function saveActive(r) {
   };
   if (r.frozenAt) saved.frozenAt = r.frozenAt; // 재시작해도 '중단 시간' 안내가 출현 시각부터 세도록
   if (isPersistent(r)) { // 남아 있는 몬스터: 대기 시간·차감 기록·패배 횟수도 재시작 후 이어서
-    Object.assign(saved, { waitedMs: r.waitedMs || 0, waitSince: r.waitSince || null, drainedMs: r.drainedMs || 0, lostPerUser: r.lostPerUser || 0, defeatStacks: r.defeatStacks || 0 });
+    Object.assign(saved, { waitedMs: r.waitedMs || 0, waitSince: r.waitSince || null, drainedMs: r.drainedMs || 0, drainLost: r.drainLost || 0, lostPerUser: r.lostPerUser || 0, defeatStacks: r.defeatStacks || 0 });
   }
   if (r.battle) {
     const { monster, ...battle } = r.battle; // 몬스터는 그림 데이터까지 커서 id만 남긴다
@@ -940,6 +940,9 @@ function tickDrain(r, now = Date.now()) {
   if (steps <= 0) return;
   let total = 0;
   for (let i = 0; i < steps; i++) { r.drainCarry = (r.drainCarry || 0) + drainShare(rules.drain); const whole = Math.floor(r.drainCarry); r.drainCarry -= whole; total += whole; } // 소수점은 이월
+  const cap = rules.drain.maxTotal; // 대기 차감 누적 한도(패배 차감은 별개, 한도와 무관하게 그대로 들어간다)
+  if (cap > 0) { total = Math.max(0, Math.min(total, cap - (r.drainLost || 0))); if ((r.drainLost || 0) + total >= cap) r.drainCarry = 0; }
+  r.drainLost = (r.drainLost || 0) + total;
   r.drainedMs = (r.drainedMs || 0) + steps * step;
   r.lostPerUser = (r.lostPerUser || 0) + total;
   if (total > 0 && r.freezesXp && !isExcludedGuild(r.guildId)) {
@@ -1360,6 +1363,7 @@ async function resumeRaid(client, message, saved) {
     waitedMs: info.waitedMs || 0,
     waitSince: monster.raid?.persistent && info.phase === 'recruit' ? (info.waitSince || now) : null,
     drainedMs: info.drainedMs || 0,
+    drainLost: info.drainLost ?? Math.max(0, (info.lostPerUser || 0) - (info.defeatStacks || 0) * (monster.raid?.defeatPenaltyXp ?? 0)),
     lostPerUser: info.lostPerUser || 0,
     defeatStacks: info.defeatStacks || 0,
     battle: null,
