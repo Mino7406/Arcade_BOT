@@ -29,7 +29,7 @@ const { logAction } = require('../공통/로그');
 const { HACK_TOOL_NAME, HACK_TOOL_MAX, getHackTools, grantHackTool, useHackTool, hackToolEmoji, hackToolButtonEmoji } = require('../게임/해킹툴');
 const { REROLL_NAME, REROLL_MAX, getRerolls, grantReroll, useReroll, rerollEmoji, rerollButtonEmoji } = require('../게임/역린');
 const { GATEWAY_NAME, GATEWAY_MAX, getGateways, grantGateway, useGateway, gatewayEmoji, gatewayButtonEmoji } = require('../게임/블랙월게이트웨이');
-const { getRaidStatus, setAutoSpawn, setNextSpawnAt, setNextMonster, forceSpawnRaid, forceEndRaid } = require('../레이드');
+const { getRaidStatus, setAutoSpawn, setNextSpawnAt, setNextMonster, forceSpawnRaid, forceEndRaid, getRaidParty, kickFromRaid } = require('../레이드');
 const { MONSTERS, HARD_MONSTERS } = require('../레이드/전투');
 const { kstDateTimeString, parseKstDateTime } = require('../공통/시간');
 const { displayNameFromMember } = require('../공통/이름');
@@ -154,6 +154,11 @@ function buildManageView(notice, guildId) {
           .setLabel('몬스터 변경')
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(!raid.autoSpawn),
+        new ButtonBuilder().setCustomId('xp:mng:raidkick')
+          .setEmoji('👤')
+          .setLabel('참가자 빼기')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(!(raid.active && raid.phase === 'recruit')), // 모집 중일 때만
         new ButtonBuilder().setCustomId('xp:menu:home').setEmoji('↩️').setLabel('메뉴로').setStyle(ButtonStyle.Secondary),
       ),
     ],
@@ -233,6 +238,24 @@ function buildNextMonsterView(guildId) {
     ],
     rows: [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('xp:menu:manage').setEmoji('↩️').setLabel('돌아가기').setStyle(ButtonStyle.Secondary),
+    )],
+  }));
+}
+
+// 👤 참가자 빼기: 모집 중인 파티원을 버튼으로 골라 뺀다(자리를 비운 사람 정리).
+const KICK_ROLE_NAME = { sword: '검사', archer: '궁수', tank: '수호자', healer: '치유사' };
+function buildRaidKickView(guildId, notice) {
+  const party = getRaidParty(guildId);
+  return payload(card({
+    color: COLORS.err,
+    header: '👤 레이드 참가자 빼기',
+    blocks: [
+      notice || null,
+      party.length ? '뺄 참가자를 눌러 주세요.\n-# 빠진 자리는 다시 누구나 고를 수 있어요. 모집 중일 때만 뺄 수 있어요.' : '⚠️ 지금 뺄 참가자가 없어요.',
+      party.length ? { rows: [new ActionRowBuilder().addComponents(party.map(p => new ButtonBuilder().setCustomId(`xp:kick:${p.userId}`).setEmoji('⛔').setLabel(`${p.name} · ${KICK_ROLE_NAME[p.role] ?? p.role}`.slice(0, 80)).setStyle(ButtonStyle.Danger)))] } : null,
+    ],
+    rows: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('xp:mng:raidback').setEmoji('↩️').setLabel('돌아가기').setStyle(ButtonStyle.Secondary),
     )],
   }));
 }
@@ -387,7 +410,7 @@ async function handleXpUserSelect(interaction) {
 // ── 버튼 라우팅: 메뉴 분기 / XP 관리 토글 / ➕➖🔄 모달 오픈 ────
 async function handleXpButton(interaction) {
   const [, action, targetId] = interaction.customId.split(':');
-  const isRaidAction = (action === 'mng' && ['raid', 'raidend', 'raidback'].includes(targetId)) || action === 'summon' || (action === 'menu' && ['manage', 'home'].includes(targetId)); // 테스트 서버에서도 /관리 → XP 관리(레이드 테스트 화면)는 열린다
+  const isRaidAction = (action === 'mng' && ['raid', 'raidend', 'raidback', 'raidkick'].includes(targetId)) || action === 'summon' || action === 'kick' || (action === 'menu' && ['manage', 'home'].includes(targetId)); // 테스트 서버에서도 /관리 → XP 관리(레이드 테스트 화면)는 열린다
   if (await denyGuard(interaction, { allowExcludedGuild: isRaidAction })) return;
 
   // 첫 화면 분기
@@ -411,6 +434,14 @@ async function handleXpButton(interaction) {
     const name = getRaidStatus(interaction.guildId).monsterName;
     if (!error) logAction(interaction, 'XP 관리', `레이드 수동 소환 — ${name}${monsterId ? '' : ' (무작위)'}`);
     await interaction.editReply(raidResultView(interaction, error ? `⚠️ ${error}` : `👾 ${monsterId ? '' : '🎲 무작위로 '}**${name}**을(를) 소환했습니다.`));
+    return;
+  }
+
+  // 참가자 빼기
+  if (action === 'kick') {
+    const out = kickFromRaid(interaction.guildId, targetId);
+    if (out) logAction(interaction, 'XP 관리', `레이드 참가자 제외 — ${out.name}(${out.userId})`);
+    await interaction.update(buildRaidKickView(interaction.guildId, out ? `✅ **${out.name}**님을 파티에서 뺐습니다.` : out === false ? '⚠️ 이미 파티에 없어요.' : '⚠️ 모집 중인 레이드가 없어요.'));
     return;
   }
 
@@ -466,6 +497,8 @@ async function handleXpButton(interaction) {
         return;
       }
       await interaction.update(buildNextMonsterView(interaction.guildId));
+    } else if (targetId === 'raidkick') {
+      await interaction.update(buildRaidKickView(interaction.guildId));
     } else if (targetId === 'raidback') {
       await interaction.update(raidResultView(interaction));
     } else if (targetId === 'raidend') {

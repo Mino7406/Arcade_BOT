@@ -1572,6 +1572,22 @@ async function forceSpawnRaid(interaction, monsterId = null) {
   return spawnRaid(interaction.client, channel, { forced: true, monsterId });
 }
 
+// 관리자: 모집 중인 레이드에서 참가자 한 명을 뺀다(자리를 비운 사람 정리용). 전투 중에는 못 뺀다.
+function getRaidParty(guildId) {
+  const r = raids.get(guildId);
+  return r?.phase === 'recruit' ? r.party.map(p => ({ userId: p.userId, name: p.name, role: p.role })) : [];
+}
+function kickFromRaid(guildId, userId) {
+  const r = raids.get(guildId);
+  if (!r || r.phase !== 'recruit') return null;
+  const member = r.party.find(p => p.userId === userId);
+  if (!member) return false;
+  r.party = r.party.filter(p => p.userId !== userId);
+  saveActive(r);
+  requestRender(r, { image: true });
+  return member;
+}
+
 async function forceEndRaid(guildId) {
   const r = raids.get(guildId);
   if (!r) return false;
@@ -1590,6 +1606,8 @@ module.exports = {
   noteChannelMessage,
   forceSpawnRaid,
   forceEndRaid,
+  getRaidParty,
+  kickFromRaid,
   raidForTest: (guildId) => raids.get(guildId), // 테스트용(진행 중인 레이드 상태를 직접 만져 보려고)
   effectLines, // 테스트용(전투 화면 상태 줄)
   recruitView, battleView, endView, buildHelpView, buildEndNoticePayload, // 테스트용(예시 페이지가 화면을 그릴 때)
