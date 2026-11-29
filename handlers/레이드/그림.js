@@ -3466,7 +3466,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
 // (예전엔 전투 화면 틀을 재활용해 카드 4장을 그렸는데, 참가자가 적으면 '빈자리'만 가득했다)
 // outcome: 'clear' | 'wipe' | 'timeout' | 'noshow' | 'restart' | 'admin'
 const END_TITLE = {
-  clear: 'RAID CLEAR', wipe: 'RAID FAILED', timeout: 'RAID FAILED', noshow: 'RAID FAILED', restart: '레이드 중단', admin: '레이드 종료',
+  clear: 'RAID CLEAR', wipe: 'RAID FAILED', timeout: 'RAID FAILED', noshow: 'RAID FAILED', restart: '레이드 중단', admin: 'RAID CLOSED',
 };
 const END_SUB = {
   clear: (m) => `${m.name} 토벌 성공!`,
@@ -3476,7 +3476,7 @@ const END_SUB = {
   restart: () => '봇 점검으로 레이드가 중단됐다',
   admin: () => '관리자가 레이드를 종료했다',
 };
-const END_TITLE_COLOR = { clear: '#ffcf5a', wipe: '#ff6b5b', timeout: '#ff6b5b', noshow: '#ff6b5b' };
+const END_TITLE_COLOR = { clear: '#ffcf5a', wipe: '#ff6b5b', timeout: '#ff6b5b', noshow: '#ff6b5b', admin: '#ffb15b', restart: '#ffb15b' };
 const LP = { x: 20, y: 150, w: 300, h: 470 };   // 왼쪽 패널(몬스터·기록)
 const RP = { x: 340, y: 150, w: 540, h: 470 };  // 오른쪽 패널(결과표)
 

@@ -475,7 +475,7 @@ const OUTCOME_TEXT = {
 // 종료 화면 그림 아래 요약 카드: 큰 제목 · 인용 블록(핵심 결과) · 작은 글씨(기록·복구·다음 출현).
 const END_HEADING = {
   clear: '🎉 RAID CLEAR!', wipe: '☠️ RAID FAILED', timeout: '⌛ RAID FAILED',
-  noshow: '💨 RAID FAILED', restart: '💨 봇 점검으로 중단', admin: '🛑 레이드 종료',
+  noshow: '💨 RAID FAILED', restart: '💨 봇 점검으로 중단', admin: '🛑 RAID CLOSED',
 };
 function formatDuration(ms) {
   const sec = Math.max(0, Math.round(ms / 1000));
@@ -527,7 +527,7 @@ function subjectJosa(name) {
   return code % 28 ? '이' : '가';
 }
 // 보상 괄호 안 글자: XP와 (받았으면) 해킹 툴을 한 줄에. 해킹 툴은 최대 보유면 못 받으므로 사람마다 다를 수 있다.
-const rewardText = (xp, hackTool, gateway, gatewayFull, reroll, rerollFull) => `(${[xp > 0 ? `+${xp} XP` : null, hackTool ? `${hackToolEmoji()} ${HACK_TOOL_NAME} 1개` : null, gateway ? `${gatewayEmoji()} ${GATEWAY_NAME} 1개` : null, gatewayFull ? `${GATEWAY_NAME} 보유 한도` : null, reroll ? `${rerollEmoji()} ${REROLL_NAME} 1개` : null, rerollFull ? `${REROLL_NAME} 보유 한도` : null].filter(Boolean).join(' · ')})`;
+const rewardText = (xp, hackTool, gateway, gatewayFull, reroll, rerollFull) => `(${[xp > 0 ? `+${xp} XP` : null, hackTool ? `${hackToolEmoji()} ${HACK_TOOL_NAME} 1개` : null, gateway ? `${gatewayEmoji()} ${GATEWAY_NAME} 1개` : null, gatewayFull ? `${GATEWAY_NAME} 보유 한도` : null, reroll ? `${rerollEmoji()} ${REROLL_NAME} ${reroll}개` : null, rerollFull ? `${REROLL_NAME} 보유 한도` : null].filter(Boolean).join(' · ')})`;
 
 // 해킹 툴을 최대로 갖고 있어 못 받은 사람 안내(작은 글씨). 없으면 null.
 function hackToolFullLine(r, rewards) {
@@ -566,7 +566,7 @@ function endSummary(r, outcome, rewards) {
   } else if (outcome === 'wipe' || outcome === 'timeout' || outcome === 'noshow') {
     lines.push(`> 💨 ${outcome === 'wipe' ? '파티가 전멸하여 ' : ''}${r.monster.name}${subjectJosa(r.monster.name)} 도망쳤다...`);
   } else if (outcome === 'admin') {
-    lines.push('> 관리자가 레이드를 종료했어요');
+    lines.push(`> 🛑 관리자가 ${r.monster.name} 레이드를 종료했어요`);
   }
   const meta = [];
   if (b) meta.push(`⏱️ ${b.turn}턴${r.battleStartedAt ? ` · ${formatDuration((r.endedAt || Date.now()) - r.battleStartedAt)}` : ''}`);
