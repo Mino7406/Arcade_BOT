@@ -282,9 +282,11 @@ function writeXp(guildLevels, userId, oldXp, newXp, requestedDelta) {
   };
 }
 
-// 그 서버에 XP 기록이 있는 모든 유저에게서 amount만큼 뺀다(0 밑으로는 안 내려감). 레이드 토벌 실패 벌칙용.
+// 그 서버에 XP 기록이 있는 모든 유저에게서 amount만큼 뺀다. 레이드 토벌 실패·패배·대기 차감 벌칙용.
+// 레벨은 떨어뜨리지 않는다: 지금 레벨의 시작 XP(xpForLevelStart)에서 멈추고, 이미 그 자리면 더 깎지 않는다
+// (예전엔 0까지 깎여서, 블랙월 대기·패배가 쌓이면 채팅만 하던 유저들이 0레벨로 떨어졌다).
 // 유저마다 로그를 남기면 수백 줄이 되므로 요약 한 줄만 남기고, 바로 저장한다.
-// 실제로 깎인 유저 수(affected)와 실제로 깎인 XP 합계(total, 0에서 잘린 만큼은 빠짐)를 돌려준다 — 채널 안내에 그대로 보여 준다.
+// 실제로 깎인 유저 수(affected)와 실제로 깎인 XP 합계(total, 레벨 시작점에서 잘린 만큼은 빠짐)를 돌려준다 — 채널 안내에 그대로 보여 준다.
 function deductXpFromAll(guildId, amount, reason, { quiet = false } = {}) { // quiet: 자주 부르는 호출(대기 차감)은 로그를 남기지 않는다
   if (!loaded) return { affected: 0, total: 0 }; // 레벨 데이터를 못 읽은 상태에서 깎으면 저장도 안 되고 의미가 없다
   if (!Number.isFinite(amount) || amount <= 0) return { affected: 0, total: 0 };
@@ -293,7 +295,9 @@ function deductXpFromAll(guildId, amount, reason, { quiet = false } = {}) { // q
   for (const [userId, xp] of Object.entries(guildLevels)) {
     // 0 이하이거나 숫자가 아닌 값(깨진 기록)은 건드리지 않는다 — 0으로 끌어올리거나 NaN으로 만들지 않게.
     if (typeof xp !== 'number' || !Number.isFinite(xp) || xp <= 0) continue;
-    const newXp = Math.max(0, xp - amount);
+    const floor = xpForLevelStart(levelFromXp(xp).level);
+    if (xp <= floor) continue; // 레벨 시작점에 딱 붙어 있으면 더 깎을 게 없다(영향 인원에서도 뺀다)
+    const newXp = Math.max(floor, xp - amount);
     guildLevels[userId] = newXp;
     affected++;
     total += xp - newXp;

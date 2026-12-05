@@ -143,7 +143,7 @@ let ok4;
   assert(!status.active, '상태: 진행 중 아님');
 
   // 7) 무참가 → 도주 + 모든 유저 -50~200 XP(무작위)
-  lv.applyXp('gMain', 'n1', 180);
+  lv.setXp('gMain', 'n1', lv.xpForLevelStart(5) + 300); // Lv.5 안에서 여유 300 — 벌칙(최대 200)이 레벨 시작점에 안 걸리고 그대로 다 들어간다
   const noshowBefore = lv.getXp('gMain', 'n1');
   await raidMod.forceSpawnRaid({ guildId: 'other', channel: { ...channel, send: async (p) => { current = p; return message; } }, client });
   await runTimers();
@@ -1104,14 +1104,17 @@ let ok4;
     assert(!textOf(mC).includes('XP를 잃어') && !textOf(mC).includes('XP 시스템 복구됨'), '전멸 화면 작은 글씨엔 벌칙·복구 문구 없음');
     const amt = Number(chNotes.map(c => c.match(/모든 유저의 [*]{2}([0-9]+) XP[*]{2}를 잃어버렸습니다[.]{3}/)?.[1]).find(Boolean));
     assert(amt >= 50 && amt <= 200 && !chNotes.some(c => c.includes('복구 완료')), `전멸 시 채널 안내: 복구 완료 대신 XP 손실(${amt}, 50~200)`);
-    assert(lv.getXp('gMain', 'p1') === before.p1 - amt && lv.getXp('gMain', 'p2') === Math.max(0, before.p2 - amt), `전멸하면 서버 모든 유저 -${amt} XP(0 밑으로는 안 내려감)`);
-    { // 안내의 인원·합계는 실제로 깎인 값이어야 한다(0에서 잘린 만큼은 합계에서 빠짐)
+    const floorOf = xp => lv.xpForLevelStart(lv.levelFromXp(xp).level); // 차감은 지금 레벨의 시작 XP에서 멈춘다
+    assert(lv.getXp('gMain', 'p1') === Math.max(floorOf(before.p1), before.p1 - amt) && lv.getXp('gMain', 'p2') === Math.max(floorOf(before.p2), before.p2 - amt), `전멸하면 서버 모든 유저 -${amt} XP(지금 레벨 시작점 밑으로는 안 내려감)`);
+    assert(lv.levelFromXp(lv.getXp('gMain', 'p1')).level === lv.levelFromXp(before.p1).level, `차감으로 레벨이 떨어지지 않음(p1 ${before.p1} → ${lv.getXp('gMain', 'p1')})`);
+    { // 안내의 인원·합계는 실제로 깎인 값이어야 한다(레벨 시작점에서 잘린 만큼은 합계에서 빠짐)
       const note = chNotes.find(c => c.includes('잃어버렸습니다')) ?? '';
       const m = note.match(/\n👥 \*\*영향 인원 :\*\* ([\d,]+)명\n📉 \*\*총 차감 XP :\*\* -([\d,]+) XP\n⏱️ \*\*중단 시간 :\*\* \d\d:\d\d~\d\d:\d\d\n-# \(.+\)$/);
       const num = s => Number(s.replace(/,/g, ''));
-      const wantTotal = allBefore.reduce((s, xp) => s + Math.min(xp, amt), 0);
+      const hit = allBefore.filter(xp => xp > floorOf(xp));
+      const wantTotal = hit.reduce((s, xp) => s + Math.min(xp - floorOf(xp), amt), 0);
       console.log('--- 전멸 채널 안내 ---\n' + note);
-      assert(m && num(m[1]) === allBefore.length && num(m[2]) === wantTotal, `전멸 안내 합계 N명 · -N XP / 다음 줄에 중단 시간 (실제 깎인 값 ${allBefore.length}명/${wantTotal})`);
+      assert(m && num(m[1]) === hit.length && num(m[2]) === wantTotal, `전멸 안내 합계 N명 · -N XP / 다음 줄에 중단 시간 (실제 깎인 값 ${hit.length}명/${wantTotal})`);
     }
     assert(!lv.isRaidXpFrozen() && !mod.isPlaygroundPaused('gMain'), '전멸 후 XP 정지 해제');
 
@@ -1124,7 +1127,9 @@ let ok4;
       const realNow = Date.now;
       const at = (ms, fn) => { Date.now = () => realNow() + ms; return Promise.resolve(fn()).finally(() => { Date.now = realNow; }); };
       try {
-        lv.applyXp('gMain', 'v1', 5000); lv.applyXp('gMain', 'v2', 50);
+        // v1은 Lv.10(시작 4675) 안에서 여유가 1025라 대기·패배 차감이 그대로 다 들어가고,
+        // v3은 Lv.10 시작점 바로 위(+25)라 차감이 4675에서 멈춰야 한다(레벨이 떨어지지 않음).
+        lv.setXp('gMain', 'v1', 5700); lv.applyXp('gMain', 'v2', 50); lv.setXp('gMain', 'v3', 4700);
         const chV = mkChannel('chV', 'gMain');
         const errV = await mod.forceSpawnRaid({ guildId: 'other', channel: chV, client: rclient }, 'void');
         await settle();
@@ -1140,6 +1145,7 @@ let ok4;
         await at(10 * 60_000, async () => { await runTimers(); await settle(); });
         const lost10 = v1a - lv.getXp('gMain', 'v1');
         assert(lost10 >= 119 && lost10 <= 180 && lv.getXp('gMain', 'v2') === Math.max(0, v2a - lost10), `대기 10분 → 모든 유저 같은 양 -${lost10} XP(분당 12~18, 약 120~180 범위)`);
+        assert(lv.getXp('gMain', 'v3') === lv.xpForLevelStart(10) && lv.levelFromXp(lv.getXp('gMain', 'v3')).level === 10, `대기 차감은 지금 레벨 시작점에서 멈춤(v3 4700 → ${lv.getXp('gMain', 'v3')}, Lv.10 유지)`);
         assert(textOf(raidMsg()).includes('지금까지 잃은 XP :** ' + '`-' + lost10 + '.') && !textOf(raidMsg()).includes('도주하지 않아요'), '대기창에 지금까지 잃은 XP 표시(차감 속도·도주 안내 문구는 없음)');
         // 전투 시작(차감 멈춤) → 시간 초과 패배 → 도주하지 않고 다시 모집 + 모든 유저 -200
         await press(mod, raidMsg(), '11', 'raid:role:sword'); await press(mod, raidMsg(), '12', 'raid:role:archer');
@@ -1151,6 +1157,7 @@ let ok4;
         const sv = () => JSON.parse(fs.readFileSync(statePath, 'utf8')).active.gMain;
         assert(mod.getRaidStatus('gMain').active && mod.getRaidStatus('gMain').phase === 'recruit' && sv().phase === 'recruit' && sv().defeatStacks === 1 && sv().party.length === 0 && sv().battle === undefined, '패배해도 도주하지 않고 다시 모집으로(패배 1회, 파티·전투 초기화)');
         assert(lv.getXp('gMain', 'v1') === v1b - 200 && lv.getXp('gMain', 'v2') === Math.max(0, v2b - 200), '패배 1회 → 모든 유저 -200 XP(고정)');
+        assert(lv.getXp('gMain', 'v3') === lv.xpForLevelStart(10), '패배 차감도 레벨 시작점에 붙은 유저는 더 깎지 않음(v3 Lv.10 유지)');
         assert(Math.round(sv().lostPerUser) === lost10 + 200 && lv.isRaidXpFrozen(), '잃은 XP는 대기 + 패배 -200, XP 정지는 그대로');
         const notes = [...chV.msgs.values()].map(m => (m.last ? noteText(m.last) : '')).filter(Boolean);
         assert(notes.some(c => c.includes('패배 1회') && c.includes('200 XP') && c.includes('도주하지 않았습니다')), '패배 채널 안내(도주하지 않음)');
