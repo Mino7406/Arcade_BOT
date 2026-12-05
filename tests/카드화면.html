@@ -70,7 +70,7 @@ function inline(s) {
   s = esc(s);
   s = s.replace(/&lt;a?:(\w+):(\d+)&gt;/g, (_, n, id) => `<img class="emoji" src="${emojiSrc(n, id)}" alt=":${n}:" onerror="this.replaceWith(document.createTextNode(':${n}:'))">`);
   s = s.replace(/&lt;@&amp;(\d+)&gt;/g, '<span class="mention">@역할</span>');
-  s = s.replace(/&lt;@!?(\d+)&gt;/g, '<span class="mention">@유저</span>');
+  s = s.replace(/&lt;@!?(\d+)&gt;/g, (_, id) => `<span class="mention">@${esc((window.MENTION_NAMES || {})[id] || '유저')}</span>`); // 예시 이름이 있으면 그 이름으로
   s = s.replace(/&lt;#(\d+)&gt;/g, '<span class="mention">#채널</span>');
   s = s.replace(/&lt;t:(\d+):[a-zA-Z]&gt;/g, (_, t) => new Date(Number(t) * 1000).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
   s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');

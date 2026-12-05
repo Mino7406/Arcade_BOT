@@ -69,6 +69,7 @@ class FakeMsg {
     const isV2 = lint(first ? '메시지 전송' : '메시지 수정', p, first ? null : this.isV2);
     if (first || (p.flags ?? 0) & V2) this.isV2 = isV2;
     if (p.components) this.components = p.components.map(c => (c.toJSON ? c.toJSON() : c));
+    if (first) this.allowedMentions = p.allowedMentions; // 알림은 새로 보낼 때만 가므로 보낼 때 값만 기억
     this.embeds = [];
   }
   async edit(p) { if (this.deleted) throw Object.assign(new Error('Unknown Message'), { code: 10008 }); this.setFrom(p); return this; }
@@ -177,6 +178,8 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     const boardMsg = () => channel.sent.find(m => m.id === match.board.messageId);
     assert(boardMsg() && !boardMsg().deleted, '카드 메시지를 못 찾음');
     assert(match.board.current?.draft && match.board.current.how === 'random', '티어가 없으면 초안이 랜덤이어야 함');
+    assert(JSON.stringify(boardMsg().components).includes(`<@${ADMIN}>`), '팀 카드에 주최자 멘션이 없음');
+    assert(JSON.stringify(boardMsg().allowedMentions) === JSON.stringify({ users: [ADMIN] }), '팀 카드가 처음 올라갈 때 주최자에게 알림이 가야 함');
     const panelTier = mkInteraction({ user: 'u7', customId: 'team:tier:lol:panel', message: new FakeMsg(team.buildTierGamePayload(), channel) });
     await team.handleTeamButton(panelTier);
     await team.handleTeamSelect(mkInteraction({ user: 'u7', customId: 'team:tier_pick:lol:panel', values: ['challenger'], message: panelTier.message }));
@@ -208,6 +211,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     await team.handleTeamModal(mkInteraction({ user: ADMIN, customId: `team:modal:${id}`, fields: { teams: ['이름u1 다2-이름u2 골1', '이름u3-이름u4 마스터'].join(String.fromCharCode(10)) } }));
     assert(match.board.current?.teams?.length === 2, '입력한 팀이 저장되지 않음');
     assert(first.deleted && boardMsg() !== first, '카드가 맨 아래로 다시 올라오지 않음');
+    assert(JSON.stringify(boardMsg().allowedMentions) === JSON.stringify({ parse: [] }) && JSON.stringify(boardMsg().components).includes(`<@${ADMIN}>`), '다시 올린 카드는 주최자 멘션만 보이고 알림은 없어야 함');
     assert(JSON.stringify(boardMsg().components).includes('#2') && JSON.stringify(boardMsg().components).includes('team:hist:'), '카드 부제에 지금 순번(#2)과 📜 내전 내역 버튼이 없음(자동 초안 #1 은 내역으로 넘어감)');
     const tierMod = require(path.join(root, 'handlers/매치/티어.js'));
     assert(tierMod.getTier('u1', 'lol')?.tier === 'diamond' && tierMod.getTier('u1', 'lol')?.div === 2, '팀 입력의 티어(다2)가 저장되지 않음');
@@ -353,6 +357,36 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     assert(boardMsg() && !boardMsg().deleted, '📌 팀 불러오기로 카드를 다시 못 올림');
     common.clearNotifyTimer?.(match);
     client.naejeonMatches.delete(id);
+  });
+
+  await flow('내전채팅: 주최자가 올린 팀 글은 지우고 팀 카드에 반영 · 참가자 글·잡담은 그대로', async () => {
+    const cardMod = require(path.join(root, 'handlers/공통/카드.js'));
+    await naejeon.handleNaejeonModal(mkInteraction({ user: ADMIN, customId: 'naejeon:modal:valorant', fields: { title: '채팅팀 내전', datetime: '내일 8시', players: '4', description: '' } }));
+    await naejeon.handleNaejeonButton(mkInteraction({ user: ADMIN, customId: 'naejeon:publish', message: new FakeMsg(cardMod.notice('p'), channel) }));
+    const m = [...client.naejeonMatches.values()].at(-1);
+    for (const u of ['u1', 'u2', 'u3', 'u4']) await naejeon.handleNaejeonButton(mkInteraction({ user: u, customId: 'naejeon:join', message: m.message }));
+    await new Promise(r => setTimeout(r, 20));
+    assert(m.board?.messageId, '마감했는데 팀 카드가 안 올라감');
+    const boardMsg = () => channel.sent.find(x => x.id === m.board.messageId);
+    const chat = (user, content) => ({
+      id: String(++seq), author: { id: user, bot: false }, content, guildId: 'g1', channelId: channel.id, channel, client, deleted: false, replies: [],
+      async delete() { this.deleted = true; },
+      async reply(p) { const r = new FakeMsg(p, channel); this.replies.push(r); return r; },
+    });
+    const before = boardMsg();
+    const fromPlayer = chat('u2', '이름u1-이름u2\n이름u3-이름u4');
+    assert(!(await team.handleTeamChatMessage(fromPlayer)) && !fromPlayer.deleted && boardMsg() === before, '주최자·관리자가 아닌 참가자의 팀 글은 반영하지 않아야 함');
+    const smalltalk = chat(ADMIN, 'ㅋㅋ-ㅎㅎ\n아-아');
+    assert(!(await team.handleTeamChatMessage(smalltalk)) && !smalltalk.deleted && !smalltalk.replies.length, '참가자 이름이 아닌 잡담은 무시해야 함');
+    const typo = chat(ADMIN, '이름u1-이름u2\n이름u3-없는사람');
+    assert(await team.handleTeamChatMessage(typo), '대부분 맞는 팀 글은 처리(안내)해야 함');
+    assert(!typo.deleted && JSON.stringify(typo.replies[0]?.components).includes('없는사람') && boardMsg() === before, '못 찾은 이름이 있으면 글은 두고 그 이름을 안내해야 함');
+    const post = chat(ADMIN, 'ZUC549\nZUC549\n이름u1-이름u3\n이름u2-이름u4');
+    assert(await team.handleTeamChatMessage(post), '주최자의 팀 글을 처리하지 않음');
+    assert(post.deleted, '반영한 팀 글은 지워야 함');
+    assert(before.deleted && boardMsg() && boardMsg() !== before, '팀 카드를 맨 아래로 다시 올려야 함');
+    assert(JSON.stringify(m.board.current.teams.map(t => t.members)) === JSON.stringify([['이름u1', '이름u3'], ['이름u2', '이름u4']]) && m.board.current.how === 'input', '글에 적힌 팀으로 바뀌어야 함(방 코드 줄은 무시)');
+    assert(JSON.stringify(boardMsg().allowedMentions) === JSON.stringify({ parse: [] }), '다시 올린 카드는 주최자에게 또 알림이 가면 안 됨');
   });
 
   await flow('내전(테스트 서버): 🧪 가짜 인원 채우기 → 마감 → 팀 설정 카드', async () => {

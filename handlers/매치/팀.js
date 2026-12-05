@@ -34,7 +34,7 @@ const {
   saveNow,
 } = require('./공용');
 const { card, notice, payload, emojiUrl, COLORS } = require('../공통/카드');
-const { logError } = require('../공통/로그');
+const { logError, logSystem, userLabel } = require('../공통/로그');
 const { displayNameFromInteraction } = require('../공통/이름');
 const { NAEJEON_CHAT_CHANNEL_IDS = {}, GAME_EMOJIS = {} } = require('../../config');
 const tiers = require('./티어');
@@ -618,6 +618,12 @@ function mapFrameOf(matchMsgId, match) {
   return saved && saved.game === game ? { key: saved.key, n: 0, final: true } : null;
 }
 
+// 주최자 표시: 멘션(<@id>). id가 없는 옛 데이터는 예전처럼 이름을 코드 글씨로.
+function organizerTag(org) {
+  if (org?.id) return `<@${org.id}>`;
+  return `**\`${String(org?.displayName ?? '').replace(/`/g, "'")}\`**`;
+}
+
 function buildBoardPayload(match, matchMsgId) {
   const { gameInfo, title, game } = match.data;
   const board = normalizeBoard(match);
@@ -658,7 +664,7 @@ function buildBoardPayload(match, matchMsgId) {
     color: gameInfo.color,
     header: title,
     sub: `${[gameInfo.name, status].filter(Boolean).join(' · ')}
--# 👑 주최자 : **\`${String(match.data.organizer.displayName ?? '').replace(/`/g, "'")}\`**`, // 부제 바로 아래 줄에 주최자
+-# 👑 주최자 : ${organizerTag(match.data.organizer)}`, // 부제 바로 아래 줄에 주최자(멘션). 알림은 카드를 처음 올릴 때만 간다(postBoardNow)
     thumb: gameThumb(gameInfo),
     thumbAlt: gameInfo.name,
     blocks,
@@ -729,6 +735,9 @@ function postBoard(client, matchMsgId, match) {
 
 async function postBoardNow(client, matchMsgId, match) {
   const board = normalizeBoard(match);
+  // 카드가 처음 올라갈 때만 주최자에게 멘션 알림. 밸런스·랜덤·직접 입력으로 다시 올릴 때는 멘션만 보이고 알림은 없다.
+  const orgId = match.data.organizer?.id;
+  const allowedMentions = !board.messageId && orgId ? { users: [orgId] } : { parse: [] };
   if (board.channelId && board.messageId) {
     const oldCh = await fetchChannel(client, board.channelId);
     const old = oldCh && await oldCh.messages.fetch(board.messageId).catch(() => null);
@@ -736,7 +745,7 @@ async function postBoardNow(client, matchMsgId, match) {
   }
   const channel = await resolveBoardChannel(client, match);
   if (!channel) throw new Error('팀 설정 카드를 올릴 채널을 찾지 못함');
-  const msg = await channel.send(buildBoardPayload(match, matchMsgId));
+  const msg = await channel.send({ ...buildBoardPayload(match, matchMsgId), allowedMentions });
   board.channelId = msg.channelId;
   board.messageId = msg.id;
   saveNow(client);
@@ -1023,11 +1032,16 @@ ${word}(으)로 다시 만들면 지금 팀은 📜 내전 내역으로 넘어�
   }));
 }
 
-async function commitTeams(interaction, matchMsgId, match, teams, how, extraNote = '') {
+// 새 팀을 지금 팀으로 놓고, 있던 팀은 내역으로 넘긴다(카드는 따로 올린다).
+function stageTeams(match, teams, how, by) {
   const board = normalizeBoard(match);
   if (board.current) board.history = [board.current, ...board.history].slice(0, HISTORY_KEPT); // 자동으로 나눈 #1 도 내역에 남긴다
   board.count = (board.count || 0) + 1; // 내역 순번(#1, #2 …)
-  board.current = { teams, at: Date.now(), by: interaction.user.id, how, no: board.count };
+  board.current = { teams, at: Date.now(), by, how, no: board.count };
+}
+
+async function commitTeams(interaction, matchMsgId, match, teams, how, extraNote = '') {
+  stageTeams(match, teams, how, interaction.user.id);
   try {
     await postBoard(interaction.client, matchMsgId, match);
   } catch (err) {
@@ -1690,6 +1704,67 @@ async function handleTeamModal(interaction) {
   await commitTeams(interaction, matchMsgId, match, parsed.teams, 'input', note);
 }
 
+// ── 채팅으로 올린 팀 글 ──────────────────────────────────────
+// 팀 카드가 있는 채널(내전채팅)에 주최자·관리자가 "찬영-혜원-승민-용신-수연"처럼 '-'로 이은 팀 줄을 두 줄 이상 올리면
+// 그 글을 지우고 그 팀으로 카드를 다시 올린다(✏️ 직접 입력과 같은 처리 · 적힌 티어도 저장). '-'가 없는 줄(방 코드 등)은 무시한다.
+// 잡담을 잘못 알아듣지 않게 이름이 전부 참가자와 맞을 때만 반영한다. 절반 넘게 맞는데 문제가 있으면 글은 두고 잠깐 안내만 단다.
+const CHAT_TEAM_LINE_RE = /\S\s*[-–—]\s*\S/;
+const CHAT_NOTE_MS = 15 * 1000;
+
+// 글 → { teams, hints, known, total, unknown, error } / 팀 줄이 두 줄 안 되면 null
+function readChatTeams(content, match) {
+  const game = match.data.game;
+  const lines = String(content || '').split(/\r?\n/).map(l => l.trim()).filter(l => CHAT_TEAM_LINE_RE.test(l));
+  if (lines.length < 2) return null;
+  const hints = [];
+  const teams = lines.map(l => parseTeamLine(l.replace(/[–—]/g, '-'), game, hints)).filter(t => t.members.length >= 2);
+  if (teams.length < 2) return null;
+  const names = teams.flatMap(t => t.members);
+  const users = names.map(n => resolveMember(n, match.participants));
+  const ids = users.filter(Boolean).map(u => u.id);
+  const unknown = names.filter((n, i) => !users[i]);
+  const error = validateTeams(teams) || (new Set(ids).size !== ids.length ? '같은 사람을 가리키는 이름이 두 번 있어요.' : null);
+  return { teams, hints, known: ids.length, total: names.length, unknown, error };
+}
+
+const newerSnowflake = (a, b) => (a.length !== b.length ? a.length > b.length : a > b);
+
+function buildChatTeamWarn(why) {
+  return notice(`⚠️ **팀 카드에 올리지 못했어요.** ${why}\n-# 고쳐서 다시 올리거나 팀 카드의 ✏️ 직접 입력을 써 주세요.`, { allowedMentions: { parse: [], repliedUser: false } });
+}
+
+// index.js 의 messageCreate 에서 부른다. 처리했으면 true.
+async function handleTeamChatMessage(message) {
+  if (message.author?.bot || !message.guildId || !/[-–—]/.test(message.content ?? '')) return false;
+  let best = null;
+  for (const [id, m] of getMatches(message.client)) {
+    if (m.board?.channelId !== message.channelId || !m.board.messageId || m.boardEnded || !canEdit(m, message.author.id)) continue;
+    const r = readChatTeams(message.content, m);
+    // 같은 채널에 내전이 여럿이면 이름이 가장 많이 맞는 내전, 같으면 카드를 더 최근에 올린 내전
+    if (r && (!best || r.known > best.r.known || (r.known === best.r.known && newerSnowflake(m.board.messageId, best.m.board.messageId)))) best = { id, m, r };
+  }
+  if (!best) return false;
+  const { id, m, r } = best;
+  if (r.error || r.unknown.length) {
+    if (r.known * 2 <= r.total) return false; // 대부분 모르는 이름이면 팀 글이 아니라고 본다
+    const why = r.error ?? `참가자 중에 못 찾은 이름: **${r.unknown.map(n => escapeMarkdown(n)).join(', ')}**`;
+    const warn = await message.reply(buildChatTeamWarn(why)).catch(() => null);
+    if (warn) setTimeout(() => warn.delete().catch(() => {}), CHAT_NOTE_MS).unref?.();
+    return true;
+  }
+  boardClient = message.client;
+  await message.delete().catch(err => logError('팀 카드', `채팅 팀 글 삭제 실패(메시지 관리 권한 확인) — ${err?.message ?? err}`));
+  const note = learnTiers(m, r.hints);
+  stageTeams(m, r.teams, 'input', message.author.id);
+  await postBoard(message.client, id, m);
+  logSystem({ 유형: '팀 설정', 유저: userLabel(message.author.id), 채널: `#${message.channel?.name ?? message.channelId}`, 내용: `'${m.data.title}'(${id}) 채팅 팀 글로 팀 카드 다시 올림 — ${r.teams.map(t => t.members.join('-')).join(' / ')}` });
+  if (note) {
+    const info = await message.channel?.send(notice(note.trim())).catch(() => null);
+    if (info) setTimeout(() => info.delete().catch(() => {}), CHAT_NOTE_MS).unref?.();
+  }
+  return true;
+}
+
 // 예전 팀 관리 화면의 선택 메뉴(index.js 가 예전 customId 를 여기로 보낸다)
 async function handleTeamAssignSelect(interaction) {
   await interaction.reply(notice(OLD_UI_NOTE, { ephemeral: true }));
@@ -1725,4 +1800,6 @@ module.exports = {
   handleTeamButton,
   handleTeamModal,
   handleTeamAssignSelect,
+  handleTeamChatMessage,
+  buildChatTeamWarn, // 화면 모음용
 };

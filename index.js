@@ -15,7 +15,7 @@ require('./migrate').migrateOldDbFiles();
 const { handleGameSelect, handleNaejeonModal, handleNaejeonEditModal, handleNaejeonButton, handleNaejeonMatchEditModal, handleNaejeonNotifyModal, handleNaejeonMemberAdd, handleNaejeonMemberRemove, buildPublicMessagePayload: buildNaejeonMessagePayload } = require('./handlers/매치/내전');
 const { handleMojipGameSelect, handleMojipModal, handleMojipEditModal, handleMojipButton, handleMojipMatchEditModal, handleMojipNotifyModal, handleMojipMemberAdd, handleMojipMemberRemove, buildMojipMessagePayload } = require('./handlers/매치/모집');
 const { armAutoEnd, autoEndAt, AUTO_CLOSE_DELAY_MS, GENERAL_MESSAGE_DELETE_DELAY_MS, announceMatchCompletionXp, scheduleCancelledDelete, scheduleMessageDelete, deleteMentionMessage, armNotifyReminder, autoEnableNotifyOnRestore, ADMIN_IDS, saveAll, enableSaveNow, loadRows, loadMatchRecoveries, recoverCancelledEmbeds, ensureMatchRole } = require('./handlers/매치/공용');
-const { handleTeamSelect, handleTeamButton, handleTeamAssignSelect, handleTeamModal } = require('./handlers/매치/팀');
+const { handleTeamSelect, handleTeamButton, handleTeamAssignSelect, handleTeamModal, handleTeamChatMessage } = require('./handlers/매치/팀');
 const { handleRMatchSelect } = require('./handlers/매치/불러오기');
 const { handleWcButton, handleWcMessage } = require('./handlers/게임/끝말잇기');
 const { handleTttButton } = require('./handlers/게임/틱택토');
@@ -308,9 +308,22 @@ function checkInteractionAge(interaction) {
   slowWarnedAt = now;
   slowSkipped = 0;
 }
+// ─── 종료 원인 기록 ─────────────────────────────────────────
+// 살아 있는 동안 DB/heartbeat.json 에 메모리·최근 활동을 덮어써 두고, 켤 때 지난 실행이 정상 종료가 아니었으면
+// 마지막 상태로 원인(메모리 초과 강제 종료·힙 한도 초과·호스트 재시작 등)을 추정해 로그(봇 상태 · 수준 오류)와 콘솔에 남긴다.
+const exitRecord = require('./handlers/공통/종료기록');
+{
+  const prevExit = exitRecord.start({ getPing: () => client.ws.ping });
+  if (prevExit?.abnormal) {
+    console.warn(`⚠️ ${prevExit.text}`);
+    logSystem({ 유형: '봇 상태', 내용: prevExit.text, 수준: '오류' });
+  } else if (prevExit) {
+    logSystem({ 유형: '봇 상태', 내용: prevExit.text });
+  }
+}
+
+// 재연결 시도·재개는 몇 시간마다 늘 일어나는 정상 동작이라 남기지 않는다. 다시 붙지 못하고 끊긴 경우만 남긴다.
 client.on(Events.ShardDisconnect, (event) => diagWarn(`🔌 게이트웨이 연결 끊김 (코드 ${event?.code ?? '-'})`));
-client.on(Events.ShardReconnecting, () => diagWarn('🔌 게이트웨이 재연결 시도'));
-client.on(Events.ShardResume, (_id, replayed) => diagWarn(`🔌 게이트웨이 연결 재개 — 밀린 이벤트 ${replayed}건 재전송`));
 let memWarnedAt = 0;
 // RSS가 지금까지의 최고치보다 MEMORY_STEP_MB 넘게 오를 때마다 한 줄 남긴다 — 어느 시점(레이드·명령어 등)에
 // 메모리가 뛰는지 콘솔 시각으로 맞춰볼 수 있게. 최고치 기준이라 오르내리기만 하면 다시 찍히지 않는다.
@@ -425,6 +438,7 @@ client.on('interactionCreate', async (interaction) => {
     // 로그 기록 실패(디스크 문제 등)가 실제 상호작용 처리까지 막아버리면 안 되므로 따로 감싼다.
     try { logInteraction(interaction); } catch (err) { console.error('상호작용 로그 기록 실패:', err); }
     checkInteractionAge(interaction);
+    exitRecord.note(interaction.customId ?? `/${interaction.commandName}`); // 꺼지기 직전 활동으로 남김
 
     // 테스트 서버(config.js의 TEST_GUILD_IDS)에서는 아래 채널 제한을 전부 건너뛴다 —
     // 기능을 확인하려면 아무 채널에서나 쓸 수 있어야 하기 때문.
@@ -689,6 +703,14 @@ client.on('messageCreate', async (message) => {
     logErrorThrottled('msg:quiz', '처리 오류', '퀴즈 정답 처리 중 오류', error);
   }
 
+  // 내전채팅에 주최자·관리자가 올린 팀 글("찬영-혜원-…" 두 줄 이상)은 지우고 팀 카드에 반영해 다시 올린다
+  try {
+    await handleTeamChatMessage(message);
+  } catch (error) {
+    console.error(error);
+    logErrorThrottled('msg:team', '처리 오류', '채팅 팀 글 처리 중 오류', error);
+  }
+
   try {
     const result = handleMessageXp(message);
     if (result?.leveledUp) {
@@ -775,10 +797,12 @@ process.on('uncaughtException', (err) => {
     return;
   }
   console.error('처리되지 않은 예외:', err);
+  exitRecord.noteError(err);
   logError('치명 오류', '처리되지 않은 예외(uncaughtException) — 봇은 계속 실행 중', err);
 });
 process.on('unhandledRejection', (reason) => {
   console.error('처리되지 않은 Promise 거부:', reason);
+  exitRecord.noteError(reason);
   logError('치명 오류', '처리되지 않은 Promise 거부(unhandledRejection)', reason);
 });
 
@@ -796,6 +820,7 @@ function shutdown(signal) {
   }
   // 로그는 dataReady와 무관하게(복원 전에 눌린 상호작용도 남아 있으므로) 항상 밀어 넣는다.
   // 평소 저장은 비동기라 아래 process.exit()에 끊길 수 있어, 여기서만 동기로 마무리한다.
+  exitRecord.markClean(signal); // 다음 시작 때 "정상 종료"로 보이게
   flushLogsSync();
   client.destroy();
   process.exit(0);
