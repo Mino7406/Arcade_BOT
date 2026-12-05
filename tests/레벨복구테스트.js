@@ -40,8 +40,10 @@ const recordFile = path.join(tmp, 'DB', 'level-restore.json');
     assert(d1.affected === 3 && d1.total === 200 + 20 + 40, `영향 인원·합계는 실제 깎인 값(3명/260 → ${d1.affected}명/${d1.total})`);
 
     // ── 2) 레벨 복구 ──
+    // 랭킹: U(10)이 1위(Lv.25), 채우기 33명이 2~34위(Lv.20), U(11)이 딱 35위(Lv.19) → 1~34위는 복구 안 함, 35위부터 복구
+    const fillers = Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`top${i}`, start(20) + i]));
     fs.writeFileSync(levelsFile, JSON.stringify({
-      [G]: { [U(1)]: 0, [U(2)]: start(4) + 10, [U(3)]: start(2) + 50, [U(4)]: 0, [U(5)]: 0, [U(7)]: 0, [U(8)]: 0 },
+      [G]: { ...fillers, [U(10)]: start(25), [U(11)]: start(19), [U(1)]: 0, [U(2)]: start(4) + 10, [U(3)]: start(2) + 50, [U(4)]: 0, [U(5)]: 0, [U(7)]: 0, [U(8)]: 0 },
       [EX]: { [U(6)]: 0 },
     }));
     lv.loadLevels();
@@ -73,6 +75,8 @@ const recordFile = path.join(tmp, 'DB', 'level-restore.json');
       msg('2026-09-01T10:00:00', 'BOT', { content: `🎊 <@${U(3)}>님이 **6레벨**을 달성했어요!` }),
       msg('2026-09-02T10:00:00', 'BOT', { components: card(U(4), 5) }),
       msg('2026-09-03T10:00:00', U(5), { content: `<@${U(5)}>님이 99레벨을 달성했어요. 🎉` }), // 사람이 흉내 낸 글 → 무시
+      msg('2026-09-04T10:00:00', 'BOT', { components: card(U(10), 30) }), // 랭킹 1위인데 레벨이 내려간 사람
+      msg('2026-09-05T10:00:00', 'BOT', { components: card(U(11), 22) }), // 딱 35위인데 레벨이 내려간 사람
     ]);
     mkChannel(XPCH, G, [
       ...chatter(30, U(9)),
@@ -97,11 +101,15 @@ const recordFile = path.join(tmp, 'DB', 'level-restore.json');
     assert(lv.getXp(G, U(8)) === start(4), '07-23~08-03 XP 채널 축하 기록으로 복구(07-23 이전 기록은 무시)');
     assert(lv.getXp(EX, U(6)) === 0, '레벨 시스템 제외 서버는 건너뜀');
     assert(r1.stats.skippedChannels.includes(TTS2), '없는 채널은 건너뛰고 계속');
-    assert(r1.restored.length === 3, `복구 인원 3명 (${r1.restored.length})`);
+    assert(R.PROTECTED_TOP_RANK === 34, '랭킹 보호 범위는 1~34위');
+    assert(lv.getXp(G, U(10)) === start(25) && r1.skippedTop.some(s => s.userId === U(10) && s.rank === 1), '랭킹 1위는 레벨이 내려갔어도 복구 안 함(제외 명단에 순위와 함께 남음)');
+    assert(lv.getXp(G, U(11)) === start(22), '딱 35위는 복구함');
+    assert(r1.skippedTop.length === 1, `랭킹 제외는 1명(채우기 33명은 레벨이 안 내려가 대상 아님) (${r1.skippedTop.length})`);
+    assert(r1.restored.length === 4, `복구 인원 4명 (${r1.restored.length})`);
     const saved = JSON.parse(fs.readFileSync(levelsFile, 'utf8'));
     assert(saved[G][U(1)] === start(7), 'levels.json에 바로 저장');
     const rec = JSON.parse(fs.readFileSync(recordFile, 'utf8'));
-    assert(rec.restored.length === 3 && rec.restored.find(x => x.userId === U(3))?.oldLevel === 2, '복구 기록 파일에 누가 몇 레벨에서 몇 레벨로 갔는지 남음');
+    assert(rec.restored.length === 4 && rec.restored.find(x => x.userId === U(3))?.oldLevel === 2 && rec.skippedTop[0]?.userId === U(10), '복구 기록 파일에 누가 몇 레벨에서 몇 레벨로 갔는지 · 랭킹으로 제외된 사람 남음');
 
     // 다시 켜도 또 돌지 않는다(그 뒤 내기·관리자 조정으로 내려간 건 되돌리지 않게)
     lv.setXp(G, U(1), 0);
