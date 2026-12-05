@@ -387,6 +387,16 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     assert(before.deleted && boardMsg() && boardMsg() !== before, '팀 카드를 맨 아래로 다시 올려야 함');
     assert(JSON.stringify(m.board.current.teams.map(t => t.members)) === JSON.stringify([['이름u1', '이름u3'], ['이름u2', '이름u4']]) && m.board.current.how === 'input', '글에 적힌 팀으로 바뀌어야 함(방 코드 줄은 무시)');
     assert(JSON.stringify(boardMsg().allowedMentions) === JSON.stringify({ parse: [] }), '다시 올린 카드는 주최자에게 또 알림이 가면 안 됨');
+    // 띄어쓰기만 · 앞에 팀 번호 · 빈 줄 · 코드 블록
+    const spaced = chat(ADMIN, '```\n1 이름u4 이름u1\n\n2 이름u3 이름u2\n```');
+    assert(await team.handleTeamChatMessage(spaced) && spaced.deleted, '띄어쓰기·팀 번호·코드 블록 팀 글도 반영해야 함');
+    assert(JSON.stringify(m.board.current.teams.map(t => t.members)) === JSON.stringify([['이름u4', '이름u1'], ['이름u3', '이름u2']]), '팀 번호를 빼고 글에 적힌 팀으로 바뀌어야 함');
+    // 실제로 올라온 모양들(띄어쓰기, 한 글자 별명, "나"=글쓴이)
+    const ps = ['몽글이', '승훈', '형민', '승민', '현설', '강현숭이', '시형', '강현', '보영', '관우'].map((n, i) => ({ id: `p${i}`, displayName: n }));
+    const real = team.readChatTeams('몽 승훈 형민 승민 현설\n나 시형 강현 보영 관우', { data: { game: 'valorant' }, participants: ps }, 'p5');
+    assert(real && !real.error && !real.unknown.length && real.coverOk && real.teams[1].members[0] === '강현숭이', '한 글자 별명·"나"(글쓴이)도 참가자로 찾아야 함');
+    const talk = chat(ADMIN, '이름u1 이름u2 빨리 와\n이름u3 어디야');
+    assert(!(await team.handleTeamChatMessage(talk)) && !talk.deleted && !talk.replies.length, '참가자 이름이 섞인 띄어쓰기 잡담은 조용히 무시해야 함');
   });
 
   await flow('내전(테스트 서버): 🧪 가짜 인원 채우기 → 마감 → 팀 설정 카드', async () => {

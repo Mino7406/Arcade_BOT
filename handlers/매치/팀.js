@@ -1705,26 +1705,60 @@ async function handleTeamModal(interaction) {
 }
 
 // ── 채팅으로 올린 팀 글 ──────────────────────────────────────
-// 팀 카드가 있는 채널(내전채팅)에 주최자·관리자가 "찬영-혜원-승민-용신-수연"처럼 '-'로 이은 팀 줄을 두 줄 이상 올리면
-// 그 글을 지우고 그 팀으로 카드를 다시 올린다(✏️ 직접 입력과 같은 처리 · 적힌 티어도 저장). '-'가 없는 줄(방 코드 등)은 무시한다.
-// 잡담을 잘못 알아듣지 않게 이름이 전부 참가자와 맞을 때만 반영한다. 절반 넘게 맞는데 문제가 있으면 글은 두고 잠깐 안내만 단다.
-const CHAT_TEAM_LINE_RE = /\S\s*[-–—]\s*\S/;
+// 팀 카드가 있는 채널(내전채팅)에 주최자·관리자가 팀 줄을 두 줄 이상 올리면 그 글을 지우고 그 팀으로 카드를 다시 올린다
+// (✏️ 직접 입력과 같은 처리 · 적힌 티어도 저장). 실제로 올라온 모양들:
+//   "찬영-혜원-승민-용신-수연" · "주민 - 관우 - 병준" · "찬우 시형 승훈"(띄어쓰기만) · "1 혜강 무진 찬우"(앞에 팀 번호)
+//   · 줄 사이 빈 줄 · ``` 코드 블록 ``` · 한 글자 별명("몽")·"나"(글쓴이)
+// 참가자 이름이 하나도 없는 줄(방 코드 ZUC549, "팀 이렇게 갑니다" 등)은 팀 줄로 치지 않는다.
+// 잡담을 잘못 알아듣지 않게 이름이 전부 참가자와 맞을 때만 반영하고, 띄어쓰기만 쓴 글은 참가자 절반 이상(최소 4명)이 들어 있어야 한다.
+// '-'로 이은 글(팀 글이 분명함)이 절반 넘게 맞는데 문제가 있으면 글은 두고 잠깐 안내를 단다. 띄어쓰기 글은 조용히 넘긴다.
+const CHAT_DASH_RE = /\S\s*[-–—]\s*\S/;
+const CHAT_TEAM_NO_RE = /^\d{1,2}\s*(?:[.):：]\s*|\s+)/; // 줄 앞의 팀 번호: "1 혜강 …", "2. 민수 …"
 const CHAT_NOTE_MS = 15 * 1000;
 
-// 글 → { teams, hints, known, total, unknown, error } / 팀 줄이 두 줄 안 되면 null
-function readChatTeams(content, match) {
+// 채팅 글의 이름 → 참가자. 직접 입력보다 너그럽게: 한 글자 별명은 그 글자로 시작하는 참가자가 한 명이면 그 사람, "나"는 글쓴이.
+function resolveChatName(name, participants, authorId) {
+  const u = resolveMember(name, participants);
+  if (u) return u;
+  const key = nameToken(name).replace(/\(.*\)$/, '');
+  if (key === '나') return participants.find(p => p.id === authorId) ?? null;
+  if (key.length !== 1) return null;
+  const hits = participants.filter(p => nameToken(p.displayName).startsWith(key));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+// 글 → { teams, hints, known, total, unknown, error, dashed, coverOk } / 팀 줄이 두 줄 안 되면 null
+function readChatTeams(content, match, authorId) {
   const game = match.data.game;
-  const lines = String(content || '').split(/\r?\n/).map(l => l.trim()).filter(l => CHAT_TEAM_LINE_RE.test(l));
-  if (lines.length < 2) return null;
+  const lines = String(content || '')
+    .replace(/`+/g, '\n') // 코드 블록·인라인 코드 표시는 지운다
+    .split(/\r?\n/)
+    .map(l => l.trim().replace(CHAT_TEAM_NO_RE, ''))
+    .filter(Boolean);
   const hints = [];
-  const teams = lines.map(l => parseTeamLine(l.replace(/[–—]/g, '-'), game, hints)).filter(t => t.members.length >= 2);
+  const teams = [];
+  const users = [];
+  let dashed = false;
+  for (const line of lines) {
+    const lineHints = [];
+    const t = parseTeamLine(line.replace(/[–—]/g, '-'), game, lineHints);
+    if (t.members.length < 2) continue;
+    const us = t.members.map(n => resolveChatName(n, match.participants, authorId));
+    if (!us.some(Boolean)) continue; // 참가자 이름이 하나도 없는 줄은 팀 줄이 아님
+    t.members = t.members.map((n, i) => (nameToken(n) === '나' && us[i] ? us[i].displayName : n)); // "나"는 카드에 글쓴이 이름으로
+    teams.push(t);
+    users.push(...us);
+    hints.push(...lineHints);
+    if (CHAT_DASH_RE.test(line)) dashed = true;
+  }
   if (teams.length < 2) return null;
   const names = teams.flatMap(t => t.members);
-  const users = names.map(n => resolveMember(n, match.participants));
   const ids = users.filter(Boolean).map(u => u.id);
   const unknown = names.filter((n, i) => !users[i]);
   const error = validateTeams(teams) || (new Set(ids).size !== ids.length ? '같은 사람을 가리키는 이름이 두 번 있어요.' : null);
-  return { teams, hints, known: ids.length, total: names.length, unknown, error };
+  const n = match.participants.length;
+  const coverOk = ids.length >= Math.min(n, Math.max(4, Math.ceil(n / 2)));
+  return { teams, hints, known: ids.length, total: names.length, unknown, error, dashed, coverOk };
 }
 
 const newerSnowflake = (a, b) => (a.length !== b.length ? a.length > b.length : a > b);
@@ -1735,18 +1769,18 @@ function buildChatTeamWarn(why) {
 
 // index.js 의 messageCreate 에서 부른다. 처리했으면 true.
 async function handleTeamChatMessage(message) {
-  if (message.author?.bot || !message.guildId || !/[-–—]/.test(message.content ?? '')) return false;
+  if (message.author?.bot || !message.guildId || !message.content?.includes('\n')) return false; // 팀 글은 두 줄 이상
   let best = null;
   for (const [id, m] of getMatches(message.client)) {
     if (m.board?.channelId !== message.channelId || !m.board.messageId || m.boardEnded || !canEdit(m, message.author.id)) continue;
-    const r = readChatTeams(message.content, m);
+    const r = readChatTeams(message.content, m, message.author.id);
     // 같은 채널에 내전이 여럿이면 이름이 가장 많이 맞는 내전, 같으면 카드를 더 최근에 올린 내전
     if (r && (!best || r.known > best.r.known || (r.known === best.r.known && newerSnowflake(m.board.messageId, best.m.board.messageId)))) best = { id, m, r };
   }
   if (!best) return false;
   const { id, m, r } = best;
-  if (r.error || r.unknown.length) {
-    if (r.known * 2 <= r.total) return false; // 대부분 모르는 이름이면 팀 글이 아니라고 본다
+  if (r.error || r.unknown.length || !(r.dashed || r.coverOk)) {
+    if (!r.dashed || r.known * 2 <= r.total) return false; // 띄어쓰기 글·대부분 모르는 이름이면 팀 글이 아니라고 보고 넘긴다
     const why = r.error ?? `참가자 중에 못 찾은 이름: **${r.unknown.map(n => escapeMarkdown(n)).join(', ')}**`;
     const warn = await message.reply(buildChatTeamWarn(why)).catch(() => null);
     if (warn) setTimeout(() => warn.delete().catch(() => {}), CHAT_NOTE_MS).unref?.();
@@ -1802,4 +1836,5 @@ module.exports = {
   handleTeamAssignSelect,
   handleTeamChatMessage,
   buildChatTeamWarn, // 화면 모음용
+  readChatTeams, // 테스트용
 };
