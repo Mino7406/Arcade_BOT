@@ -10,7 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'heungseong-'));
 try {
   for (const dir of ['handlers', 'commands', 'assets', 'Monster']) fs.cpSync(path.join(repo, dir), path.join(tmp, dir), { recursive: true });
   // 흉성은 테스트 서버에서만 소환되게(testOnly) 막아 둘 수 있어도, 이 테스트는 본서버 설정(gMain)으로 돌리므로 임시 폴더의 파일에서만 푼다.
-  const jf = path.join(tmp, 'Monster', '흉성.json');
+  const jf = path.join(tmp, 'Monster', '흉성', '데이터.json');
   const d = JSON.parse(fs.readFileSync(jf, 'utf8')); delete d.enabled; delete d.testOnly; fs.writeFileSync(jf, JSON.stringify(d));
   fs.copyFileSync(path.join(repo, 'config.js'), path.join(tmp, 'config.js'));
   fs.copyFileSync(path.join(__dirname, '흉성테스트.js'), path.join(tmp, 'run.js'));

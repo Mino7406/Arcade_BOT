@@ -28,18 +28,17 @@ const { GUILD_ID, PLAYGROUND_CHANNEL_ID, ADMIN_IDS } = require('../../config');
 const { logSystem, logError, userLabel } = require('../공통/로그');
 const { card, payload: cardPayload, notice } = require('../공통/카드');
 const { writeJsonIfChanged } = require('../공통/저장');
-const { grantHackTool, HACK_TOOL_NAME, hackToolWith, hackToolEmoji } = require('../게임/해킹툴');
-const { GATEWAY_NAME, gatewayEmoji, grantGateway } = require('../게임/블랙월게이트웨이');
-const { REROLL_NAME, REROLL_DESC, rerollEmoji, grantReroll } = require('../게임/역린');
+const { grantHackTool, HACK_TOOL_NAME, hackToolWith, hackToolEmoji } = require('../게임/아이템');
+const { GATEWAY_NAME, gatewayEmoji, grantGateway } = require('../게임/아이템');
+const { REROLL_NAME, REROLL_DESC, rerollEmoji, grantReroll } = require('../게임/아이템');
 const { displayNameFromInteraction } = require('../공통/이름');
 const {
   PLAYER_MAX_HP, POTIONS_PER_BATTLE, POTION_HEAL, GUARD_DAMAGE_RATE, ROLES, ROLE_ORDER, rolesOfMonster, roleTitle, ACTIONS, MONSTERS, HARD_MONSTERS, ALL_MONSTERS,
-  createBattle, rebindAmbush, checkChoice, choose, allChosen, resolveTurn,
+  monsterModule, createBattle, rebindAmbush, checkChoice, choose, allChosen, resolveTurn,
   isErrored, errorTurnsLeft, isVulnerable, vulnTurnsLeft, isDoomed,
   isStunned, slowTurnsLeft, isShielded, isPowered, poisonTurnsLeft, poisonStacks, poisonDamage, isConfused, chillStacks, isFeared, isPhased, isStenched, stenchTurnsLeft, minionsAlive, isWeak, weakTurnsLeft, telegraphText, isWarnIntent, minusPct, contribution,
 } = require('./전투');
 const { renderRecruit, renderBattle, renderEnd, warmUp } = require('./그림');
-const alat = require('./알바트리온');
 
 // ── 설정 ────────────────────────────────────────────────────────
 const SPAWN_INTERVAL_DAYS = [1, 2]; // 출현 간격(일) 최소~최대. 매번 이 안에서 무작위로 뽑은 날 뒤, 아래 시간대 중 무작위 시각
@@ -73,7 +72,7 @@ const FAIL_PENALTY_XP_MIN = 50;
 const FAIL_PENALTY_XP_MAX = 200;
 const PENALTY_OUTCOMES = new Set(['wipe', 'timeout', 'noshow']);
 const rollPenaltyXp = () => FAIL_PENALTY_XP_MIN + Math.floor(Math.random() * (FAIL_PENALTY_XP_MAX - FAIL_PENALTY_XP_MIN + 1));
-// ??? 같은 '남아 있는' 몬스터의 레이드 규칙은 몬스터 파일의 raid 블록이 정한다(Monster/블랙월.json):
+// ??? 같은 '남아 있는' 몬스터의 레이드 규칙은 몬스터 파일의 raid 블록이 정한다(Monster/블랙월/데이터.json):
 // persistent = 모집 시간 제한·도주 없음 · drain = 대기 중 모든 유저 XP 실시간 차감 · defeatPenaltyXp = 패배 1번당 고정 차감 · clearXp·mvpBonusXp·mvpItem = 보상.
 const raidRules = (r) => r?.monster?.raid ?? null;
 const isPersistent = (r) => !!raidRules(r)?.persistent;
@@ -421,7 +420,7 @@ async function battleView(r, { redraw = true } = {}) {
       text: `## ${b.rage ? `🔥 ${m.rageName}` : `${m.emoji} ${m.name}`}\n` +
         `\`${bar(b.hp, b.maxHp, 16)}\` **${b.hp.toLocaleString()}** / ${b.maxHp.toLocaleString()}\n` +
         `⚠️ 다음 행동: **${telegraphText(b)}**${isWarnIntent(b) ? ' — **방어 추천!**' : ''}\n` +
-        (b.alat ? `${alat.statusLine(b.alat)}\n` : '') + '\n' +
+        (b.alat ? `${monsterModule(b.monster.id, '기믹').statusLine(b.alat)}\n` : '') + '\n' +
         b.members.map(mem => `${ROLES[mem.role].emoji} **${mem.name}** \`${bar(mem.hp, PLAYER_MAX_HP, 8)}\` ${mem.hp}/${PLAYER_MAX_HP}` +
           ` · ✨${mem.cooldown > 0 ? `${mem.cooldown}턴` : '준비'} · 🍖×${mem.potions}`).join('\n'),
     });

@@ -3,7 +3,7 @@
 // 목표: 서툰(dumb) 승률 10% 미만, 보통(smart) 승률 35~50%, 평균 25~35턴, 에스카톤 평균 2~3회, smart 억제 성공률 65~75%.
 const path = require('path');
 const E = require(path.join(__dirname, '..', '..', 'handlers', '레이드', '전투.js'));
-const A = require(path.join(__dirname, '..', '..', 'handlers', '레이드', '알바트리온.js'));
+const A = require(path.join(__dirname, '..', '..', 'Monster', '알바트리온', '기믹.js'));
 const MONSTER = E.loadMonsters().find(m => m.id === 'alatreon');
 if (!MONSTER) throw new Error('알바트리온 몬스터 없음');
 const TRIALS = Number(process.argv[2]) || 2000;

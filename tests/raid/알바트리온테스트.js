@@ -1,6 +1,6 @@
 // 알바트리온 속성 기믹 순수 엔진 테스트. 직접 실행: node tests/raid/알바트리온테스트.js
 const path = require('path');
-const A = require(path.join(__dirname, '../../handlers/레이드/알바트리온.js'));
+const A = require(path.join(__dirname, '../../Monster/알바트리온/기믹.js'));
 const { ELEMENTS, ELEMENT_EMOJI, K } = A;
 const assert = (c, m) => { if (!c) { console.error('❌', m); process.exitCode = 1; } else console.log('✅', m); };
 

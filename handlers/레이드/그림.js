@@ -11,8 +11,7 @@
 const path = require('path');
 const { drawEmojiFile } = require('../공통/이모지그림');
 const { Painter, loadFont } = require('./그림판');
-const { drawEnergy, drawFaint, bodyTint } = require('./용뢰');
-const { ROLES, ROLE_ORDER, rolesOfMonster, PLAYER_MAX_HP, ACTIONS, createBattle, choose, resolveTurn, isStunned, slowTurnsLeft, isShielded, isPowered, poisonStacks, isConfused, chillStacks, isFeared, isPhased, isIntentHidden, isWarnIntent, telegraphText, moveFx, isWeak, weakTurnsLeft, isStenched, stenchTurnsLeft, isErrored, errorTurnsLeft, isVulnerable, vulnTurnsLeft, isDoomed } = require('./전투');
+const { monsterModule, findMonsterExport, ROLES, ROLE_ORDER, rolesOfMonster, PLAYER_MAX_HP, ACTIONS, createBattle, choose, resolveTurn, isStunned, slowTurnsLeft, isShielded, isPowered, poisonStacks, isConfused, chillStacks, isFeared, isPhased, isIntentHidden, isWarnIntent, telegraphText, moveFx, isWeak, weakTurnsLeft, isStenched, stenchTurnsLeft, isErrored, errorTurnsLeft, isVulnerable, vulnTurnsLeft, isDoomed } = require('./전투');
 
 const W = 900; // 설계 크기(좌표는 전부 이 기준)
 const H = 640;
@@ -262,7 +261,8 @@ const ROLE_SPRITES = {
   },
 };
 // 속성 직업(🔥💧⚡❄️) 아이콘: 32×32 확정 그림(scripts/아이콘변환.js 가 만든 파일). 오라 칸은 반투명(#rrggbb80)이다.
-Object.assign(ROLE_SPRITES, require('./알바트리온아이콘'));
+// 몬스터 전용 직업(알바트리온의 속성 직업 등) 아이콘은 그 몬스터 폴더의 아이콘.js 에 있다(필요할 때만 읽음).
+const roleSprite = (role) => ROLE_SPRITES[role] ?? findMonsterExport('아이콘', role);
 const ROLE_ICON_PX = 3.4; // 16칸 × 3.4 ≈ 54px. 칸 수가 다른 그림(32칸)은 전체 크기가 같도록 칸 크기를 줄인다.
 const iconPx = (sprite, px = ROLE_ICON_PX) => (sprite.rows.length > 16 ? px * 1.3 : px) * 16 / sprite.rows.length; // 32칸 속성 아이콘은 더 크게
 // 속성 직업 카드: 속성 색 은은한 빛무리 + 바닥 그림자를 깔아 아이콘이 카드에 떠 보이지 않고 놓여 있게 한다.
@@ -281,7 +281,7 @@ function elementGlow(role, cx, cy, dim) {
 function roleIcon(role, cx, cy, dim = false) {
   const dy = ELEMENT_GLOW[role] ? -4 : 0;
   elementGlow(role, cx, cy + dy, dim);
-  drawPixels(ROLE_SPRITES[role], cx, cy + dy, iconPx(ROLE_SPRITES[role]), { dim });
+  drawPixels(roleSprite(role), cx, cy + dy, iconPx(roleSprite(role)), { dim });
 }
 
 // ── 알바트리온 속성별 몸 변화: 칸 도트만으로 날개 윤곽(스프라이트에서 뽑은 가장자리)에 속성 효과를 붙인다 ──
@@ -468,7 +468,7 @@ function escBanner(sup, el) { // 결과 화면 필살기 띠: 왼쪽 옆면에�
   p.roundRect(c.x1 - cw, c.cy - 12, cw, 24, 5, sup ? '#7ee0a6' : '#ff6a5a'); p.strokeRoundRect(c.x1 - cw, c.cy - 12, cw, 24, 5, 1, mixHex(sup ? '#7ee0a6' : '#ff6a5a', '#ffffff', 0.5)); text(sup ? '억제 성공' : '억제 실패', c.x1 - cw / 2, c.cy, 15, '#10050c', { maxWidth: cw - 6 });
 }
 function alatNextBox(b, tele, warn, smash) { // 선택 화면 '다음 행동' 상자(알바트리온 전용): 오른쪽 옆면에서 밀고 나오는 판
-  const A = require('./알바트리온'), el = b.alat.element;
+  const A = monsterModule(b.monster.id, '기믹'), el = b.alat.element;
   const col = warn ? '#ff4a3a' : (ELEMENT_COLOR[el] || '#c8c4d8');
   if (!smash) {
     // 결과 화면의 스킬 이름 띠(왼쪽)와 같은 모양의 얇은 한 줄 띠를 오른쪽에: 앞쪽 화살표 + 새긴 예고 문구. 박스·이름표 없이 글자만 크게
@@ -701,12 +701,13 @@ function drawMonster(monster, cx, cy, maxH, { rage = false, gray = false, pose =
   // 용뢰 테마(흉성): 몸 뒤에 붉은 후광과 무작위 번개를 그린다. 그릴 때마다 시드가 달라 화면마다 모양이 바뀐다. 흑백(결과·쓰러짐)엔 그리지 않는다.
   let tint = null;
   if (monster.theme === 'energy' && !gray && !isDormant) {
+    const { drawEnergy, bodyTint } = monsterModule(monster.id, '용뢰');
     const intensity = drawEnergy((x, y, w, h, c) => p.rect(x, y, w, h, c), cx, cy, rows[0].length / 2, cell, ++energyTick, rage);
     tint = bodyTint({ ...sp.palette, ...colors }, ['a', 'h', 'o', 'b', 'd'], intensity, rage ? 1.6 : 1); // 번개가 많이 퍼진 화면일수록 몸이 아주 조금 붉어진다
   }
   if (isDormant && !gray) { // 땅에 박힌 돌덩이 뒤에서 용뢰를 은은하게 모으는 연출(몸 중심은 sprite.dormantCenter 칸 오프셋)
     const [ox, oy] = sp.dormantCenter ?? [0, 0];
-    drawFaint((x, y, w, h, c) => p.rect(x, y, w, h, c), cx + ox * cell, cy + oy * cell, sp.dormantBodyR ?? rows[0].length / 2, cell, ++energyTick, sp.dormantGroundDy);
+    monsterModule(monster.id, '용뢰').drawFaint((x, y, w, h, c) => p.rect(x, y, w, h, c), cx + ox * cell, cy + oy * cell, sp.dormantBodyR ?? rows[0].length / 2, cell, ++energyTick, sp.dormantGroundDy);
   }
   drawPixels({ ...sp, rows }, cx, cy, cell, { dim: gray, colors: tint ? { ...colors, ...tint } : colors });
   if (element && !gray && !isDormant && monster.alat) alatBodyFx(element, cx, cy, cell, rows, rage);
@@ -2940,7 +2941,7 @@ function engraved(str, x, y, size, color, opt = {}) {
   text(str, x, y + 1, size, color, opt);
 }
 function alatHeader(b, shownEl) {
-  const A = require('./알바트리온'), al = b.alat, el = shownEl ?? al.element,col = ELEMENT_GLOW[el] || '#c8a0ff', rage = b.rage;
+  const A = monsterModule(b.monster.id, '기믹'), al = b.alat, el = shownEl ?? al.element,col = ELEMENT_GLOW[el] || '#c8a0ff', rage = b.rage;
   const stone = '#33241a', rim = '#c08a50', rimDark = '#5a3c24';
   // 석판: 양 끝이 비스듬히 잘린 판 + 이중 테두리 + 위아래 균열 줄
   const plate = [30, 22, 56, 14, W - 56, 14, W - 30, 22, W - 22, 60, W - 30, 112, W - 56, 118, 56, 118, 30, 112, 22, 60];
@@ -3220,7 +3221,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
     });
     // 알바트리온 현황(왼쪽 위): 지금 속성 · 억제 게이지 · 에스카톤까지 남은 턴
     if (b.alat && ambushStage < 0 && !isAlat(m)) {
-      const A = require('./알바트리온'), al = b.alat, col = ELEMENT_GLOW[al.element] || '#c08aff';
+      const A = monsterModule(b.monster.id, '기믹'), al = b.alat, col = ELEMENT_GLOW[al.element] || '#c08aff';
       const left = al.cycleLen - al.cycleTurn;
       p.roundRect(30, 118, 132, 112, 12, '#1a1410');
       p.strokeRoundRect(30, 118, 132, 112, 12, 2, col);
@@ -3433,7 +3434,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
     if (escSaved) { b.members.forEach((m, i) => { m.hp = escSaved.hp[i]; }); last.hits = escSaved.hits; }
     // 속성 상성 강조(선택 화면): 지금 속성을 억제하는 직업의 카드가 속성 색으로 맥동하고 '효과적!' 칩이 붙는다 — 이번 턴 누가 억제 게이지를 올리는지 한눈에 보이게
     if (b.alat && !r.showingResult && !m.ui?.noCounterMark) {
-      const counterRole = require('./알바트리온').COUNTER[b.alat.element], mem = counterRole && b.members.find(q => q.role === counterRole && q.hp > 0);
+      const counterRole = monsterModule(b.monster.id, '기믹').COUNTER[b.alat.element], mem = counterRole && b.members.find(q => q.role === counterRole && q.hp > 0);
       if (mem) {
         const col = '#ff4fd0', x = 20 + activeRoles.indexOf(mem.role) * (CARD_W + CARD_GAP), cw = 124;
         p.strokeRoundRect(x - 2, CARD_Y - 2, CARD_W + 4, CARD_H + 4, 13, 1.5, col, 0.45); // 테두리는 얇게(선 한 겹)
@@ -3589,7 +3590,7 @@ function renderEnd(r, outcome, rewards = []) {
         p.strokeRoundRect(rx, y, rw2, 86, 12, 2, '#ff3a4a');
         text('▓ BLACKWALL GATEWAY — ACCESS GRANTED ▓', rx + rw2 / 2, y + 78, 11, '#ff6a78');
       } else if (mvp) p.strokeRoundRect(RP.x + 14, y, RP.w - 28, 86, 12, 2, C.gold);
-      drawPixels(ROLE_SPRITES[mem.role], RP.x + 52, y + 43, iconPx(ROLE_SPRITES[mem.role], 2.7), { dim: mem.hp <= 0 && !clear });
+      drawPixels(roleSprite(mem.role), RP.x + 52, y + 43, iconPx(roleSprite(mem.role), 2.7), { dim: mem.hp <= 0 && !clear });
       const nameX = RP.x + 86;
       const dy = wall ? -5 : 0; // 블랙월 줄은 아래 안내 문구 자리를 위해 이름·역할 줄을 살짝 올린다
       if (wall) { // 이름도 블랙월에 오염돼 청록·붉은 색이 어긋나고 띠가 밀린다

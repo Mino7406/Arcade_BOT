@@ -1,4 +1,4 @@
-// 자동 생성 파일 — scripts/아이콘변환.js 가 docs/superpowers/specs/assets/알바트리온-아이콘-확정.json 에서 만든다. 직접 고치지 마세요.
+// 자동 생성 파일 — scripts/아이콘변환.js 가 Monster/알바트리온/아이콘원본.json 에서 만든다. 직접 고치지 마세요.
 // 각 아이콘은 32×32 { rows, palette }('.'는 투명, #rrggbb80 은 반투명 오라).
 module.exports = {
   fire: {

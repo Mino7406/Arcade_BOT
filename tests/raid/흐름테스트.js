@@ -517,9 +517,9 @@ let ok4;
   // 13) 몬스터 파일(Monster 폴더): 슬라임.json을 읽고, 깨진 파일은 그 파일만 건너뛴다
   {
     const E = require(path.join(root, 'handlers/레이드/전투.js'));
-    assert(E.MONSTERS.length === 1 && E.MONSTERS[0].id === 'slime' && !('_메모' in E.MONSTERS[0]), 'Monster/슬라임.json 불러옴(_메모는 제외)');
+    assert(E.MONSTERS.length === 1 && E.MONSTERS[0].id === 'slime' && !('_메모' in E.MONSTERS[0]), 'Monster/슬라임/데이터.json 불러옴(_메모는 제외)');
     const dir = fs.mkdtempSync(path.join(root, 'monster-'));
-    const slime = fs.readFileSync(path.join(root, 'Monster', '슬라임.json'), 'utf8');
+    const slime = fs.readFileSync(path.join(root, 'Monster', '슬라임', '데이터.json'), 'utf8');
     fs.writeFileSync(path.join(dir, '가.json'), slime);
     fs.writeFileSync(path.join(dir, '나.json'), '{ 깨진 파일');
     const bad = JSON.parse(slime); bad.id = 'bad'; bad.sprite.rows[0] = 'zz' + bad.sprite.rows[0]; delete bad.moves.smash;

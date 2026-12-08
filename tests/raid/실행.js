@@ -13,7 +13,7 @@ try {
   // 흐름 테스트는 문구(슬라임)를 확인하므로 Monster에는 슬라임만 두고, 전체 몬스터는 Monster-all에 따로 둔다(몬스터별 테스트용).
   fs.cpSync(path.join(repo, 'Monster'), path.join(tmp, 'Monster-all'), { recursive: true });
   fs.mkdirSync(path.join(tmp, 'Monster'));
-  fs.copyFileSync(path.join(repo, 'Monster', '슬라임.json'), path.join(tmp, 'Monster', '슬라임.json'));
+  fs.cpSync(path.join(repo, 'Monster', '슬라임'), path.join(tmp, 'Monster', '슬라임'), { recursive: true });
   fs.copyFileSync(path.join(repo, 'config.js'), path.join(tmp, 'config.js'));
   fs.copyFileSync(path.join(__dirname, '흐름테스트.js'), path.join(tmp, 'run.js'));
   const result = spawnSync(process.execPath, [path.join(tmp, 'run.js')], {

@@ -7,7 +7,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const alat = require('./알바트리온.js');
+// 알바트리온 같은 몬스터 전용 규칙(속성 순환·에스카톤)은 그 몬스터 폴더의 기믹.js 에 있다(Monster/알바트리온/기믹.js).
+const alatOf = (monster) => monsterModule(monster.id, '기믹');
 
 const PLAYER_MAX_HP = 100;
 const POTIONS_PER_BATTLE = 2;
@@ -18,7 +19,7 @@ const TAUNT_REFLECT = 5;         // 도발 반격: 도발한 턴에 맞은 원�
 const HEALER_HEAL = 20;          // 치유의 빛 회복량(30에서 너프)
 // 분노 조건(rage.hpRatio · rage.damageRate)과 기술 효과의 세기(effectRate · effectTurns · useBelowHp),
 // 상태이상의 이름·이모지(status — 슬라임은 💧점액·💫기절, 다른 몬스터는 🔥화상·❄️빙결처럼 전용으로)는
-// 몬스터마다 다르게 줄 수 있게 몬스터 파일(Monster/*.json)이 정한다. 효과 종류의 규칙만 여기 있다.
+// 몬스터마다 다르게 줄 수 있게 몬스터 파일(Monster/<이름>/데이터.json)이 정한다. 효과 종류의 규칙만 여기 있다.
 //   slow: 맞은 사람이 effectTurns턴 동안 주는 피해 × effectRate (치유사 스킬로 해제)
 //   stun: 방어하지 않은 사람은 다음 턴 행동 불가
 //   shield: 다음 턴 동안 몬스터가 받는 피해 × effectRate
@@ -117,7 +118,7 @@ const ACTIONS = {
 };
 
 // ── 몬스터 ──────────────────────────────────────────────────────
-// 몬스터 데이터는 프로젝트 맨 위 Monster 폴더에 몬스터 하나당 JSON 파일 하나로 둔다(예: Monster/슬라임.json).
+// 몬스터 데이터는 프로젝트 맨 위 Monster 폴더에 몬스터 하나당 폴더 하나로 둔다(예: Monster/슬라임/데이터.json).
 // 봇이 켜질 때 폴더의 .json을 이름순으로 전부 읽어 출현 후보로 쓰고, 출현할 때 무작위로 고른다.
 // 새 몬스터는 슬라임.json을 복사해 고치면 된다 — 파일 안 "_메모"에 각 칸 설명이 있다("_"로 시작하는 키는 무시).
 // moves의 키는 몬스터마다 자유롭게 짓는다. 단 attack(기본 공격 — 재생을 못 쓸 때 대신 쓰는 기술)과
@@ -163,7 +164,7 @@ function monsterProblems(m) {
       if (!(Number.isFinite(w) && w >= 0)) problems.push(`alat.attacks.${k} 가중치는 0 이상 숫자`);
     }
   }
-  for (const [key, move] of Object.entries(m.moves ?? {})) if (move.element !== undefined && !alat.ELEMENTS.includes(move.element)) problems.push(`moves.${key}.element는 ${alat.ELEMENTS.join('/')} 중 하나`);
+  for (const [key, move] of Object.entries(m.moves ?? {})) if (move.element !== undefined && !(alatOf(m)?.ELEMENTS ?? []).includes(move.element)) problems.push(`moves.${key}.element는 ${(alatOf(m)?.ELEMENTS ?? []).join('/')} 중 하나`);
   if (m.enabled !== undefined && typeof m.enabled !== 'boolean') problems.push('enabled는 true/false');
   if (m.damageRate !== undefined && !(m.damageRate > 0)) problems.push('damageRate는 0보다 큰 숫자');
   if (m.soloDamageRate !== undefined && !(m.soloDamageRate > 0)) problems.push('soloDamageRate는 0보다 큰 숫자');
@@ -278,27 +279,52 @@ function monsterProblems(m) {
 }
 
 // 파일 하나가 깨져도 봇 전체가 멈추지 않게, 그 파일만 빼고 콘솔에 사유를 남긴다.
+// 몬스터 하나당 폴더 하나: Monster/<이름>/데이터.json(필수) + 그 몬스터만 쓰는 코드(기믹.js·그림 연출·아이콘 등, 선택).
+// 예전처럼 폴더 바로 아래 <이름>.json 파일 하나만 둬도 읽는다(코드 없는 간단한 몬스터·테스트용).
+// 읽은 몬스터 id → 그 폴더를 기억해 두었다가 monsterModule(id, '기믹') 처럼 필요할 때만 그 몬스터의 코드를 불러온다
+// (그 몬스터가 없는 서버·테스트에서는 코드도 불러오지 않는다). 몬스터 객체 자체는 JSON 그대로라 raid.json 저장에 영향이 없다.
+const MONSTER_DIRS = new Map(); // id → 몬스터 폴더(폴더형만)
 function loadMonsters(dir = MONSTER_DIR) {
-  let files = [];
-  try { files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort(); } catch (err) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+      .map(e => (e.isDirectory() ? { label: e.name, file: path.join(dir, e.name, '데이터.json'), folder: path.join(dir, e.name) }
+        : e.name.endsWith('.json') ? { label: e.name, file: path.join(dir, e.name), folder: null } : null))
+      .filter(Boolean)
+      .sort((x, y) => (x.label < y.label ? -1 : x.label > y.label ? 1 : 0));
+  } catch (err) {
     console.error(`👾 몬스터 폴더를 읽지 못함(${dir}) — 레이드가 출현하지 않습니다:`, err.message);
     return [];
   }
   const list = [];
-  for (const file of files) {
+  for (const { label, file, folder } of entries) {
     try {
-      const data = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+      if (folder && !fs.existsSync(file)) continue; // 데이터.json 이 없는 폴더는 몬스터가 아님
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
       const monster = Object.fromEntries(Object.entries(data).filter(([key]) => !key.startsWith('_')));
+      if (list.some(m => m.id === monster.id)) throw new Error(`id "${monster.id}"가 다른 몬스터와 겹침`);
+      if (folder) MONSTER_DIRS.set(monster.id, folder); // 검증(monsterProblems)이 그 몬스터의 기믹.js 를 읽을 수 있게 먼저 등록
       const problems = monsterProblems(monster);
-      if (problems.length) throw new Error(problems.join(', '));
-      if (list.some(m => m.id === monster.id)) throw new Error(`id "${monster.id}"가 다른 파일과 겹침`);
+      if (problems.length) { MONSTER_DIRS.delete(monster.id); throw new Error(problems.join(', ')); }
       list.push(monster);
     } catch (err) {
-      console.error(`👾 몬스터 파일 ${file}을 건너뜀 — ${err.message}`);
+      console.error(`👾 몬스터 ${label}을 건너뜀 — ${err.message}`);
     }
   }
   if (!list.length) console.error('👾 쓸 수 있는 몬스터가 없습니다 — 레이드가 출현하지 않습니다.');
   return list;
+}
+// 읽은 몬스터 폴더들 중 name 파일이 key 를 내보내면 그 값(예: 속성 직업 아이콘은 Monster/알바트리온/아이콘.js 에 있다). 없으면 null.
+function findMonsterExport(name, key) {
+  for (const id of MONSTER_DIRS.keys()) { const v = monsterModule(id, name)?.[key]; if (v != null) return v; }
+  return null;
+}
+// 몬스터 폴더 안의 코드 파일(예: '기믹' → Monster/알바트리온/기믹.js)을 불러온다. 없으면 null.
+function monsterModule(id, name) {
+  const folder = MONSTER_DIRS.get(id);
+  if (!folder) return null;
+  const file = path.join(folder, name + '.js');
+  return fs.existsSync(file) ? require(file) : null;
 }
 // enabled: false 인 몬스터(아직 공개 전)는 레이드 후보에서 뺀다 — 자동 출현·관리자 선택 모두. 켜려면 몬스터 파일에서 "enabled": false 를 지운다.
 // loadMonsters()는 전부 돌려주므로 테스트·시뮬레이션·예시 페이지는 꺼진 몬스터도 loadMonsters()로 볼 수 있다.
@@ -343,7 +369,7 @@ function calcMaxHp(monster, weight, smallRate) { return Math.max(500, Math.round
 
 const SMASH_PITY_TURNS = 5; // 이만큼 큰 한 방(smash)이 없었으면 다음엔 반드시 예고 — 짧은 판에서도 필살기를 보게
 function pickNextIntent(battle, rng) {
-  if (battle.alat) return alat.pickIntent(battle.alat, battle.monster, rng); // 속성 순환·에스카톤 몬스터는 자기 규칙만 쓴다
+  if (battle.alat) return alatOf(battle.monster).pickIntent(battle.alat, battle.monster, rng); // 속성 순환·에스카톤 몬스터는 자기 규칙만 쓴다
   // 습격: 정해 둔 턴이 되면 예고(위장 중이었던 몬스터가 쓰는 기술), 착지 다음 턴은 쉬는 턴(boss.moves.recharge)
   const am = battle.ambush;
   if (am && am.phase === 'pending' && battle.turn + 1 >= am.turn) return 'ambush';
@@ -513,7 +539,7 @@ function createBattle(monster, party, rng = Math.random, { minParty = HP_MIN_PAR
     battle.ambush = { bossId: boss.id, turn: minTurn + Math.floor(rng() * (maxTurn - minTurn + 1)), phase: 'pending', rested: false };
     battle.monster = withAmbushMove(monster, boss);
   }
-  if (monster.alat) battle.alat = alat.initState(rng);
+  if (monster.alat) battle.alat = alatOf(monster).initState(rng);
   battle.intent = pickNextIntent(battle, rng);
   if (battle.intent === 'smash') battle.intent = 'attack'; // 첫 턴부터 필살기는 없게(시작하자마자 전원 기절 방지)
   assignMarks(battle, rng);
@@ -898,7 +924,7 @@ function resolveTurn(battle, rng = Math.random) {
       log.push(`${role.emoji} **${m.name}** 🍖회복약 → HP +${healed}${cured ? ` · ${cured.emoji}${cured.name} 해독` : ''}${thawed ? ` · ${chill.status.emoji}${chill.status.name} 제거` : ''}`);
     }
 
-    if (battle.alat && (action === 'attack' || action === 'skill')) alat.addGauge(battle.alat, alat.gaugeGain(battle.alat, m.role, action)); // 상성 직업이 억제 게이지를 올린다
+    if (battle.alat && (action === 'attack' || action === 'skill')) alatOf(battle.monster).addGauge(battle.alat, alatOf(battle.monster).gaugeGain(battle.alat, m.role, action)); // 상성 직업이 억제 게이지를 올린다
     if (battle.hp <= 0 && interceptDisguiseDeath(battle, last, log)) continue; // 위장 몬스터가 먼저 쓰러져도 승리가 아니라 습격
     if (battle.hp <= 0) {
       battle.hp = 0;
@@ -988,7 +1014,7 @@ function resolveTurn(battle, rng = Math.random) {
       if (target === taunter && move.target === 'single') target.protected += Math.round(dmg);
       const rawDmg = Math.round(dmg);
       if (isVulnerable(battle, target)) dmg *= target.vulnRate; // 취약
-      if (battle.alat && move.element) dmg *= alat.elementRate(move.element, target.role); // 알바트리온: 기술 속성 대 유저 속성(반감·약점)
+      if (battle.alat && move.element) dmg *= alatOf(battle.monster).elementRate(move.element, target.role); // 알바트리온: 기술 속성 대 유저 속성(반감·약점)
       if (battle.frostTurn === battle.turn) { // 프로스트 월: 막아 준 양은 시전자 기여
         const caster = battle.members.find(x => x.userId === battle.frostBy);
         if (caster) caster.protected += Math.round(dmg * (1 - FROST_RATE));
@@ -1011,11 +1037,11 @@ function resolveTurn(battle, rng = Math.random) {
       // 에스카톤 저지먼트: 게이지가 가득이면 고정 피해(방어·프로스트 월 적용), 아니면 살아 있는 전원 즉사
       const alive = aliveMembers(battle);
       const gaugeBefore = battle.alat.gauge; // 터지기 직전의 억제 게이지
-      const res = alat.resolveEscaton(battle.alat, alive.map(t => ({ hp: t.hp, guarding: !!t.guarding })), { maxHp: PLAYER_MAX_HP, frost: battle.frostTurn === battle.turn }, rng);
+      const res = alatOf(battle.monster).resolveEscaton(battle.alat, alive.map(t => ({ hp: t.hp, guarding: !!t.guarding })), { maxHp: PLAYER_MAX_HP, frost: battle.frostTurn === battle.turn }, rng);
       alive.forEach((t, i) => {
         const dmg = res.damage[i];
         battle.incoming += dmg;
-        if (t.guarding && res.suppressed) t.blocked += Math.max(0, Math.round(PLAYER_MAX_HP * alat.K.ESCATON_HIT_RATE) - dmg);
+        if (t.guarding && res.suppressed) t.blocked += Math.max(0, Math.round(PLAYER_MAX_HP * alatOf(battle.monster).K.ESCATON_HIT_RATE) - dmg);
         t.hp = Math.max(0, t.hp - dmg);
         last.hits[t.userId] = (last.hits[t.userId] || 0) + dmg;
       });
@@ -1048,7 +1074,7 @@ function resolveTurn(battle, rng = Math.random) {
       const parts = targets.map(t => {
         const dmg = hit(t);
         last.hits[t.userId] = (last.hits[t.userId] || 0) + dmg; // 수호자가 표식 두 몫을 맞으면 합산
-        const er = battle.alat && move.element ? alat.elementRate(move.element, t.role) : 1;
+        const er = battle.alat && move.element ? alatOf(battle.monster).elementRate(move.element, t.role) : 1;
         let tag = er < 1 ? ' 🛡️반감' : er > 1 ? ' 💥약점' : '';
         // 기술 효과: 점액·독은 맞은 사람 전원(guardBlocks면 방어한 사람 제외), 기절은 방어하지 않은 사람만(쓰러진 사람 제외)
         const blocked = !!move.guardBlocks && t.guarding;
@@ -1187,7 +1213,7 @@ function resolveTurn(battle, rng = Math.random) {
     battle.rage = true;
     log.push(`🔥 **${battle.monster.rageName}**(으)로 변했다! 공격이 더 강해진다!`);
   }
-  if (battle.alat) alat.advanceTurn(battle.alat, rng);
+  if (battle.alat) alatOf(battle.monster).advanceTurn(battle.alat, rng);
   battle.intent = pickNextIntent(battle, rng);
   assignMarks(battle, rng);
   for (const m of battle.members) if (m.cooldown > 0) m.cooldown--;
@@ -1197,6 +1223,8 @@ function resolveTurn(battle, rng = Math.random) {
 }
 
 module.exports = {
+  monsterModule,
+  findMonsterExport,
   rebindAmbush,
   PLAYER_MAX_HP,
   POTIONS_PER_BATTLE,

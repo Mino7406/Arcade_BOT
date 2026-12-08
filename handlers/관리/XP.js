@@ -26,9 +26,9 @@ const {
   setUserXpFrozen,
 } = require('../레벨/레벨링');
 const { logAction } = require('../공통/로그');
-const { HACK_TOOL_NAME, HACK_TOOL_MAX, getHackTools, grantHackTool, useHackTool, hackToolEmoji, hackToolButtonEmoji } = require('../게임/해킹툴');
-const { REROLL_NAME, REROLL_MAX, getRerolls, grantReroll, useReroll, rerollEmoji, rerollButtonEmoji } = require('../게임/역린');
-const { GATEWAY_NAME, GATEWAY_MAX, getGateways, grantGateway, useGateway, gatewayEmoji, gatewayButtonEmoji } = require('../게임/블랙월게이트웨이');
+const { HACK_TOOL_NAME, HACK_TOOL_MAX, getHackTools, grantHackTool, useHackTool, hackToolEmoji, hackToolButtonEmoji } = require('../게임/아이템');
+const { REROLL_NAME, REROLL_MAX, getRerolls, grantReroll, useReroll, rerollEmoji, rerollButtonEmoji } = require('../게임/아이템');
+const { GATEWAY_NAME, GATEWAY_MAX, getGateways, grantGateway, useGateway, gatewayEmoji, gatewayButtonEmoji } = require('../게임/아이템');
 const { getRaidStatus, setAutoSpawn, setNextSpawnAt, setNextMonster, forceSpawnRaid, forceEndRaid, getRaidParty, kickFromRaid } = require('../레이드');
 const { MONSTERS, HARD_MONSTERS } = require('../레이드/전투');
 const { kstDateTimeString, parseKstDateTime } = require('../공통/시간');
