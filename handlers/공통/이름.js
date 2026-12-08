@@ -8,7 +8,7 @@ function displayNameFromInteraction(interaction) {
   return interaction.member?.displayName || interaction.user.globalName || interaction.user.username;
 }
 
-// 이미 조회해둔 member/user 조합에서 표시 이름. 대상 유저를 따로 resolve하는 경로(/레벨, /xp)에서 쓴다.
+// 이미 조회해둔 member/user 조합에서 표시 이름. 대상 유저를 따로 resolve하는 경로(/레벨, /관리 → XP 조정)에서 쓴다.
 // member는 서버를 나갔으면 없을 수 있으므로, 마지막으로 '알 수 없는 유저'까지 폴백한다.
 function displayNameFromMember(member, user) {
   return member?.displayName || user?.globalName || user?.username || '알 수 없는 유저';

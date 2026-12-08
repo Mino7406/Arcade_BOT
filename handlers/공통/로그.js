@@ -1,4 +1,4 @@
-// handlers/로그.js — 명령어 실행, 버튼 클릭, 선택 메뉴, 모달 제출 등 봇에서 일어나는
+// handlers/공통/로그.js — 명령어 실행, 버튼 클릭, 선택 메뉴, 모달 제출 등 봇에서 일어나는
 // 모든 상호작용을 DB/log/날짜.json(KST 하루 한 파일)에 기록하는 모듈. (예전 이름: 명령어로그.js, command-log.json —
 // 슬래시 커맨드만 남기다가, 버튼·선택 메뉴·모달까지 전부 남기도록 넓히면서 이름도 바꿈)
 //
@@ -342,7 +342,7 @@ function logInteraction(interaction) {
 }
 
 // interactionCreate 자동 로그(logInteraction) 말고, 핸들러가 "실제로 무슨 일이 일어났는지"를
-// 직접 한 줄로 남기고 싶을 때 쓴다. 예: /xp가 조정에 성공하면 대상·증감·전후값을 기록.
+// 직접 한 줄로 남기고 싶을 때 쓴다. 예: /관리 → XP 조정이 성공하면 대상·증감·전후값을 기록.
 function logAction(interaction, 유형, 내용) {
   if (!interaction?.user) return;
 

@@ -1,5 +1,5 @@
-// 레이드전투.js — 레이드의 턴제 전투 규칙과 몬스터 데이터.
-// 디스코드 객체를 전혀 모르는 순수 로직이라, 화면·버튼·타이머(handlers/레이드.js)와 떨어져서
+// 전투.js — 레이드의 턴제 전투 규칙과 몬스터 데이터.
+// 디스코드 객체를 전혀 모르는 순수 로직이라, 화면·버튼·타이머(handlers/레이드/index.js)와 떨어져서
 // 시뮬레이션으로 밸런스를 따로 돌려볼 수 있다.
 //
 // 한 턴의 흐름: 살아있는 파티원이 각자 행동을 고른다(못 고르면 자동 공격) → 아군 행동 처리
@@ -125,7 +125,7 @@ const ACTIONS = {
 // - target: 'single'(한 명) | 'all'(전원) | 'none'(피해 없음, 효과만) | 'self'(자기 회복)
 // - fx: 턴 결과 화면 연출 종류(MOVE_FX). 없으면 기술 키와 같은 이름을 쓴다(슬라임은 키 = 연출).
 // - smash.readyPose: 필살기를 예고하는 동안 보여 줄 자세(sprite.poses 키). 없으면 평상시 모습.
-// - sprite: 레이드 패널 그림(handlers/레이드그림.js)에 그릴 픽셀 아트. rows의 각 글자가 palette 색 한 칸('.'은 투명),
+// - sprite: 레이드 패널 그림(handlers/레이드/그림.js)에 그릴 픽셀 아트. rows의 각 글자가 palette 색 한 칸('.'은 투명),
 //   rageColors는 분노 시 바꿔 칠할 색, poses는 기술별 자세(키는 moves와 같음).
 const MONSTER_DIR = path.join(__dirname, '..', '..', 'Monster');
 const REQUIRED_MOVES = ['attack', 'smash'];

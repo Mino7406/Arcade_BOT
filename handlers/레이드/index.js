@@ -1,6 +1,6 @@
-// 레이드.js — 레이드: 하루~이틀마다(무작위) 놀이터에 몬스터가 출현해 XP 시스템을 멈춰 세우고,
-// 4인 선착순 파티가 턴제로 토벌하면 다시 풀린다. 전투 규칙·몬스터 데이터는 레이드전투.js, 패널 그림은
-// 레이드그림.js에 있고, 이 파일은 출현 스케줄·화면 조립·버튼·타이머·XP 정지/보상을 맡는다.
+// 레이드/index.js — 레이드: 하루~이틀마다(무작위) 놀이터에 몬스터가 출현해 XP 시스템을 멈춰 세우고,
+// 4인 선착순 파티가 턴제로 토벌하면 다시 풀린다. 전투 규칙·몬스터 데이터는 전투.js, 패널 그림은
+// 그림.js에 있고, 이 파일은 출현 스케줄·화면 조립·버튼·타이머·XP 정지/보상을 맡는다.
 //
 // 흐름: 출현(XP 정지) → 모집 대기 1시간(역할 선택, 4명 차면 즉시 시작, 아무도 없으면 도주) → 턴제 전투(제한 20분)
 //       → 토벌 성공(보상 XP) / 전멸·시간 초과·무참가(몬스터 도주) → XP 정지 해제.
@@ -91,8 +91,8 @@ const HELP_DELETABLE_MS = 15 * 60 * 1000; // 디스코드가 비공개 응답을
 const STATE_PATH = path.join(__dirname, '..', '..', 'DB', 'raid.json');
 
 // 디스크 상태: { autoSpawn, nextSpawnAt, nextMonsterId, active: { [guildId]: 진행 중인 레이드 } }
-// nextMonsterId: 다음 자동 출현 때 나올 몬스터(일정을 잡을 때 무작위로 미리 정하고, 관리자가 /xp에서 바꿀 수 있음).
-// autoSpawn: 본서버 자동 출현 가동 여부(/xp → XP 관리에서 켜고 끔). 값이 없으면 중지로 본다.
+// nextMonsterId: 다음 자동 출현 때 나올 몬스터(일정을 잡을 때 무작위로 미리 정하고, 관리자가 /관리 → XP 관리에서 바꿀 수 있음).
+// autoSpawn: 본서버 자동 출현 가동 여부(/관리 → XP 관리에서 켜고 끔). 값이 없으면 중지로 본다.
 // active[guildId] = { channelId, messageId, monsterId, phase, recruitEndsAt, party, battle?, battleStartedAt?, battleEndsAt? }
 // (battle은 몬스터 객체를 뺀 전투 상태). 켜질 때 남아 있으면 그 메시지에서 레이드를 이어간다(resumeRaid).
 // 예전 버전이 남긴 { channelId, messageId }뿐인 기록은 메시지에 적힌 남은 시간으로 모집만 이어가고,
@@ -139,7 +139,7 @@ function randomTimeInWindow(dayStartUtc) {
   const [start, end] = spawnWindowOfDay(dayStartUtc);
   return start + Math.floor(Math.random() * (end - start));
 }
-// 다음 자동 출현 몬스터는 일정을 잡을 때 등록된 몬스터 중 무작위로 미리 정한다(/xp에 '다음 몬스터'로 보이고 바꿀 수 있게).
+// 다음 자동 출현 몬스터는 일정을 잡을 때 등록된 몬스터 중 무작위로 미리 정한다(/관리 → XP 관리에 '다음 몬스터'로 보이고 바꿀 수 있게).
 const randomPool = () => MONSTERS.filter(m => !m.testOnly); // 시험 중(testOnly)인 몬스터는 무작위·자동 출현에서 뺀다(관리자가 직접 고를 때만)
 const randomMonsterId = () => { const pool = randomPool(); return pool.length ? pool[Math.floor(Math.random() * pool.length)].id : null; };
 const validMonsterId = (id) => ([...MONSTERS, ...HARD_MONSTERS].some(m => m.id === id) ? id : null); // 고난이도도 관리자가 직접 고르면 유효
@@ -1520,7 +1520,7 @@ function isPlaygroundPaused(guildId = GUILD_ID) {
   return raids.has(guildId);
 }
 
-// ── 관리자(/xp → XP 관리)용 ─────────────────────────────────────
+// ── 관리자(/관리 → XP 관리)용 ─────────────────────────────────────
 function getRaidStatus(guildId) {
   const r = raids.get(guildId);
   return {

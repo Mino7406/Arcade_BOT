@@ -399,8 +399,8 @@ function disarmTimer() {
 // 끝났으면 그날은 건너뛴다. scheduledAt(고정 시각)을 파일에 저장해두므로, 봇이 재시작돼도 같은
 // 시각으로 다시 예약되고 하루에 두 번 출제되지 않는다. 아직 안 풀린 문제(activeQuiz/activeManualQuiz)도 파일에
 // 저장해두므로, 봇이 재시작돼도 채점이 끊기지 않고 이어진다(다음 문제가 같은 슬롯에 나갈 때
-// voidQuiz가 정리). /퀴즈 중지로 paused 상태가 되면 예약을 걸지 않고(이미 나간 문제 채점은 계속
-// 동작), /퀴즈 재개 시 다시 정상적으로 예약을 재개한다. paused는 자동 출제에만 영향을 주며,
+// voidQuiz가 정리). 퀴즈 관리의 중지로 paused 상태가 되면 예약을 걸지 않고(이미 나간 문제 채점은 계속
+// 동작), 재개 시 다시 정상적으로 예약을 재개한다. paused는 자동 출제에만 영향을 주며,
 // 관리자 수동 출제(activeManualQuiz)는 이 스케줄러와 무관하게 언제든 별도로 동작한다.
 function checkAndSchedule(client) {
   const now = Date.now();
@@ -490,7 +490,7 @@ function startQuizScheduler(client) {
   setInterval(() => checkAndSchedule(client), 10 * 60 * 1000); // 날짜 변경/재시작 복구 확인용 10분 하트비트
 }
 
-// ── 관리자 명령어(/퀴즈)에서 사용하는 제어 함수 ────────────────────────
+// ── 관리자 퀴즈 관리(/관리 → 퀴즈 관리, handlers/관리/퀴즈관리.js)에서 사용하는 제어 함수 ────────────────────────
 function pauseQuiz() {
   const state = loadState() || {
     day: cycleDateString(), scheduledAt: null, posted: true,
@@ -538,7 +538,7 @@ function armManualQuizTimeout(client, quiz, delayMs = MANUAL_QUIZ_TIME_LIMIT_MS)
   }, Math.max(0, delayMs));
 }
 
-// 관리자가 /퀴즈에서 직접 입력한 단어·힌트로 문제를 출제한다(API로 무작위로 고르지 않음).
+// 관리자가 퀴즈 관리에서 직접 입력한 단어·힌트로 문제를 출제한다(API로 무작위로 고르지 않음).
 // 자동 출제(activeQuiz)의 예약/오늘 출제 여부와는 전혀 무관하게 별도 슬롯(activeManualQuiz)에
 // 독립적으로 열리며, 1시간 안에 못 맞히면 자동으로 마감된다.
 async function postCustomQuiz(client, word, hint) {

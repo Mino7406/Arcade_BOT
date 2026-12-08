@@ -91,7 +91,7 @@ function buildCobblemonPanelPayload(client) {
   }), { files: [new AttachmentBuilder(THUMBNAIL_PATH, { name: THUMBNAIL_FILENAME })] });
 }
 
-// /패널 → 코블몬으로 패널을 게시한 직후 호출 — 오픈 시각에 버튼을 바꿀 수 있게 메시지 위치를 기억해 둔다.
+// /관리 → 패널 게시 → 코블몬으로 패널을 게시한 직후 호출 — 오픈 시각에 버튼을 바꿀 수 있게 메시지 위치를 기억해 둔다.
 function rememberCobblemonPanel(message) {
   const panels = loadPanels().filter(p => p.messageId !== message.id);
   panels.push({ channelId: message.channelId, messageId: message.id });

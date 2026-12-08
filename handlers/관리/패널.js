@@ -241,7 +241,7 @@ function formatMatchStatus(match) {
 
 // 현재 서버에서 삭제 가능한 항목(진행 중/마감된 내전·모집 + 취소되어 자동삭제 대기 중인 게시글)을
 // 모두 모은다. 셀렉트 목록 생성과 "전체 삭제" 양쪽에서 공유한다. 취소된 게시글은 naejeonMatches/
-// mojipMatches가 아니라 client.cancelledDeletions에 채널ID·제목만 기록돼 있어(handlers/공용.js 참고)
+// mojipMatches가 아니라 client.cancelledDeletions에 채널ID·제목만 기록돼 있어(handlers/매치/공용.js 참고)
 // 길드 확인을 위해 채널은 조회해야 하고, 구버전 데이터(title 없음)는 채널명으로 대체 표시한다.
 async function collectGuildMatchEntries(interaction) {
   const naejeons = interaction.client.naejeonMatches || new Map();

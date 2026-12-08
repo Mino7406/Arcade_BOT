@@ -425,7 +425,7 @@ async function handleXpButton(interaction) {
     return;
   }
 
-  // 몬스터를 골라 레이드 소환: 본서버에서는 놀이터에, 테스트 서버에서는 이 채널에 띄운다(handlers/레이드.js의 forceSpawnRaid).
+  // 몬스터를 골라 레이드 소환: 본서버에서는 놀이터에, 테스트 서버에서는 이 채널에 띄운다(handlers/레이드/index.js의 forceSpawnRaid).
   if (action === 'summon') {
     // 출현 메시지 전송을 기다리는 동안 3초 응답 제한을 넘기지 않게 먼저 ack한다.
     await interaction.deferUpdate();

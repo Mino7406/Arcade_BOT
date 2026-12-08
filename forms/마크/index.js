@@ -47,7 +47,7 @@ const RULES_CHECK_EMOJI = '✅';
 const RULES_CHECK_EMOJIS = ['✅', '✔️', '✔'];
 
 // DM을 보낼 수 없는 정상적인 상황(수신자가 DM 차단 / 봇과 공통 서버 없음)의 디스코드 에러 코드.
-// handlers/공용.js의 마감·시작 알림 DM과 동일한 기준.
+// handlers/매치/공용.js의 마감·시작 알림 DM과 동일한 기준.
 const DM_UNREACHABLE_CODES = new Set([50007, 50278]);
 
 function logRealmDmFailure(err, applicant) {
@@ -479,7 +479,7 @@ function buildRealmResultDm(status, nickname, processedByName) {
   }));
 }
 
-// "마크" 신청서 모듈 — /패널(commands/패널.js)의 선택 메뉴에서 이 폼을 고르면
+// "마크" 신청서 모듈 — /관리 → 패널 게시(handlers/관리/패널.js)의 선택 메뉴에서 이 폼을 고르면
 // buildRealmPanelPayload로 패널을 게시하고, 이후 버튼/모달 상호작용은 아래 핸들러들이 처리한다.
 module.exports = {
   buildRealmPanelPayload,

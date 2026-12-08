@@ -48,14 +48,14 @@ function randomMatchBonusXp() {
 }
 
 // ── XP 런타임 스위치 ────────────────────────────────────────────
-// 관리자가 /xp → "XP 관리"에서 토글한다. xp-state.json에 저장돼 재시작해도 유지된다
+// 관리자가 /관리 → "XP 관리"에서 토글한다. xp-state.json에 저장돼 재시작해도 유지된다
 // (긴급정지는 봇이 재시작돼도 조용히 풀리면 안 되므로 반드시 디스크에 남긴다).
 const XP_STATE_PATH = path.join(__dirname, '..', '..', 'DB', 'xp-state.json');
 const xpState = {
   farmFrozen: false,        // 일반 파밍(메시지·TTS·통화방 체류·내전/모집 완료 보너스) XP 지급 정지
   minigameFrozen: false,    // 미니게임(오목·룰렛·틱택토·끝말잇기·퀴즈) XP 정산 정지
   newbieBoostEnabled: true, // 뉴비부스트 역할 2배 적용 여부
-  frozenUsers: {},          // { [guildId]: { [userId]: true } } — /xp에서 개별 유저 XP 지급 정지
+  frozenUsers: {},          // { [guildId]: { [userId]: true } } — /관리 → XP 조정에서 개별 유저 XP 지급 정지
 };
 
 function loadXpState() {
@@ -101,7 +101,7 @@ function setXpSwitch(key, value) {
   return getXpState();
 }
 
-// 특정 유저가 XP 지급 정지 대상인지. /xp → XP 조정에서 유저별로 켜고 끈다.
+// 특정 유저가 XP 지급 정지 대상인지. /관리 → XP 조정에서 유저별로 켜고 끈다.
 // farmFrozen/minigameFrozen(전체 정지)과 달리 이 유저 한 명에게만 적용된다.
 function isUserXpFrozen(guildId, userId) {
   return !!xpState.frozenUsers[guildId]?.[userId];
@@ -109,7 +109,7 @@ function isUserXpFrozen(guildId, userId) {
 
 // 유저별 XP 지급 정지를 켜고 끈다(즉시 저장). applyXp() 한 곳에서만 걸러내므로
 // 메시지·통화방·내전완료·미니게임·퀴즈·룰렛 등 자동 지급 경로 전부에 적용되고,
-// /xp의 ➕➖🔄(adjustXp/setXp)는 applyXp를 거치지 않아 정지 중에도 관리자가 수동 조정 가능하다.
+// XP 조정의 ➕➖🔄(adjustXp/setXp)는 applyXp를 거치지 않아 정지 중에도 관리자가 수동 조정 가능하다.
 function setUserXpFrozen(guildId, userId, frozen) {
   if (frozen) {
     if (!xpState.frozenUsers[guildId]) xpState.frozenUsers[guildId] = {};
@@ -121,7 +121,7 @@ function setUserXpFrozen(guildId, userId, frozen) {
   saveXpState();
 }
 
-// 레이드 중 XP 정지. 관리자 스위치(xpState)와 별개인 메모리 플래그라 /xp 패널의
+// 레이드 중 XP 정지. 관리자 스위치(xpState)와 별개인 메모리 플래그라 XP 관리 패널의
 // 표시나 저장된 설정을 건드리지 않고, 봇이 재시작되면 자동으로 풀린다(레이드도 재시작 시 끝난다).
 // 범위: 메인·TTS 채팅 XP · 통화방 체류 XP · 미니게임 XP. 내전/모집 완료 보너스는 멈추지 않는다.
 let raidXpFrozen = false;
@@ -156,7 +156,7 @@ function randomVoiceXp() {
 let levels = {}; // { [guildId]: { [userId]: xp } }
 // loadLevels()가 아직 안 돌았으면 levels는 빈 객체다. 이 상태로 saveLevels()가 나가면
 // 디스크의 levels.json을 통째로 비워버린다(모든 서버 XP 소실). 그래서 복원 완료 전에는
-// 저장을 막고, /xp처럼 즉시 저장하는 경로는 isLevelsLoaded()로 미리 걸러낸다.
+// 저장을 막고, XP 조정처럼 즉시 저장하는 경로는 isLevelsLoaded()로 미리 걸러낸다.
 let loaded = false;
 const cooldowns = new Map(); // `${guildId}:${userId}:${main|tts}` → 마지막 XP 지급 시각
 const activeVoiceUsers = new Set(); // `${guildId}:${userId}` — 현재 음성 채널에서 음소거/헤드셋오프가 아닌 상태로 활동 중
@@ -250,7 +250,7 @@ function applyXp(guildId, userId, amount, reason) {
   return { leveledUp: false };
 }
 
-// 관리자가 /xp로 직접 XP를 가감할 때 쓴다. 음수로 빼도 최종 XP가 0 밑으로는 내려가지 않게
+// 관리자가 XP 조정으로 직접 XP를 가감할 때 쓴다. 음수로 빼도 최종 XP가 0 밑으로는 내려가지 않게
 // 막는다(음수 XP는 levelFromXp/진행바 계산을 깨뜨린다). 적용 전후 값과 레벨 변화를 함께 돌려준다.
 function adjustXp(guildId, userId, delta) {
   const guildLevels = getGuildLevels(guildId);
@@ -258,7 +258,7 @@ function adjustXp(guildId, userId, delta) {
   return writeXp(guildLevels, userId, oldXp, Math.max(0, oldXp + delta), delta);
 }
 
-// /xp의 "레벨 조정"용 — 누적 XP를 지정한 값으로 덮어쓴다(0 미만·소수점은 정리). 반환 모양은 adjustXp와 동일.
+// XP 조정의 "레벨 조정"용 — 누적 XP를 지정한 값으로 덮어쓴다(0 미만·소수점은 정리). 반환 모양은 adjustXp와 동일.
 function setXp(guildId, userId, targetXp) {
   const guildLevels = getGuildLevels(guildId);
   const oldXp = guildLevels[userId] || 0;

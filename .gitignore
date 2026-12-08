@@ -16,3 +16,6 @@ assets/fonts/koverwatch/
 # 전적 검색: 내려받은 아이콘 캐시와 확인용 그림
 assets/전적/
 tests/전적/out/
+
+# 파이썬 캐시(scripts/*.py 실행 때 생김)
+__pycache__/
