@@ -73,73 +73,6 @@ function seeded(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1103515
 function isCorrupt(monster) { return monster?.theme === 'corrupt'; }
 const isAlat = (monster) => monster?.theme === 'alat'; // 알바트리온 전용 테마(폭풍·균열)
 const REPLACEMENT = '\uFFFD';
-function corruptChars(s, seed, rate) {
-  const rnd = seeded(seed * 7919 + s.length);
-  const chars = [...s];
-  const idx = chars.map((ch, i) => (/[\s!?.,()]/.test(ch) ? -1 : i)).filter(i => i >= 0);
-  const n = idx.length && rate > 0 ? Math.max(1, Math.round(idx.length * rate)) : 0;
-  for (let k = 0; k < n; k++) {
-    const i = idx.splice(Math.floor(rnd() * idx.length), 1)[0];
-    chars[i] = rnd() < 0.6 ? REPLACEMENT : '▒';
-  }
-  return { chars, code: 'ERR_0x' + Math.floor(rnd() * 256).toString(16).toUpperCase().padStart(2, '0') };
-}
-function glitchText(s, x, y, size, color, { seed = 1, rate = 0, errCode = false, off = 2, strips = 2, shift = 3, holes = 2, tint = false, maxWidth } = {}) {
-  const k = RENDER_SCALE;
-  const { chars, code } = corruptChars(s, seed, rate);
-  const repW = size * 0.86;
-  const charW = (ch) => (ch === ' ' ? size * 0.3 : p.textWidth(B(), ch, size)); // 공백 하나는 글꼴 폭이 0으로 나와 따로
-  const widthOf = (ch) => (ch === REPLACEMENT ? repW : charW(ch));
-  const codeSize = Math.round(size * 0.72);
-  const codeW = errCode ? p.textWidth(B(), code, codeSize) + size * 0.4 : 0;
-  let total = chars.reduce((sum, ch) => sum + widthOf(ch), 0) + codeW;
-  const sc = maxWidth && total > maxWidth ? maxWidth / total : 1; // 넘치면 글자 크기를 줄인다
-  const fs_ = size * sc;
-  total *= sc;
-  const left = x - total / 2;
-  // 색 어긋남: 청록(왼쪽) → 붉은(오른쪽) → 본래 색 순서로 세 번 그린다(off는 실제 픽셀)
-  for (const [dx, col] of [[-off / k, '#2fb8c0'], [off / k, '#bf1e2d'], [0, color]]) {
-    let cx = left + dx;
-    for (const ch of chars) {
-      const w = widthOf(ch) * sc;
-      if (ch === REPLACEMENT) {
-        const r = fs_ * 0.42, mx = cx + w / 2;
-        p.poly([mx, y - r, mx + r, y, mx, y + r, mx - r, y], col);
-        if (dx === 0) text('?', mx, y + fs_ * 0.02, Math.round(fs_ * 0.62), C.bg);
-      } else if (ch !== ' ') {
-        text(ch, cx, y, fs_, col, { align: 'left' });
-      }
-      cx += w;
-    }
-    if (errCode && dx === 0) text(code, cx + size * 0.4 * sc, y + fs_ * 0.06, Math.round(codeSize * sc), C.dim, { align: 'left' });
-  }
-  // 띠 밀림 · 빠진 칸(실제 픽셀)
-  const rnd = seeded(seed * 9973 + s.length);
-  const bx0 = Math.max(0, Math.round(left * k) - 6), bx1 = Math.min(p.w, Math.round((left + total) * k) + 6);
-  const by0 = Math.max(0, Math.round((y - fs_ * 0.6) * k)), by1 = Math.min(p.h, Math.round((y + fs_ * 0.6) * k));
-  const rowBytes = (bx1 - bx0) * 3, hh = by1 - by0;
-  if (rowBytes <= 0 || hh <= 4) return;
-  for (let i = 0; i < strips; i++) {
-    const sy = Math.floor(rnd() * (hh - 3)), sh = 2 + Math.floor(rnd() * Math.max(1, Math.floor(hh / 7) - 1));
-    const dx = (rnd() < 0.5 ? -1 : 1) * (1 + Math.floor(rnd() * shift));
-    for (let yy = by0 + sy; yy < by0 + sy + sh && yy < by1; yy++) {
-      const start = (yy * p.w + bx0) * 3;
-      const row = Buffer.from(p.buf.subarray(start, start + rowBytes));
-      p.buf.fill(0, start, start + rowBytes);
-      row.copy(p.buf, start + Math.max(0, dx) * 3, Math.max(0, -dx) * 3, rowBytes - Math.max(0, dx) * 3);
-      if (tint) { // 밀린 줄은 붉은/청록으로 물든다(밝은 글자 픽셀만)
-        const tc = i % 2 ? [40, 220, 230] : [255, 50, 70];
-        for (let j = start; j < start + rowBytes; j += 3) if (p.buf[j] + p.buf[j + 1] + p.buf[j + 2] > 300) { p.buf[j] = tc[0]; p.buf[j + 1] = tc[1]; p.buf[j + 2] = tc[2]; }
-      }
-    }
-  }
-  const cols = [[8, 2, 4], [180, 20, 36], [40, 200, 210]];
-  for (let i = 0; i < holes; i++) {
-    const hx = bx0 + Math.floor(rnd() * Math.max(1, bx1 - bx0 - 6)), hy = by0 + Math.floor(rnd() * Math.max(1, hh - 4));
-    const w = 3 + Math.floor(rnd() * 3), c = cols[Math.floor(rnd() * 3)];
-    for (let yy = hy; yy < hy + 2; yy++) for (let xx = hx; xx < hx + w && xx < p.w; xx++) { const j = (yy * p.w + xx) * 3; p.buf[j] = c[0]; p.buf[j + 1] = c[1]; p.buf[j + 2] = c[2]; }
-  }
-}
 function bar(x, y, w, h, ratio, color) {
   p.roundRect(x, y, w, h, h / 2, C.hpBack);
   const fw = Math.max(0, Math.min(1, ratio)) * w;
@@ -356,83 +289,6 @@ function skyBolt(x0, y0, x1, y1, rnd, w = 5, box = FX_BOX) {
     for (let i = 0; i < cp.length - 1; i++) p.line(cp[i][0], cp[i][1], cp[i + 1][0], cp[i + 1][1], ww, c);
 }
 
-// 습격 예고(선택 화면): 알 수 없는 큰 불덩이가 하늘(오른쪽 위)에서 몬스터 쪽으로 곧장 내려온다.
-// 머리는 어두운 핵 + 붉은 테두리 + 둘레의 용뢰, 꼬리는 줄무늬 진 붉은 에너지에서 잿빛 연기로 흐려지며 칸 밖 위쪽으로 길게 이어진다.
-function ambushSky(cx, cy) {
-  const seed = ++energyTick, rnd = seedRng(seed), G = 5, K = 0.84; // K: 혜성 전체 크기 배율(사용자 요청: 구도는 그대로, 크기만 줄임)
-  const hx = cx + 188, hy = cy - 92;           // 머리: 몬스터 칸 오른쪽 위(칸 안), 꼬리는 칸 밖 하늘에서 시작한다
-  const sx = hx + 330, sy = -90;               // 꼬리 시작(화면 밖 오른쪽 위)
-  const dx = hx - sx, dy = hy - sy, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
-  haze(hx, hy, 76 * K, '#ff3a2a', 0.24); // 바깥 음영 테두리(번짐)
-
-  cellPaint(G, (x, y) => {
-    const rx = x - sx, ry = y - sy, t = (rx * ux + ry * uy) / L; // 0 = 꼬리 끝, 1 = 머리
-    if (t < 0 || t > 1.02) return null;
-    const d = Math.abs(rx * -uy + ry * ux);
-    const w = (12 + 50 * (1 - t)) * K * 1.35; // 머리에서 멀수록 꼬리가 넓어진다(꼬리만 1.35배 — 사용자 요청)
-    const streak = 0.78 + 0.22 * Math.sin(d * 0.42 + t * 22 + hash2(Math.floor(x / G), Math.floor(y / G)) * 2);
-    const k = d / (w * streak), n = hash2(Math.floor(x / G), Math.floor(y / G), seed % 7);
-    if (k < 0.2) return '#fff0ea';
-    if (k < 0.4) return '#ffa090';
-    if (k < 0.65) return t > 0.55 ? '#e8203a' : (n < 0.75 ? '#e8203a' : '#a3141a');
-    if (k < 0.9) return n < 0.8 ? '#8a1228' : '#5a0f18';
-    if (k < 1.35 && n < 0.5 * (1.35 - k) / 0.45 + 0.1) return n < 0.25 ? '#6a6068' : '#3a3036'; // 잿빛 연기
-    return null;
-  }, SKY_BOX);
-  // 머리: 둥근 불덩이(어두운 핵 + 붉은 테두리 + 밝은 안쪽 반사) — 둘레의 용뢰 스파크는 사용자 요청으로 뺐다
-  haze(hx, hy, 58 * K, '#ff5a3a', 0.55); // 안쪽 음영 테두리
-  const R = Math.round(40 * K), ST = 3;
-  for (let y = -R; y <= R; y += ST) for (let x = -R; x <= R; x += ST) {
-    const r = Math.hypot(x, y); if (r > R) continue;
-    const lit = (-x * 0.55 - y * 0.8) / R;
-    p.rect(hx + x - 1, hy + y - 1, ST, ST, r > R - 5 ? '#ffb090' : r > R - 10 ? '#e8203a' : lit > 0.45 ? '#6a2a30' : lit > 0 ? '#3a161c' : '#1a0a0e');
-  }
-  for (const [a, b] of [[-7, -6], [6, 2], [-1, 9], [11, -8]]) p.rect(hx + a, hy + b, 4, 4, '#ff5a4a'); // 핵 표면의 갈라진 붉은 빛
-  // 머리 앞쪽으로 날리는 불똥과 부서진 파편
-  for (let i = 0; i < 16; i++) { const px = hx - 24 - rnd() * 170, py = hy + (rnd() - 0.3) * 80; if (px > 0 && px < W && py > 0 && py < SKY_BOX.y1) dot(px, py, 3 + rnd() * 3, i % 3 ? '#ff7a5a' : '#ffd0c8'); }
-  // 몬스터 칸 가장자리가 붉게 달아오른다
-  for (const x of [FX_BOX.x0 - 6, FX_BOX.x1 + 2]) p.roundRect(x, FX_BOX.y0 - 4, 4, FX_BOX.y1 - FX_BOX.y0 + 8, 2, '#ff3a2a', 0.45); // 칸 양쪽 가장자리가 붉게
-}
-
-// 습격 착지 연기: 위로 솟은 먼지가 몬스터 칸 위쪽의 이름·HP 바까지 살짝 덮는다. thick=true 면 덮인 순간, false 면 걷히며 남은 옅은 연기.
-function ambushSmoke(stage) {
-  const rnd = seedRng(777); // 모든 단계가 같은 덩어리 배치를 쓰게 고정
-  const G = 5, ex = W / 2, ey = 200; // 폭발 위치(연기를 아래에서 비춘다)
-  const puffs = [];
-  const layer = (n, rMin, rMax, yMin, yMax, layerId) => { for (let i = 0; i < n; i++) puffs.push({ x: -20 + rnd() * (W + 40), y: yMin + rnd() * (yMax - yMin), r: rMin + rnd() * (rMax - rMin), L: layerId, k: rnd() }); };
-  layer(14, 70, 110, 10, 100, 0);   // 뒤: 큰 어두운 덩이(헤더 전체를 빈틈없이 덮는 바탕)
-  layer(16, 46, 78, 20, 126, 1);    // 중간
-  layer(18, 26, 54, 34, 150, 2);    // 앞: 작은 덩이(아래쪽 가장자리가 울퉁불퉁하게 말림)
-  for (let x = 0; x <= W; x += 60) puffs.push({ x, y: 56, r: 64, L: 0, k: 0.5 }); // 빈틈 방지용 바탕
-  if (stage >= 3) { // 잔잔: 몇 군데에만 옅게
-    // 잔잔 단계: 헤더 쪽엔 연기를 남기지 않는다(이름·HP가 깨끗이 보이게)
-    return;
-  }
-  const lift = stage === 2 ? 24 : 0;     // 2단계: 연기가 위로 말려 올라가며
-  const rs = stage === 2 ? 0.58 : 1;     // 덩이가 작아져 사이가 벌어지며 흩어진다(헤더가 비쳐 보이기 시작) — 점 노이즈 대신 덩이 모양 그대로 줄어든다
-  const keep = 1;
-  const owner = (x, y) => { let best = null; for (const q of puffs) { if ((x - q.x) ** 2 + (y + lift - q.y) ** 2 <= (q.r * rs) ** 2 && (!best || q.L > best.L || (q.L === best.L && q.k > best.k))) best = q; } return best; };
-  cellPaint(G, (x, y) => {
-    const q = owner(x, y); if (!q) return null;
-    const n = hash2(Math.floor(x / G), Math.floor(y / G), 41);
-    if (n > keep) return null; // 흩어지는 단계의 빈틈
-    const edge = !owner(x - G * 1.5, y) || !owner(x + G * 1.5, y) || !owner(x, y - G * 1.5) || !owner(x, y + G * 1.5);
-    const heat = Math.max(0, 1 - Math.hypot(x - ex, y - ey) / 520) * (stage === 2 ? 0.5 : 1); // 폭발에 가까울수록 붉게 달궈짐(흩어질수록 식는다)
-    const ny = (y + lift - q.y) / (q.r * rs), nx = (x - q.x) / (q.r * rs);
-    const lit = ny * 0.75 - nx * 0.15 + (q.L - 1) * 0.12 + (n - 0.5) * 0.25;
-    if (edge && q.L < 2) return n < 0.5 ? '#241a16' : '#30241e';
-    if (lit > 0.55) return heat > 0.35 ? (n < 0.5 ? '#d88050' : '#c26a3e') : '#9a8068';
-    if (lit > 0.2) return heat > 0.3 ? '#a45a38' : (n < 0.3 ? '#7a6252' : '#6a5446');
-    if (lit > -0.2) return n < 0.35 ? '#56443a' : '#4a3a32';
-    return n < 0.4 ? '#382c26' : '#2e241f';
-  }, { x0: 0, y0: 0, x1: W, y1: 214 });
-}
-
-// 습격 착지(턴 결과 화면) — 참고 영상(발파루크 습격)처럼: 화면 전체가 붉게 번쩍이고 충돌 지점에 하얀 핵의 뾰족한 폭발이 터진다.
-// 몬스터 뒤(back)에는 옅은 열기만, 번쩍임은 그림을 다 그린 뒤 맨 위에 덮는다(ambushFlash).
-function ambushImpact(cx, cy, layer) {
-  if (layer === 'back' && (process.env.CALM_STYLE ?? 'BC') === '0') heatGlow(cx, cy + 30, 124);
-}
 function calmStyle(st, cx, cy, stage) {
   const gy = cy + 66;
   if (st === '0') { for (const [dx, k] of [[-210, 1], [-120, 2], [120, 3], [210, 4]]) wisp(cx + dx, gy - 4, 52, k); return; }
@@ -474,64 +330,6 @@ function wisp(cx, cy, r, k = 0) {
   for (let i = 0; i < 4; i++) { const px = cx + (rnd() - 0.5) * r * 1.8, py = cy - r * (0.25 + rnd() * 0.6); dot(px, py, 3 + Math.floor(rnd() * 2) * 2, i % 2 ? '#8a6a52' : '#b0805a'); } // 떠다니는 먼지 알갱이
   for (let i = 0; i < 2; i++) { const px = cx + (rnd() - 0.5) * r * 1.2; for (let t = 0; t < 4; t++) p.roundRect(px + Math.sin(t + k + i) * 4 - 7 + t, cy - r * 0.3 - t * 12, 14 - t * 2, 14, 7, '#6a5444', 0.2 - t * 0.04); } // 위로 피어오르는 가는 먼지 줄기
 }
-// stage 0: 충돌 순간(화면 전체가 붉고 폭발이 가장 크다) → 1: 폭발이 작아지고 식음 → 2: 폭발은 사라지고 불씨만 → 3: 붉은 기운이 옅게 남음
-function ambushFlash(stage, cx, cy) {
-  const rnd = seedRng(energyTick + 3), ex = cx, ey = cy + 22;
-  const tint = [0.22, 0.15, 0.1, 0.07][stage] ?? 0.07, vig = [0.07, 0.045, 0.025, 0.012][stage] ?? 0.012;
-  p.roundRect(0, 0, W, H, 0, '#ff1a14', tint); // 붉은 번쩍임: 전체에 깔고, 가장자리일수록 더 진하게(비네팅)
-  for (let k = 0; k < 6; k++) {
-    const t = 110 - k * 17, sd = 150 - k * 24;
-    p.roundRect(0, 0, W, t, 0, '#8a0000', vig); p.roundRect(0, H - t, W, t, 0, '#8a0000', vig);
-    p.roundRect(0, 0, sd, H, 0, '#8a0000', vig); p.roundRect(W - sd, 0, sd, H, 0, '#8a0000', vig);
-  }
-  const S = stage === 0 ? 1 : stage === 1 ? 0.5 : 0; // 폭발 크기 배율
-  if (S > 0) {
-    haze(ex, ey, 190 * S, '#ffb060', 0.18); haze(ex, ey, 120 * S, stage === 0 ? '#fff0b0' : '#ffa060', 0.22); // 폭발 둘레 열기 번짐
-    // 폭발 본체: 뾰족한 별 모양을 4px 도트로 칠해 질감(디더링)·겹겹의 색을 낸다. 1단계는 작고 식은(붉은 쪽) 색
-    const N = 14, lens = Array.from({ length: N }, () => 0.62 + rnd() * 0.5), cool = stage === 1 ? 0.28 : 0; // cool: 안쪽 색을 한 단계씩 식힌다
-    cellPaint(4, (x, y) => {
-      const dx = x - ex, dy = (y - ey) / 0.62, r = Math.hypot(dx, dy); if (r > 290 * S) return null;
-      let th = Math.atan2(dy, dx); if (th < 0) th += Math.PI * 2;
-      const seg = th / (Math.PI * 2) * N, i0 = Math.floor(seg) % N, i1 = (i0 + 1) % N, f = seg - Math.floor(seg);
-      const spike = (lens[i0] * (1 - f) + lens[i1] * f) * (0.46 + 0.54 * Math.abs(Math.cos(f * Math.PI)));
-      const L = 250 * S * spike * (0.94 + 0.12 * hash2(Math.floor(x / 4), Math.floor(y / 4), 31));
-      if (r > L) return null;
-      const k = Math.min(0.999, r / L + cool), n = hash2(Math.floor(x / 4), Math.floor(y / 4), 32);
-      if (k < 0.1) return '#ffffff';
-      if (k < 0.26) return n < 0.8 ? '#fffbe8' : '#ffe9a8';
-      if (k < 0.46) return n < 0.7 ? '#ffd35a' : '#ffa83a';
-      if (k < 0.7) return n < 0.65 ? '#ff7a2a' : n < 0.9 ? '#ff5a24' : '#e8381c';
-      return n < 0.5 ? '#e8201a' : n < 0.85 ? '#b8140f' : '#7a0c0c';
-    }, { x0: Math.max(0, ex - 300 * S), y0: Math.max(0, ey - 190 * S), x1: Math.min(W, ex + 300 * S), y1: Math.min(H, ey + 190 * S) });
-    // 광선(0단계에서 가장 길고 1단계에선 짧게)
-    for (const [x1, y1, w] of [[-470, -70, 7], [470, -70, 7], [-430, 46, 6], [430, 46, 6], [-250, -150, 6], [250, -150, 6], [0, -180, 6], [-180, 110, 4], [180, 110, 4]]) {
-      p.line(ex, ey, ex + x1 * 0.5 * S, ey + y1 * 0.5 * S, Math.max(2, w * S), '#fff0c8'); p.line(ex + x1 * 0.5 * S, ey + y1 * 0.5 * S, ex + x1 * S, ey + y1 * S, Math.max(1, (w - 4) * S), '#ffd890');
-    }
-    if (stage === 0) for (const [x1, y1] of [[-330, -20], [330, -20], [-140, -120], [140, -120], [-300, 90], [300, 90]]) p.line(ex, ey, ex + x1, ey + y1, 4, '#a80f0a');
-    // 충격파 고리: 충돌 지점에서 퍼지는 밝은 타원(0단계 세 겹 → 1단계 더 넓고 흐린 한 겹)
-    const rings = stage === 0 ? [[330, 70, '#ffe2a0', 5], [230, 50, '#ffffff', 4], [430, 92, '#ff9a5a', 4]] : [[440, 96, '#a85a3a', 3]];
-    for (const [rx, ry, c, w] of rings) for (let a = 0; a < 180; a++) { const t = (a / 180) * Math.PI * 2; dot(ex + Math.cos(t) * rx, ey + 50 + Math.sin(t) * ry, w, c); }
-    // 불꽃 입자·파편(1단계에선 적게, 아래로 가라앉으며 어두워짐)
-    const sparks = stage === 0 ? 70 : 34;
-    for (let i = 0; i < sparks; i++) {
-      const t = rnd() * Math.PI * 2, d = (90 + rnd() * 380) * (stage === 0 ? 1 : 0.8), sz = 3 + Math.floor(rnd() * 4), px = ex + Math.cos(t) * d, py = ey + Math.sin(t) * d * 0.6 + (stage === 0 ? 0 : 24);
-      const c = stage === 0 ? (d < 200 ? (i % 2 ? '#fffbe8' : '#ffe080') : d < 320 ? (i % 2 ? '#ff9a3a' : '#ffb85a') : (i % 2 ? '#e8301a' : '#ff6a2a')) : (i % 2 ? '#e8602a' : '#b8301a');
-      if (stage === 0) p.line(ex + Math.cos(t) * (d - 22 - sz * 2), ey + Math.sin(t) * (d - 22 - sz * 2) * 0.6, px, py, Math.max(1, sz - 2), c);
-      p.rect(px - sz / 2, py - sz / 2, sz, sz, c);
-    }
-    for (let i = 0; i < 14; i++) {
-      const t = rnd() * Math.PI * 2, d = 130 + rnd() * 300, sz = 8 + Math.floor(rnd() * 3) * 5, px = ex + Math.cos(t) * d, py = ey + Math.sin(t) * d * 0.55 - 14 + (stage === 0 ? 0 : 40);
-      p.rect(px - sz / 2, py - sz / 2, sz, sz, '#2a1210'); p.rect(px - sz / 2, py - sz / 2, sz / 2, sz / 2, '#7a3a2a');
-    }
-  } else {
-    // 2·3단계: 폭발은 사라지고 열기와 가라앉는 불씨만 남는다
-    calmStyle(process.env.CALM_STYLE ?? 'BC', cx, cy, stage); // 땅 위로 잔잔히 깔리는 연기
-    if (stage === 2) heatGlow(ex, ey, 130);
-    const embers = stage === 2 ? 34 : 18;
-    for (let i = 0; i < embers; i++) { const px = ex + (rnd() - 0.5) * 560, py = ey + 20 - rnd() * (stage === 2 ? 170 : 120); dot(px, py, 3 + rnd() * 3, i % 2 ? '#ff7a3a' : '#ffd080'); }
-  }
-}
-
 let energyTick = (Date.now() % 100000) | 0; // 번개 모양 시드(그릴 때마다 증가)
 
 // 분노 연출(모든 몬스터 공통 — 얼굴은 바꾸지 않고 주변으로 위험한 느낌을 낸다):
@@ -654,7 +452,7 @@ function statusBadges(b, mem, x, y) {
   const stench = stenchTurnsLeft(b, mem);
   if (stench) items.push({ draw: (cx, cy) => stenchBadge(cx, cy, stench), step: 44, label: String(stench) });
   if (isErrored(b, mem)) { const t = errorTurnsLeft(b, mem); items.push({ draw: (cx, cy) => errorBadge(cx, cy, t), step: 44, label: String(t) }); }
-  if (isVulnerable(b, mem)) { const t = vulnTurnsLeft(b, mem); items.push({ draw: (cx, cy) => mem.vulnStatus?.fx === 'dragon' ? dragonBadge(cx, cy, t) : vulnBadge(cx, cy, t), step: 44, label: String(t) }); }
+  if (isVulnerable(b, mem)) { const t = vulnTurnsLeft(b, mem); items.push({ draw: (cx, cy) => mem.vulnStatus?.fx === 'dragon' ? HEUNG().dragonBadge(cx, cy, t) : vulnBadge(cx, cy, t), step: 44, label: String(t) }); }
   if (isDoomed(b, mem)) items.push({ draw: doomBadge, step: 34, label: mem.doomStacks ? `${mem.doomStacks + 1}` : '' });
   if (items.length < 3) { // 둘 이하면 예전처럼 세로로 쌓는다
     let by = y;
@@ -1247,7 +1045,7 @@ function cardBorderFx(el, tx, k0, rnd) {
 function monsterFx(move, cx, cy, color, layer, spore = color, accent = spore) {
   if (!move) return;
   if (ALAT().ALAT_FX.includes(move)) { if (layer === (move === 'alflame' || move === 'alice' || move === 'albolt' ? 'front' : 'back')) ALAT().alatOverlay(move, cx, cy, alatTargets, 'field'); return; } // 화염 브레스만 입에서 몸 앞으로 쏟아지고, 나머지 기술은 몸 뒤 배경 연출 // 알바트리온: 몬스터 칸 연출(카드·말풍선보다 아래), 타격은 맨 위에서 'hit'
-  if (HEUNG_FX.includes(move)) { heungMonsterFx(move, cx, cy, layer); return; }
+  if (HEUNG().HEUNG_FX.includes(move)) { HEUNG().heungMonsterFx(move, cx, cy, layer); return; }
   if (move === 'fart' && layer === 'front') {
     // 구린 방귀: 뒤돌아선 엉덩이에서 뿜어진 커다란 가스 덩어리 하나가 파티 쪽(아래·양옆)으로 뭉게뭉게 부풀어 퍼진다.
     // 겹친 원들의 합집합을 8px 도트로 칠하고(외곽선·그늘·밝은 면), 엉덩이 쪽엔 '뿌웅' 충격선.
@@ -1520,11 +1318,8 @@ function monsterFx(move, cx, cy, color, layer, spore = color, accent = spore) {
 }
 
 // ── 흉성(용뢰) 기술 연출·피격 이펙트·상태 배지 ──
-// 기존 몬스터처럼 기술마다 몬스터 쪽 연출(monsterFx), 맞은 카드 이펙트(hitFx), 상태 배지를 따로 둔다. 색은 용뢰(검붉은 심 · 붉은 줄기 · 하얀 속).
-const HEUNG_FX = ['thump', 'chain', 'erode', 'lightning', 'release', 'comet'];
 const ALL_BOX = { x0: 0, y0: 0, x1: W, y1: H };
 const RED3 = ['#3a0a10', '#e8203a', '#fff0e8']; // 심(어두운) · 줄기 · 속
-function redBolt(x0, y0, x1, y1, rnd, w = 5) { skyBolt(x0, y0, x1, y1, rnd, w, ALL_BOX); }
 function slash(x0, y0, x1, y1, w) { for (const [k, c] of [[w + 6, RED3[0]], [w, RED3[1]], [Math.max(2, w - 5), RED3[2]]]) p.line(x0, y0, x1, y1, k, c); }
 function cometAt(hx, hy, dx, dy, K = 1) { // 머리(hx,hy)에서 (dx,dy) 방향으로 길게 이어지는 혜성: 어두운 연기 → 붉은 줄기 → 밝은 속, 머리는 하얀 핵
   const L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
@@ -1590,82 +1385,6 @@ function pxRing(cx, cy, rx, ry, c, n = 40, sz = HG) { for (let a = 0; a < n; a++
 const CARD_X = [121, 340, 559, 777]; // 파티 카드 가운데(설계 좌표). 위쪽 y 는 몬스터 칸 아래 바로 밑
 const SMOKE_RED = ['#2a0a14', '#5a1a30', '#8a2a44', '#c0485a'];
 let heungTargets = []; // 이번 기술에 맞은 파티원 카드 가운데 x(낙뢰가 그 자리를 내려친다)
-function heungMonsterFx(move, cx, cy, layer) {
-  const rnd = seedRng(++energyTick * 3 + 7), front = layer === 'front', back = layer === 'back';
-  if (move === 'thump' && front) { // 용뢰 치기: 용뢰를 온몸에 두르고 파티 쪽으로 몸통 박치기, 앞에 충격 별
-    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + 0.3; pxBolt(cx + Math.cos(a) * 66, cy + Math.sin(a) * 58, cx + Math.cos(a) * 112, cy + Math.sin(a) * 100, rnd, 1, 18); }
-    for (const dx of [-60, -30, 30, 60]) pxBolt(cx + dx, cy - 70, cx + dx * 0.8, cy - 130, rnd, 1, 8); // 뒤로 흐르는 속도선
-    pxStar(cx, cy + 128, 70, rnd); pxRing(cx, cy + 134, 110, 26, '#ffb090');
-  } else if (move === 'chain' && front) { // 용뢰 연쇄: 바닥을 타고 좌우로 퍼지는 전류(가는 칸 · 곁가지 · 번짐 · 그을음 · 불똥) + 퍼져 나가는 고리
-    for (let x = cx - 360; x < cx + 360; x += 14) if (hash2(x, 7, 2) < 0.7) p.rect(x, 322 + Math.floor(hash2(x, 3, 4) * 14), 8 + Math.floor(hash2(x, 5, 6) * 10), 3, '#1a0a0e'); // 바닥 그을음
-    for (const sd of [-1, 1]) {
-      const main = [
-        [cx + sd * 40, 302, cx + sd * 150, 312 + (rnd() - 0.5) * 8],
-        [cx + sd * 150, 312, cx + sd * 262, 304 + (rnd() - 0.5) * 8],
-        [cx + sd * 262, 304, cx + sd * 392, 320 + (rnd() - 0.5) * 8],
-      ];
-      const path = [];
-      for (const [ax, ay, bx, by] of main) path.push(...pxBolt(ax, ay, bx, by, rnd, 1, 14, true, 4));
-      pxGlow(path, 14, rnd);
-      for (const [ax, ay, bx, by] of main) pxBolt(ax, ay, bx, by, rnd, 1, 14, true, 4); // 번짐 위에 다시 또렷하게
-      for (const [fx, fy, ex, ey] of [[cx + sd * 100, 308, cx + sd * 150, 268], [cx + sd * 190, 310, cx + sd * 250, 262], [cx + sd * 262, 304, cx + sd * 292, 280], [cx + sd * 330, 312, cx + sd * 372, 284], [cx + sd * 130, 310, cx + sd * 176, 334]]) {
-        const sub = pxBolt(fx, fy, ex, ey + (rnd() - 0.5) * 6, rnd, 1, 10, false, 4);
-        if (rnd() < 0.7) pxBolt(sub[1][0], sub[1][1], sub[1][0] + sd * (16 + rnd() * 14), sub[1][1] - 14 - rnd() * 12, rnd, 1, 6, false, 3);
-      }
-      pxStar(cx + sd * 392, 320, 14, rnd, 0.9);
-    }
-    pxRing(cx, 306, 130, 22, '#fff0e8', 52, 4); pxRing(cx, 306, 230, 34, '#e8203a', 72, 4); pxRing(cx, 306, 340, 46, '#7a0c1c', 84, 4);
-    for (let i2 = 0; i2 < 34; i2++) { const x = cx + (rnd() - 0.5) * 760, y = 252 + rnd() * 80; p.rect(Math.round(x / 4) * 4, Math.round(y / 4) * 4, 4, 4, rnd() < 0.5 ? '#ff6a4a' : '#fff0e8'); } // 튀는 불똥
-  } else if (move === 'erode' && front) { // 용기 침식: 땅 위로 어두운 붉은 구름이 번져 파티를 덮음(번개 없이 구름만)
-    pxSmoke(cx - 170, cy + 96, 70, SMOKE_RED, rnd, 6); pxSmoke(cx + 170, cy + 96, 70, SMOKE_RED, rnd, 6);
-    pxSmoke(cx - 330, cy + 104, 56, SMOKE_RED, rnd, 5); pxSmoke(cx + 330, cy + 104, 56, SMOKE_RED, rnd, 5);
-    pxSmoke(cx, cy + 128, 92, SMOKE_RED, rnd, 8);
-    for (let i = 0; i < 22; i++) { const x = cx + (rnd() - 0.5) * 640, y = cy + 40 + rnd() * 100; p.rect(x, y - rnd() * 30, 6, 6, rnd() < 0.5 ? '#ff6a4a' : '#e8203a'); }
-  } else if (move === 'lightning' && front) { // 낙뢰: 먼저 가는 붉은 줄이 내려와 표시하고, 곧이어 굵은 번개가 맞은 사람 위로 내려침(분노엔 두 명)
-    const xs = heungTargets.length ? heungTargets : [cx], endY = 470; // 충격파는 맞은 사람 아이콘 아래까지 내려온다
-    for (const tx of xs) {
-      // 내려오는 표시 줄(번개 줄기는 없음): 은은한 붉은 번짐 기둥 + 하얀 속의 붉은 일직선 빔 + 하늘 끝의 충전 불꽃 + 땅의 조준 고리
-      for (let y = 140; y < endY; y += 4) for (let dx = -10; dx <= 10; dx += 4) if (hash2(Math.floor((tx + dx) / 4), Math.floor(y / 4), 8) < 0.5 * (1 - Math.abs(dx) / 12)) p.rect(Math.round((tx + dx) / 4) * 4 - 2, y, 4, 4, '#3a121c');
-      p.rect(tx - 5, 150, 10, endY - 150 - 8, '#3a0a10'); p.rect(tx - 3, 150, 6, endY - 150 - 8, '#e8203a'); p.rect(tx - 1, 150, 2, endY - 150 - 8, '#fff0e8'); // 끊김 없는 일직선 빔
-      pxStar(tx, 146, 16, rnd, 1); for (const [dx, dy] of [[-22, 6], [24, 12], [-12, 22], [14, 26]]) p.rect(tx + dx - 2, 140 + dy, 4, 4, rnd() < 0.5 ? '#fff0e8' : '#ff6a4a');
-      pxRing(tx, endY - 2, 40, 10, '#fff0e8', 28, 4); p.rect(tx - 56, endY - 4, 14, 4, '#e8203a'); p.rect(tx + 42, endY - 4, 14, 4, '#e8203a'); p.rect(tx - 2, endY - 22, 4, 12, '#e8203a');
-      // 땅: 충격 별 + 갈라진 틈 + 그을음 + 튀는 파편
-      pxStar(tx, endY - 6, 40, rnd, 0.8);
-      for (const [dx, dy] of [[-70, 8], [-46, 18], [52, 14], [78, 4], [-20, 24], [26, 22]]) pxBolt(tx + dx * 0.3, endY + 2, tx + dx, endY + dy, rnd, 1, 6, false, 3);
-      pxRing(tx, endY + 2, 64, 14, '#fff0e8', 40, 4); pxRing(tx, endY + 2, 96, 22, '#e8203a', 56, 4);
-      for (let i2 = 0; i2 < 14; i2++) { const a = rnd() * Math.PI * 2, d = 24 + rnd() * 60; p.rect(Math.round((tx + Math.cos(a) * d) / 4) * 4, Math.round((endY - 6 + Math.sin(a) * d * 0.5) / 4) * 4, 4, 4, i2 % 3 ? '#ff8a4a' : '#fff0e8'); }
-    }
-  } else if (move === 'release' && front) { // 용기 해방: 몸을 가둔 껍질이 깨지듯 사방으로 에너지 파편과 별 모양 폭발
-    pxStar(cx, cy, 150, rnd, 0.62);
-    for (let i = 0; i < 16; i++) { const a = rnd() * Math.PI * 2, d = 100 + rnd() * 120; p.rect(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.7, 8, 8, i % 2 ? '#e8203a' : '#2a0a14'); }
-    pxRing(cx, cy, 200, 100, '#fff0e8', 60);
-  }
-}
-// 맞은 카드 아이콘 위 이펙트
-function heungHitFx(move, cx, cy) {
-  const rnd = seedRng(Math.floor(cx * 3 + cy) + ++energyTick);
-  if (move === 'thump') { // 맞은 카드: 하얀 핵의 도트 별 + 둘레로 튀는 짧은 용뢰 + 납작한 충격 고리
-    pxStar(cx, cy, 24, rnd, 0.9);
-    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 + 0.5; pxBolt(cx + Math.cos(a) * 22, cy + Math.sin(a) * 20, cx + Math.cos(a) * 46, cy + Math.sin(a) * 40, rnd, 1, 8); }
-    pxRing(cx, cy + 16, 38, 11, '#ffb090', 20, 4);
-  } else if (move === 'chain') {
-    redBolt(cx - 30, cy - 26, cx + 28, cy + 24, rnd, 4); redBolt(cx + 30, cy - 24, cx - 28, cy + 26, rnd, 4);
-    for (const [dx, dy] of [[-24, 20], [26, -22], [0, -32], [2, 32]]) dot(cx + dx, cy + dy, 4, '#fff0e8');
-  } else if (move === 'erode') {
-    haze(cx, cy, 30, '#5a1a3a', 0.4); haze(cx - 6, cy + 4, 20, '#8a1a3a', 0.35);
-    for (let i = 0; i < 12; i++) { const a = i * 0.55, r = 34 - i * 1.5; dot(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.8, 4, i % 2 ? '#e8203a' : '#8a2a4a'); }
-  } else if (move === 'lightning') {
-    // 낙뢰는 맞은 카드 위에 따로 이펙트를 그리지 않는다(몬스터 쪽 연출만)
-  } else if (move === 'comet') { // 맞은 카드: 도트 충격파 — 칸으로 굳힌 두 겹 고리와 하얀 핵의 작은 별
-    // 불덩이가 떨어져 터짐: 주황·붉은 도트 폭발 + 사방으로 날아가는 돌 파편
-    pxStar(cx, cy + 4, 34, rnd, 0.85);
-    for (let i = 0; i < 9; i++) { const a2 = i / 9 * Math.PI * 2 + 0.3, d = 34 + rnd() * 16; p.rect(cx + Math.cos(a2) * d - 4, cy + Math.sin(a2) * d * 0.8 - 4, 8, 8, i % 3 ? '#3a1a14' : '#ff8a4a'); }
-  } else if (false) {
-    // 간단한 충격파: 아이콘 둘레로 퍼지는 붉은·밝은 고리 두 겹과 옅은 번쩍임
-    haze(cx, cy, 24, '#ffe0d8', 0.2);
-    ringDots(cx, cy, 24, 21, 24, 4, '#fff0e8'); ringDots(cx, cy, 36, 31, 32, 4, '#ff6a4a');
-  }
-}
 // 필살 혜성 낙하 준비 중: 몬스터는 하늘로 올라가 보이지 않고 칸 한가운데에 붉은 점이 맥동하며 떠 있다(꼬리 없음)
 function cometDot(cx, cy) {
   const pulse = 0.5 + 0.5 * Math.sin(energyTick * 0.9);
@@ -1681,17 +1400,10 @@ function shockBadge(cx, cy, turns) {
   for (let i = 0; i < 3; i++) { p.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 6, '#e8203a'); p.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 2.5, '#fff0e8'); }
   btext(`${turns}턴`, cx, cy + 26, 15, '#ffb0b8');
 }
-// 용기 침식(받는 피해 증가) 배지: 붉은 고리 + 갈라진 틈 + 아래 화살표 + 남은 턴
-function dragonBadge(cx, cy, turns) {
-  p.circle(cx, cy, 13, '#8a1a3a'); p.circle(cx, cy, 10, '#1a0608');
-  p.line(cx - 6, cy - 8, cx + 1, cy - 1, 3, '#e8203a'); p.line(cx + 1, cy - 1, cx - 2, cy + 3, 3, '#e8203a');
-  p.poly([cx + 3, cy, cx + 9, cy, cx + 6, cy + 7], '#ff6a4a');
-  btext(`${turns}턴`, cx, cy + 26, 15, '#ffb4bc');
-}
 // 맞은 파티원 카드 아이콘 위 타격 표시: 박치기는 할퀸 자국, 흩뿌리기는 점액 얼룩, 짓누르기는 충격 별.
 function hitFx(move, cx, cy, color, spore = color, accent = spore) {
   if (move === 'ambush') move = 'comet'; // 습격도 필살 흉성 낙하와 같은 맞은 카드 이펙트(불덩이 폭발)
-  if (HEUNG_FX.includes(move)) { heungHitFx(move, cx, cy); return; }
+  if (HEUNG().HEUNG_FX.includes(move)) { HEUNG().heungHitFx(move, cx, cy); return; }
   if (ALAT().ALAT_FX.includes(move)) return;
   if (move === 'fart') {
     return; // 구린 방귀 피격·악취는 카드에서 stenchBehind·stenchFront로(아이콘 뒤·앞에 나눠 그림)
@@ -1812,14 +1524,6 @@ function background(key, boxY, boxH) {
   backgrounds.set(key, Buffer.from(painter.buf));
 }
 
-// render 공통: 엔진 준비 → 그리기 → PNG. 실패하면 null(레이드.js가 글자 화면으로 대신).
-// 전부 동기라 중간에 다른 처리가 끼지 않고, 호출부(레이드.js의 화면 대기열)가 한 번에 하나씩만 부른다.
-// (async인 건 호출부와의 약속일 뿐 — 그리기 시간 측정에 다른 작업이 섞이지 않게 await 없이 끝낸다)
-// 오염 테마 색: 화면 틀(배경·테두리·상자·제목·리본)만 붉게. 직업 아이콘(ROLE_SPRITES)·HP 바(hpColor)는 자기 색이라 그대로.
-const CORRUPT_C = {
-  bg: '#120507', frame: '#8a1c24', gold: '#ff3a4a', box: '#080203', card: '#1e0a0d', cardEmpty: '#3a1418',
-  orange: '#ff6a5a', sub: '#f2dada', dim: '#7a5a5e', muted: '#b08a8a', hpBack: '#2e1418',
-};
 let alatThemeEl = null, alatThemeRage = false, alatCalm = false; // alatCalm: 에스카톤 장면 — 후처리 불씨 점을 그리지 않는다
 let themeKey = ''; // 배경 캐시 키 뒤에 붙는다(테마마다 배경을 따로 저장)
 // 화면 오염 후처리(6번째 시안 그대로, 실제 픽셀 675×480 단위): ① 가장자리 붉은 빛 ② 네 모서리 오염(옆 칸이 붉게 끌려와 어긋난 블록 ·
@@ -1829,224 +1533,10 @@ const ICON_KEEP = [0, 1, 2, 3].map(i => [Math.round((20 + i * (CARD_W + CARD_GAP
 // 띠를 밀면 안 되는 줄(실제 픽셀) — 시안과 같게
 // 모집은 카드 아이콘 줄(약 280~330)도 피한다(아이콘은 건드리지 않음 — 사용자 요청)
 const BAND_SAFE = { 모집: [[15, 60], [145, 240], [270, 480]], 전투: [[10, 80], [150, 240], [260, 480]], 결과: [[10, 140], [150, 480]] };
-function corruptPost(scene, seed, heavy = false) { // heavy: 분노 — 모서리 오염이 더 크게 번지고, 가로 띠가 많이·크게 밀리고, 색 분리·블록 어긋남·주사선이 더해진다
-  const rnd = seeded(seed);
-  const w = p.w, h = p.h, buf = p.buf;
-  const inIcon = (x, y, bw, bh) => scene !== '모집' && scene !== '전투' ? false : ICON_KEEP.some(([kx, ky, kw, kh]) => x < kx + kw && x + bw > kx && y < ky + kh && y + bh > ky);
-  const setPx = (x, y, c) => { if (x < 0 || y < 0 || x >= w || y >= h || inIcon(x, y, 1, 1)) return; const j = (y * w + x) * 3; buf[j] = c[0]; buf[j + 1] = c[1]; buf[j + 2] = c[2]; };
-  // ① 가장자리 붉은 빛
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const e = Math.min(Math.min(x, w - 1 - x) / w, Math.min(y, h - 1 - y) / h);
-      if (e >= 0.06) { if (x > w * 0.06 && x < w * 0.94) x = Math.floor(w * 0.94); continue; }
-      const k = ((0.06 - e) / 0.06) ** 2, j = (y * w + x) * 3;
-      buf[j] = Math.min(255, buf[j] + Math.round(62 * k));
-    }
-  }
-  // ② 모서리 오염
-  const src = Buffer.from(buf);
-  const B6 = 6;
-  for (const [cx, cy, sx, sy] of [[0, 0, 1, 1], [w, 0, -1, 1], [0, h, 1, -1], [w, h, -1, -1]]) {
-    const R = (90 + Math.floor(rnd() * 31)) * (heavy ? 1.7 : 1);
-    for (let by = 0; by < R; by += B6) for (let bx = 0; bx < R; bx += B6) {
-      const d = Math.hypot(bx, by) / R;
-      if (d > 1 || rnd() > (1 - d) ** 1.3) continue;
-      const x = cx + sx * bx - (sx < 0 ? B6 : 0), y = cy + sy * by - (sy < 0 ? B6 : 0);
-      if (x < 0 || y < 0 || x >= w - B6 || y >= h - B6 || inIcon(x, y, B6, B6)) continue;
-      const r = rnd();
-      if (r < 0.35) { // 옆 칸 내용을 끌어와 붉게
-        const ox = Math.max(0, Math.min(w - B6, x + [-2, -1, 1, 2][Math.floor(rnd() * 4)] * B6));
-        for (let yy = 0; yy < B6; yy++) for (let xx = 0; xx < B6; xx++) {
-          const s = ((y + yy) * w + ox + xx) * 3, dIdx = ((y + yy) * w + x + xx) * 3;
-          buf[dIdx] = Math.min(255, src[s] + 60); buf[dIdx + 1] = Math.round(src[s + 1] * 0.35); buf[dIdx + 2] = Math.min(255, Math.round(src[s + 2] * 0.4) + 8);
-        }
-      } else if (r < 0.6) { const c = [[150, 16, 30], [90, 8, 18], [220, 34, 52]][Math.floor(rnd() * 3)]; for (let yy = 0; yy < B6; yy++) for (let xx = 0; xx < B6; xx++) setPx(x + xx, y + yy, c); }
-      else if (r < 0.75) { for (let yy = 0; yy < B6; yy++) for (let xx = 0; xx < B6; xx++) setPx(x + xx, y + yy, [6, 2, 4]); }
-      else if (r < 0.9) { const len = B6 * (1 + Math.floor(rnd() * 3)); for (let yy = B6 / 2 - 1; yy <= B6 / 2; yy++) for (let xx = 0; xx < len; xx++) setPx(x + xx, y + yy, [255, 60, 76]); }
-    }
-    for (let i = 0; i < (heavy ? 9 : 4); i++) { // 테두리를 따라 흐르는 세로 줄기
-      const x = cx + sx * (4 + Math.floor(rnd() * (R / 2 - 4))), L = Math.floor(R / 2 + rnd() * (R / 2 + 40));
-      for (let tt = 0; tt < L; tt += 2) if (rnd() < 0.85) setPx(x, cy + sy * tt - (sy < 0 ? 1 : 0), rnd() < 0.85 ? [255, 46, 64] : [255, 200, 205]);
-    }
-  }
-  // ③ 붉은 잡음 점
-  for (let i = 0, nn = heavy ? 170 : 35; i < nn; i++) {
-    const x = Math.floor(rnd() * (w - 2)), y = Math.floor(rnd() * (h - 2)), c = rnd() < 0.5 ? [200, 30, 45] : [120, 14, 24];
-    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) setPx(x + dx, y + dy, c);
-  }
-  // ④ 약한 가로 띠 밀림 5줄(글자 줄은 피함)
-  const safe = BAND_SAFE[scene] ?? [];
-  let n = 0;
-  for (let tries = 0, want = heavy ? 15 : 5; n < want && tries < 900; tries++) {
-    const y0 = Math.floor(rnd() * (h - 12)), hh = heavy ? 2 + Math.floor(rnd() * 7) : 2 + Math.floor(rnd() * 3);
-    if (safe.some(([a, b]) => (a <= y0 && y0 <= b) || (a <= y0 + hh && y0 + hh <= b))) continue;
-    const dx = (rnd() < 0.5 ? -1 : 1) * (heavy ? 10 + Math.floor(rnd() * 31) : 4 + Math.floor(rnd() * 7)), rowBytes = w * 3;
-    for (let yy = y0; yy < y0 + hh; yy++) {
-      const start = yy * rowBytes, row = Buffer.from(buf.subarray(start, start + rowBytes));
-      row.copy(buf, start + Math.max(0, dx) * 3, Math.max(0, -dx) * 3, rowBytes - Math.max(0, dx) * 3);
-    }
-    n++;
-  }
-  if (!heavy) return;
-  // ⑤ 분노 전용: 띠마다 붉은 채널만 따로 밀어 색이 갈라지게 · 블록이 통째로 어긋나 겹치게 · 주사선
-  const rowBytes = w * 3;
-  for (let i = 0, k = 0, tries = 0; k < 8 && tries < 400; tries++) {
-    const y0 = Math.floor(rnd() * (h - 16)), hh = 3 + Math.floor(rnd() * 9);
-    if (safe.some(([a, b]) => (a <= y0 && y0 <= b) || (a <= y0 + hh && y0 + hh <= b))) continue;
-    k++;
-    const d = (rnd() < 0.5 ? -1 : 1) * (6 + Math.floor(rnd() * 14));
-    for (let yy = y0; yy < y0 + hh; yy++) {
-      const start = yy * rowBytes, row = Buffer.from(buf.subarray(start, start + rowBytes));
-      for (let x = 0; x < w; x++) { const sx = Math.max(0, Math.min(w - 1, x - d)); buf[start + x * 3] = row[sx * 3]; }
-    }
-  }
-  for (let i = 0, k = 0, tries = 0; k < 6 && tries < 300; tries++) { // 직사각 블록을 옆으로 옮겨 붙이고 붉게 물들인다
-    const bw = 40 + Math.floor(rnd() * 90), bh = 10 + Math.floor(rnd() * 30);
-    const x0 = Math.floor(rnd() * (w - bw - 60)) + 30, y0 = Math.floor(rnd() * (h - bh - 10)) + 5;
-    if (inIcon(x0, y0, bw + 60, bh) || safe.some(([a, b]) => (a <= y0 && y0 <= b) || (a <= y0 + bh && y0 + bh <= b))) continue;
-    k++;
-    const mv = (rnd() < 0.5 ? -1 : 1) * (14 + Math.floor(rnd() * 40)), blk = [];
-    for (let yy = 0; yy < bh; yy++) blk.push(Buffer.from(buf.subarray(((y0 + yy) * w + x0) * 3, ((y0 + yy) * w + x0 + bw) * 3)));
-    blk.forEach((row, yy) => { for (let xx = 0; xx < bw; xx++) { const x = x0 + mv + xx; if (x < 0 || x >= w) continue; const j = ((y0 + yy) * w + x) * 3; buf[j] = Math.min(255, row[xx * 3] + 70); buf[j + 1] = Math.round(row[xx * 3 + 1] * 0.5); buf[j + 2] = Math.round(row[xx * 3 + 2] * 0.5); } });
-  }
-  for (let y = 0; y < h; y += 4) { // 주사선: 4줄마다 한 줄을 어둡게(아이콘 칸 제외)
-    if (safe.some(([a, b]) => a <= y && y <= b)) continue;
-    for (let x = 0; x < w; x++) { if (inIcon(x, y, 1, 1)) continue; const j = (y * w + x) * 3; buf[j] = Math.round(buf[j] * 0.78); buf[j + 1] = Math.round(buf[j + 1] * 0.78); buf[j + 2] = Math.round(buf[j + 2] * 0.78); }
-  }
-}
-// ── ??? 기술 연출: 그려 넣는 대신 '화면 자체가 깨지는' 글리치 후처리 ──
 // 이미 그려진 장면(buf) 위에서 가로 띠 찢김·RGB 어긋남·블록 뒤섞임·픽셀화·잔상을 만든다. 플레이어 아이콘 칸은 끝에 원본으로 되돌린다(아이콘은 건드리지 않음).
 let rageGlitch = 0; // 분노 중인 오염 몬스터 전투 장면이면 턴 번호(>0) — corruptPost 를 heavy 로 부른다
 let skillCtx = null; // 이번 장면의 기술 연출 정보 { fx, mx, my, targets: [{x,y,w,h}] } (설계 좌표)
 const SKILL_FX = ['crash', 'overclock', 'deadeye', 'vuln', 'killnine', 'gateway'];
-function skillGlitch(ctx, seed) {
-  const rnd = seeded(seed), w = p.w, h = p.h, buf = p.buf, S = RENDER_SCALE;
-  const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-  const px = (v) => Math.round(v * S);
-  const clampX = (x) => Math.max(0, Math.min(w, x)), clampY = (y) => Math.max(0, Math.min(h, y));
-  const saved = ICON_KEEP.map(([x, y, kw, kh]) => { const rows = []; for (let yy = y; yy < Math.min(h, y + kh); yy++) rows.push(Buffer.from(buf.subarray((yy * w + x) * 3, (yy * w + Math.min(w, x + kw)) * 3))); return rows; });
-  const grab = (x0, y0, x1, y1) => { x0 = clampX(x0); x1 = clampX(x1); y0 = clampY(y0); y1 = clampY(y1); const rows = []; for (let y = y0; y < y1; y++) rows.push(Buffer.from(buf.subarray((y * w + x0) * 3, (y * w + x1) * 3))); return { x0, y0, x1, y1, rows }; };
-  // 가로 띠를 dx 만큼 밀기(밀려 나간 만큼은 반대편에서 돌아 들어옴)
-  const shiftRows = (x0, y0, x1, y1, dx) => {
-    const g = grab(x0, y0, x1, y1), n = g.x1 - g.x0; if (n <= 0) return;
-    g.rows.forEach((row, k) => { const y = g.y0 + k; for (let i = 0; i < n; i++) { const s = (((i - dx) % n) + n) % n; const d = (y * w + g.x0 + i) * 3; buf[d] = row[s * 3]; buf[d + 1] = row[s * 3 + 1]; buf[d + 2] = row[s * 3 + 2]; } });
-  };
-  // 색 채널 어긋남: 붉은 채널은 왼쪽, 푸른 채널은 오른쪽으로
-  const splitRgb = (x0, y0, x1, y1, off) => {
-    const g = grab(x0, y0, x1, y1), n = g.x1 - g.x0;
-    g.rows.forEach((row, k) => { const y = g.y0 + k; for (let i = 0; i < n; i++) { const d = (y * w + g.x0 + i) * 3; buf[d] = row[Math.min(n - 1, i + off) * 3]; buf[d + 2] = row[Math.max(0, i - off) * 3 + 2]; } });
-  };
-  // 잔상: 영역을 (dx,dy) 만큼 옮겨 tint 색으로 밝은 부분만 겹친다
-  const ghost = (x0, y0, x1, y1, dx, dy, a, tint) => {
-    const g = grab(x0, y0, x1, y1), n = g.x1 - g.x0;
-    for (let k = 0; k < g.rows.length; k++) for (let i = 0; i < n; i++) {
-      const sx = i - dx, sy = k - dy; if (sx < 0 || sx >= n || sy < 0 || sy >= g.rows.length) continue;
-      const s = g.rows[sy], lum = Math.max(s[sx * 3], s[sx * 3 + 1], s[sx * 3 + 2]); if (lum < 70) continue;
-      const d = ((g.y0 + k) * w + g.x0 + i) * 3;
-      for (let c = 0; c < 3; c++) buf[d + c] = Math.max(buf[d + c], Math.round(lum * a * tint[c] / 255));
-    }
-  };
-  // 픽셀화(블록 평균)
-  const pixelate = (x0, y0, x1, y1, sz) => {
-    x0 = clampX(x0); x1 = clampX(x1); y0 = clampY(y0); y1 = clampY(y1);
-    for (let by = y0; by < y1; by += sz) for (let bx = x0; bx < x1; bx += sz) {
-      const ex = Math.min(x1, bx + sz), ey = Math.min(y1, by + sz); let r = 0, g2 = 0, b = 0, c = 0;
-      for (let y = by; y < ey; y++) for (let x = bx; x < ex; x++) { const i = (y * w + x) * 3; r += buf[i]; g2 += buf[i + 1]; b += buf[i + 2]; c++; }
-      r = Math.round(r / c); g2 = Math.round(g2 / c); b = Math.round(b / c);
-      for (let y = by; y < ey; y++) for (let x = bx; x < ex; x++) { const i = (y * w + x) * 3; buf[i] = r; buf[i + 1] = g2; buf[i + 2] = b; }
-    }
-  };
-  // 블록 뒤섞임: 같은 영역 안 다른 곳의 조각을 복사해 붙인다(붉게 물들여)
-  const swapBlocks = (x0, y0, x1, y1, n, bw, bh) => {
-    const g = grab(x0, y0, x1, y1), gw = g.x1 - g.x0, gh = g.rows.length; if (gw <= bw || gh <= bh) return;
-    for (let t = 0; t < n; t++) {
-      const sx = ri(0, gw - bw), sy = ri(0, gh - bh), dx = ri(0, gw - bw), dy = ri(0, gh - bh), red = rnd() < 0.6;
-      for (let yy = 0; yy < bh; yy++) for (let xx = 0; xx < bw; xx++) {
-        const s = g.rows[sy + yy], d = ((g.y0 + dy + yy) * w + g.x0 + dx + xx) * 3, si = (sx + xx) * 3;
-        buf[d] = red ? Math.min(255, s[si] + 70) : s[si]; buf[d + 1] = red ? Math.round(s[si + 1] * 0.3) : s[si + 1]; buf[d + 2] = red ? Math.round(s[si + 2] * 0.35) : s[si + 2];
-      }
-    }
-  };
-  // 한 점을 옆으로 끌어 늘린 자국(멈춘 픽셀)
-  const smearH = (y, x0, len, dir) => {
-    const i0 = (y * w + x0) * 3, c = [buf[i0], buf[i0 + 1], buf[i0 + 2]];
-    for (let k = 1; k <= len; k++) { const x = x0 + dir * k; if (x < 0 || x >= w) break; const a = 0.85 * (1 - k / len), d = (y * w + x) * 3; for (let q = 0; q < 3; q++) buf[d + q] = Math.round(buf[d + q] * (1 - a) + c[q] * a); }
-  };
-  const staticNoise = (x0, y0, x1, y1, dens) => {
-    for (let y = clampY(y0); y < clampY(y1); y++) for (let x = clampX(x0); x < clampX(x1); x++) { if (rnd() > dens) continue; const v = rnd(), d = (y * w + x) * 3; buf[d] = v < 0.5 ? 255 : 30; buf[d + 1] = v < 0.5 ? 58 : 6; buf[d + 2] = v < 0.5 ? 74 : 14; }
-  };
-  const fill = (x0, y0, x1, y1, c) => { for (let y = clampY(y0); y < clampY(y1); y++) for (let x = clampX(x0); x < clampX(x1); x++) { const d = (y * w + x) * 3; buf[d] = c[0]; buf[d + 1] = c[1]; buf[d + 2] = c[2]; } };
-  const gtxt = (s2, x, y, size, color) => { text(s2, x + 2, y + 1, size, '#2ad0d8'); text(s2, x - 1, y, size, '#ff3a4a'); text(s2, x, y, size, color); }; // 어긋난 색 그림자 글자
-  const mon = { x0: px(ctx.mx - 150), x1: px(ctx.mx + 150), y0: px(ctx.my - 84), y1: px(ctx.my + 104) };
-  const bandRows = (x0, y0, x1, y1, n, maxH, maxDx) => { for (let i = 0; i < n; i++) { const hh = ri(2, maxH), yy = ri(y0, Math.max(y0, y1 - hh)); shiftRows(x0, yy, x1, yy + hh, (rnd() < 0.5 ? -1 : 1) * ri(6, maxDx)); } };
-  const tgts = ctx.targets;
-
-  if (ctx.fx === 'crash') {
-    // 데이터 크래시: 몬스터·파티 줄이 찢겨 어긋나고, 조각이 엉뚱한 곳에 붙고, 맞은 카드는 테두리가 두 겹으로 갈라진다
-    bandRows(mon.x0, mon.y0, mon.x1, mon.y1, 5, 9, 34);
-    splitRgb(mon.x0, mon.y0, mon.x1, mon.y1, 4);
-    bandRows(0, px(CARD_Y), w, px(CARD_Y + CARD_H), 9, 12, 46);
-    swapBlocks(0, px(CARD_Y), w, px(CARD_Y + CARD_H), 8, px(44), px(20));
-    swapBlocks(mon.x0, mon.y0, mon.x1, mon.y1, 4, px(30), px(16));
-    splitRgb(0, px(CARD_Y), w, px(CARD_Y + CARD_H), 3);
-    for (const t of tgts) {
-      p.strokeRoundRect(t.x + 7, t.y + 3, t.w - 8, t.h, 10, 2, '#2ad0d8');
-      p.strokeRoundRect(t.x - 5, t.y - 3, t.w, t.h, 10, 2, '#ff3a4a');
-      gtxt(['0x7F3A', '0xC0DE', '0xBAD1', '0xDEAD'][ri(0, 3)], t.x + t.w - 46, t.y + t.h - 18, 14, '#ffb0b8');
-    }
-  } else if (ctx.fx === 'overclock') {
-    // 오버클록: 처리가 빨라져 몬스터가 잔상을 끌고 다니고(프레임 겹침), 옆으로 번지며, 줄마다 박자가 어긋난다
-    for (const [dx, a] of [[-px(34), 0.28], [-px(18), 0.45], [px(18), 0.45], [px(34), 0.28]]) ghost(mon.x0, mon.y0, mon.x1, mon.y1, dx, 0, a, [255, 40, 56]);
-    for (let y = mon.y0; y < mon.y1; y += 3) if ((y >> 1) % 3 === 0) shiftRows(mon.x0, y, mon.x1, y + 1, ri(-6, 6));
-    for (let i = 0; i < 14; i++) { const y = ri(mon.y0 + px(10), mon.y1 - px(10)); smearH(y, mon.x1 - px(52), ri(px(30), px(110)), 1); smearH(y, mon.x0 + px(52), ri(px(30), px(110)), -1); }
-    splitRgb(mon.x0 - px(20), mon.y0, mon.x1 + px(20), mon.y1, 3);
-    gtxt('CLK ▲ 150%', ctx.mx - 215, ctx.my - 40, 17, '#ff6a78');
-  } else if (ctx.fx === 'deadeye') {
-    // 데드아이: 표적 카드에 끊긴 조준 고리(색 어긋난 복사본) + LOCK
-    for (const t of tgts) {
-      const x1 = t.x + t.w / 2, y1 = t.y + 86;
-      // 끊긴 조준 고리: 조각난 호 네 개 + 어긋난 복사본(아이콘 바깥쪽)
-      for (let a = 0; a < 4; a++) {
-        const a0 = a * Math.PI / 2 + 0.25 + rnd() * 0.2;
-        for (const [off, c] of [[0, '#ff3a4a'], [5, '#2ad0d8']]) { const pts = []; for (let q = 0; q <= 8; q++) { const an = a0 + q * 0.1; pts.push([x1 + off + Math.cos(an) * 62, y1 + Math.sin(an) * 62]); } for (let q = 0; q < 8; q++) p.line(pts[q][0], pts[q][1], pts[q + 1][0], pts[q + 1][1], 4, c); }
-      }
-      gtxt('LOCK', x1, t.y + 36, 16, '#ff6a78');
-    }
-  } else if (ctx.fx === 'vuln') {
-    // 취약점 분석: 화면 위로 16진 덤프가 흘러가고, 스캔선이 훑은 자리가 어긋나며, 카드엔 '발견된 구멍'이 픽셀 조각으로 생긴다
-    for (let row = 0; row < 7; row++) { let line = ''; for (let k = 0; k < 14; k++) line += ('0' + ri(0, 255).toString(16)).slice(-2).toUpperCase() + ' '; text(line, ctx.mx, ctx.my - 100 + row * 22 + (row % 2) * 4, 13, row % 3 === 0 ? '#c81e2d' : '#5a0812'); }
-    const sy = px(CARD_Y - 12 + ri(0, 40));
-    shiftRows(0, sy, w, sy + px(14), ri(px(14), px(26))); splitRgb(0, sy, w, sy + px(14), 4);
-    fill(0, sy + px(14), w, sy + px(16), [255, 58, 74]);
-    bandRows(0, sy + px(16), w, px(CARD_Y + CARD_H), 5, 6, 18);
-    for (const t of tgts) { pixelate(px(t.x + 4), px(t.y + 4), px(t.x + t.w - 4), px(t.y + 44), px(10)); for (let k = 0; k < 7; k++) { const bx = t.x + 10 + ri(0, t.w - 40), by = t.y + 46 + ri(0, t.h - 70); p.rect(bx, by, 10, 10, k % 2 ? '#ff3a4a' : '#0d0406'); p.rect(bx + 3, by + 3, 4, 4, '#ff3a4a'); } gtxt('0xBUG', t.x + t.w - 40, t.y + 26, 13, '#ffb0b8'); }
-  } else if (ctx.fx === 'killnine') {
-    // kill -9: 표적 카드가 꺼지는 화면처럼 위아래가 새까맣게 접히고(정적 노이즈) 한 줄만 남아 번쩍, 터미널 문구
-    for (const t of tgts) {
-      for (const [a0, a1] of [[t.y + 4, t.y + 44], [t.y + 128, t.y + t.h - 4]]) { fill(px(t.x + 4), px(a0), px(t.x + t.w - 4), px(a1), [6, 2, 5]); staticNoise(px(t.x + 4), px(a0), px(t.x + t.w - 4), px(a1), 0.16); }
-      const ly = t.y + 86;
-      p.rect(t.x + 6, ly - 3, t.w - 12, 6, '#ff3a4a'); p.rect(t.x + 6, ly - 1, t.w - 12, 2, '#ffffff');
-      smearH(px(ly), px(t.x + 6), px(70), -1); smearH(px(ly), px(t.x + t.w - 6), px(70), 1);
-      text('> kill -9 ' + (1000 + ri(0, 8999)), t.x + t.w / 2, t.y + 28, 15, '#ff6a78');
-      text('Killed', t.x + t.w / 2, t.y + t.h - 28, 22, '#ff3a4a'); p.rect(t.x + t.w / 2 + 40, t.y + t.h - 46, 10, 20, '#ff3a4a');
-      splitRgb(px(t.x), px(t.y), px(t.x + t.w), px(t.y + t.h), 3);
-    }
-  } else if (ctx.fx === 'gateway') {
-    // 블랙월 게이트웨이: 화면 전체가 세로 조각으로 갈라져 위아래로 어긋나고, 새까만 공허 사각형이 뚫리며 붉은 선이 간다
-    const full = grab(0, 0, w, h);
-    let x = 0; while (x < w) {
-      const cw = ri(px(20), px(70)), dy = ri(-px(26), px(26));
-      if (rnd() < 0.75) for (let i = x; i < Math.min(w, x + cw); i++) for (let y = 0; y < h; y++) { const sy = y - dy; const d = (y * w + i) * 3; if (sy < 0 || sy >= h) { buf[d] = 6; buf[d + 1] = 2; buf[d + 2] = 5; continue; } const s = full.rows[sy]; buf[d] = s[i * 3]; buf[d + 1] = s[i * 3 + 1]; buf[d + 2] = s[i * 3 + 2]; }
-      x += cw;
-    }
-    splitRgb(0, 0, w, h, 6);
-    bandRows(0, 0, w, h, 8, 8, 60);
-    for (let i = 0; i < 5; i++) { const vw = ri(px(70), px(220)), vh = ri(px(24), px(80)), vx = ri(0, w - vw), vy = ri(px(110), h - vh - px(10)); fill(vx, vy, vx + vw, vy + vh, [3, 1, 3]); fill(vx, vy, vx + vw, vy + 2, [255, 58, 74]); fill(vx, vy + vh - 2, vx + vw, vy + vh, [150, 16, 30]); staticNoise(vx, vy, vx + vw, vy + vh, 0.05); }
-    gtxt('▓ BLACKWALL GATEWAY ▓', ctx.mx, ctx.my + 138, 26, '#ff6a78');
-  }
-  // 아이콘 칸 되돌리기
-  ICON_KEEP.forEach(([x, y, kw, kh], i) => saved[i].forEach((row, k) => row.copy(buf, ((y + k) * w + x) * 3)));
-}
 async function render(scene, draw, monster = null) {
   if (!load()) return null;
   p = painter;
@@ -2054,14 +1544,14 @@ async function render(scene, draw, monster = null) {
   const corrupt = isCorrupt(monster), alatTheme = isAlat(monster);
   const savedC = corrupt || alatTheme ? { ...C } : null;
   const savedRibbon = corrupt || alatTheme ? RIBBON.pending.fill : null;
-  if (corrupt) { Object.assign(C, CORRUPT_C); RIBBON.pending.fill = '#b81c2a'; themeKey = ':corrupt'; }
+  if (corrupt) { Object.assign(C, CORRUPT().CORRUPT_C); RIBBON.pending.fill = '#b81c2a'; themeKey = ':corrupt'; }
   if (alatTheme) { Object.assign(C, ALAT().ALAT_C); RIBBON.pending.fill = '#a8662c'; themeKey = ':alat'; }
   try {
     const t0 = process.hrtime.bigint();
     skillCtx = null; rageGlitch = false; alatThemeEl = null; alatCalm = false;
     draw();
-    if (corrupt && skillCtx && SKILL_FX.includes(skillCtx.fx)) skillGlitch(skillCtx, (skillCtx.fx.length * 977 + 13) >>> 0);
-    if (corrupt) corruptPost(scene, scene.length * 31 + 7 + (rageGlitch ? rageGlitch * 53 : 0), !!rageGlitch); // 분노는 턴마다 깨진 모양이 달라진다
+    if (corrupt && skillCtx && SKILL_FX.includes(skillCtx.fx)) CORRUPT().skillGlitch(skillCtx, (skillCtx.fx.length * 977 + 13) >>> 0);
+    if (corrupt) CORRUPT().corruptPost(scene, scene.length * 31 + 7 + (rageGlitch ? rageGlitch * 53 : 0), !!rageGlitch); // 분노는 턴마다 깨진 모양이 달라진다
     if (alatTheme && scene !== '모집' && !alatCalm) ALAT().alatPost(scene, alatThemeEl ?? 'none', !!alatThemeRage); // 속성이 없는 결과 화면은 무속성 테두리, 대기 로비(모집)는 테두리 효과 없음
     const t1 = process.hrtime.bigint();
     const png = painter.png();
@@ -2084,19 +1574,19 @@ function renderRecruit(r) {
     background('recruit', 102, 240);
     const title = alat ? '천재지변 출현' : '몬스터 출현!';
     const tw = p.textWidth(B(), title, 46);
-    if (isCorrupt(r.monster)) glitchText(title, W / 2, 47, 46, C.gold, { seed: 1, off: 5, strips: 6, shift: 9, holes: 6, tint: true });
+    if (isCorrupt(r.monster)) CORRUPT().glitchText(title, W / 2, 47, 46, C.gold, { seed: 1, off: 5, strips: 6, shift: 9, holes: 6, tint: true });
     else if (alat) engraved(title, W / 2, 47, 46, '#f6e0b8');
     else text(title, W / 2, 47, 46, C.gold);
     if (alat) { // 해골 대신 다섯 속성 색 마름모 세 개씩
       ['#ff8c23', '#46cdff', '#f0c8ff'].forEach((c, i) => { for (const sg of [-1, 1]) { const x = W / 2 + sg * (tw / 2 + 34 + i * 22), y = 47, d = 9 - i * 1.5; p.poly([x, y - d, x + d, y, x, y + d, x - d, y], '#1a0f08'); p.poly([x, y - d + 2.5, x + d - 2.5, y, x, y + d - 2.5, x - d + 2.5, y], c); } });
     } else { titleIcon(W / 2 - tw / 2 - 46, 47); titleIcon(W / 2 + tw / 2 + 46, 47); }
     const sub = alat ? `${r.monster.name}${subjectJosa(r.monster.name)} XP 시스템을 지배 중이다...` : `${r.monster.name}${subjectJosa(r.monster.name)} XP 시스템을 망가뜨렸어요!`;
-    if (isCorrupt(r.monster)) glitchText(sub, W / 2, 84, 21, '#ff8f7a', { seed: 2, off: 2, strips: 2, shift: 3, holes: 2, tint: true, maxWidth: W - 120 });
+    if (isCorrupt(r.monster)) CORRUPT().glitchText(sub, W / 2, 84, 21, '#ff8f7a', { seed: 2, off: 2, strips: 2, shift: 3, holes: 2, tint: true, maxWidth: W - 120 });
     else if (alat) engraved(sub, W / 2, 84, 21, '#ffb48a', { maxWidth: W - 120 });
     else text(sub, W / 2, 84, 21, '#ff8f7a', { maxWidth: W - 120 });
     if (alat) ALAT().alatRoarFx(W / 2, 200, [26, 106, W - 26, 340]);
     drawMonster(r.monster, W / 2, 206, 112);
-    if (isCorrupt(r.monster)) glitchText(r.monster.name, W / 2, 298, 38, C.gold, { seed: 3, off: 4, strips: 5, shift: 8, holes: 4, tint: true });
+    if (isCorrupt(r.monster)) CORRUPT().glitchText(r.monster.name, W / 2, 298, 38, C.gold, { seed: 3, off: 4, strips: 5, shift: 8, holes: 4, tint: true });
     else if (alat) engraved(r.monster.name, W / 2, 298, 38, '#ffd9a0');
     else text(r.monster.name, W / 2, 298, 38, C.gold);
     cards(r.party, (x, y, w, h, roleKey, m) => {
@@ -2148,34 +1638,6 @@ const STENCH_ICON = {
   palette: { a: '#3a1e0a', o: '#c47a32', h: '#eaa860', d: '#6a3812' },
 };
 const PEEL = { rows: ['y...y', 'yy.yy', '.yyy.', '..d..'], palette: { y: '#f5d040', d: '#7a5410' } };
-const BANANA = { rows: ['...y', '..yy', '.yyd', 'yyd.', 'dd..'], palette: { y: '#f5d040', d: '#a8781a' } };
-const MINION_SPOTS = [-172, 172, -262];
-function drawMinions(b, last, showingResult) {
-  const mn = b.monster.minions;
-  const list = b.minions ?? [];
-  if (!mn || !list.length) return false;
-  let shown = false;
-  list.forEach((mi, i) => {
-    const hitNow = showingResult ? last?.minionHits?.[i] : 0;
-    if (mi.hp <= 0 && !hitNow) return;
-    shown = true;
-    const cx = W / 2 + MINION_SPOTS[i % MINION_SPOTS.length], cy = 222;
-    if (showingResult && last?.summoned) {
-      for (const [dx, dy, r] of [[-30, 26, 12], [28, 28, 11], [0, 34, 14]]) haze(cx + dx, cy + dy, r, '#c9a27a', 0.45);
-      for (const [dx, dy] of [[-40, 10], [42, 6], [-22, -30], [24, -34]]) dot(cx + dx, cy + dy, 4, '#e8d0b0');
-    }
-    drawPixels(mn.sprite, cx, cy, 6, { dim: mi.hp <= 0, colors: b.rage ? mn.sprite.rageColors : null });
-    bar(cx - 36, cy + 42, 72, 10, mi.hp / mi.maxHp, '#f0b232');
-    if (hitNow) {
-      // 머리 위는 몬스터 기술 말풍선과 겹쳐서 HP 막대 아래에(결과 화면엔 예고 상자가 없음)
-      p.roundRect(cx - 34, cy + 58, 68, 28, 8, '#100c09');
-      text(`-${hitNow}`, cx, cy + 72, 22, '#ff5a45');
-    }
-  });
-  return shown;
-}
-
-// ── 알바트리온 전용 헤더(기본 틀 대신): 갈라진 석판에 뿔 장식, 왼쪽 TURN 메달·오른쪽 속성 메달, 가운데 보스 HP 바(10% 눈금·분노 40% 표식)와 억제 게이지·에스카톤 ──
 // 새긴 금속 글자(배경 위에 직접 쓰는 제목용): 어두운 외곽선 → 그림자 → 본색 → 윗면 하이라이트
 function engraved(str, x, y, size, color, opt = {}) {
   for (const [ox, oy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -2], [2, -2], [-2, 2], [2, 2]]) text(str, x + ox, y + oy, size, '#1a0f08', opt);
@@ -2210,7 +1672,7 @@ function renderBattle(r) {
     const name = smokeFrame ? last.disguiseName : (b.rage ? m.rageName : m.name);
     const NAME_MAX = 420;
     const nw = Math.min(p.textWidth(B(), name, 36), NAME_MAX);
-    if (isCorrupt(m) && !smokeFrame) glitchText(name, W / 2, 41, 36, b.rage ? C.red : C.gold, { seed: 4, off: 4, strips: 5, shift: 8, holes: 4, tint: true, maxWidth: NAME_MAX });
+    if (isCorrupt(m) && !smokeFrame) CORRUPT().glitchText(name, W / 2, 41, 36, b.rage ? C.red : C.gold, { seed: 4, off: 4, strips: 5, shift: 8, holes: 4, tint: true, maxWidth: NAME_MAX });
     else text(name, W / 2, 41, 36, b.rage && !smokeFrame ? C.red : C.gold, { maxWidth: NAME_MAX });
     if (b.rage && !smokeFrame) {
       p.roundRect(W / 2 + nw / 2 + 12, 24, 64, 34, 8, '#5c1410');
@@ -2221,7 +1683,7 @@ function renderBattle(r) {
     p.strokeRoundRect(50, 74, W - 100, 32, 16, 2, C.gold);
     text(`${hpShown.toLocaleString()} / ${hpMaxShown.toLocaleString()}`, W / 2, 90, 22, '#ffffff');
     }
-    if (ambushStage >= 0 && last?.ambushLanded) ambushSmoke(ambushStage); // 착지 연기: 0·1단계는 헤더를 완전히 덮고, 2단계에 흩어지고, 3단계엔 옅게 남는다
+    if (ambushStage >= 0 && last?.ambushLanded) HEUNG().ambushSmoke(ambushStage); // 착지 연기: 0·1단계는 헤더를 완전히 덮고, 2단계에 흩어지고, 3단계엔 옅게 남는다
 
     // 몬스터 + 지난 턴 결과: 게임처럼 몬스터가 쓴 기술을 머리 왼쪽 위 말풍선으로 띄운다
     // (파티가 입힌 총피해 숫자는 일단 빼 둠 — 카드마다 행동 수치가 있어 중복이라)
@@ -2261,8 +1723,8 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
     if (b.rage && !hideBody) { if (isAlat(m)) ALAT().alatRageAura(W / 2, monsterY); else rageFx(m, W / 2, monsterY, 112, pose, 'aura'); } // 알바트리온 분노는 전용 연출(윤곽선 대신 열기·불길·불씨)
     const shaking = !usedMove && isWarnIntent(b); // 필살기·대폭발 예고 중(선택 화면)
     // 흉성(용뢰 테마): 착지한 턴의 결과 화면과 그다음 쉬는 턴(용뢰를 모으는 중)엔 용뢰가 빠진 돌덩이 모습
-    if (!r.showingResult && b.intent === 'ambush') ambushSky(W / 2, monsterY); // 습격 예고: 하늘에서 내려오는 붉은 혜성
-    if (r.showingResult && (last?.ambushLanded || last?.cometLanded)) ambushImpact(W / 2, monsterY, 'back');
+    if (!r.showingResult && b.intent === 'ambush') HEUNG().ambushSky(W / 2, monsterY); // 습격 예고: 하늘에서 내려오는 붉은 혜성
+    if (r.showingResult && (last?.ambushLanded || last?.cometLanded)) HEUNG().ambushImpact(W / 2, monsterY, 'back');
     if (skyDotNow) cometDot(W / 2, monsterY - 20);
     if (usedFx && SKILL_FX.includes(usedFx)) skillCtx = { fx: usedFx, mx: W / 2, my: monsterY, targets: [] };
     alatTargets = ALAT().ALAT_FX.includes(usedFx) ? b.members.filter(mm => last?.hits?.[mm.userId]).map(mm => [20 + activeRoles.indexOf(mm.role) * (CARD_W + CARD_GAP) + CARD_W / 2, CARD_Y + 86]) : [];
@@ -2298,7 +1760,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
         }
       }
     }
-    if (r.showingResult && (last?.ambushLanded || last?.cometLanded)) ambushImpact(W / 2, monsterY, 'front');
+    if (r.showingResult && (last?.ambushLanded || last?.cometLanded)) HEUNG().ambushImpact(W / 2, monsterY, 'front');
     if (shaking && !skyDotNow && !m.ui?.noShake && !isAlat(m)) shakeFx(m, W / 2, monsterY, 112, pose); // ui.noShake 몬스터(???)는 떨림 대신 준비 자세(readyPose)만
     // 점화 카운트다운 중엔 어떤 자세·기술이든 도화선 끝에 불꽃 + 열기(sprite.fuseTip = [칸, 줄])
     if (b.fuse && m.sprite?.fuseTip) {
@@ -2331,7 +1793,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
       const Bk = BREATH[ALAT().ALAT_FX_EL[usedFx]]; // 입에서 터지는 빛(브레스 색): 몸이 연출에 묻히는 경계를 가려 이어 준다
       haze(alatMouth.x, alatMouth.y + 4, 30, Bk.glow[1], 0.28); haze(alatMouth.x, alatMouth.y + 4, 18, Bk.glow[1], 0.3); haze(alatMouth.x, alatMouth.y + 4, 8, '#ffffff', 0.5);
     }
-    const minionsShown = drawMinions(b, last, r.showingResult);
+    const minionsShown = MINIONS().drawMinions(b, last, r.showingResult);
     // 몬스터 오른쪽: 이번 턴 받은 피해(빨강) · 재생 회복량(초록, 피해 아래). 결과 화면에서만.
     const dealtNow = r.showingResult && !last?.ambushLanded ? last?.monsterDamage : 0; // 습격 착지 턴의 피해는 사라진 위장 몬스터에게 들어간 것이라 보여 주지 않는다
     // 점액 줄기(오른쪽 끝 약 W/2+190)와 오른쪽 위 '방어력 증가' 배지(y 186까지)를 피해 그 오른쪽 아래에,
@@ -2416,7 +1878,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
         p.strokeRoundRect(bx, by, bw, 38, 4, 1.5, '#ff2a3c');
         p.rect(bx + 3, by + 3, bw - 6, 4, '#3a0a12'); // 윗줄 제목 띠 느낌
         text('> EXEC', bx + 40, by + 21, 14, '#a8323f');
-        glitchText(word, bx + 86 + tw / 2, by + 21, 24, '#ff5a68', { seed: word.length * 7 + 11, off: 1, strips: 0, holes: 0, maxWidth: 330 });
+        CORRUPT().glitchText(word, bx + 86 + tw / 2, by + 21, 24, '#ff5a68', { seed: word.length * 7 + 11, off: 1, strips: 0, holes: 0, maxWidth: 330 });
         p.rect(bx + bw - 22, by + 11, 9, 17, '#ff2a3c'); // 커서
       } else if (m.ui?.moveBanner === 'alat' && !last.defused && usedMove === 'smash' && last.escaton) {
         // 에스카톤 전용 띠는 번쩍임 위에 그려야 하므로 맨 마지막(escFlash 뒤)에 그린다
@@ -2505,7 +1967,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
       const hit = last?.hits[mem.userId];
       if (hit && usedFx && !last?.escaton) hitFx(usedFx, x + w / 2, y + 86, fxColor, sporeColor, accentColor);
       if (hit && skillCtx) skillCtx.targets.push({ x, y, w, h });
-      if (r.showingResult && last?.minionTargets?.[mem.userId]) drawPixels(BANANA, x + w / 2 + 40, y + 110, 6); // 부하의 바나나 투척에 맞음
+      if (r.showingResult && last?.minionTargets?.[mem.userId]) drawPixels(MINIONS().BANANA, x + w / 2 + 40, y + 110, 6); // 부하의 바나나 투척에 맞음
       // 받은 피해 숫자도 그 턴의 결과 화면에서만(다음 턴 선택 화면에는 남기지 않는다)
       if (hit && r.showingResult) text(`-${hit}`, x + w - 38, y + 78, 24, '#ff5a45');
       // 독 피해(아군 행동 뒤)는 보라 숫자로 그 아래에
@@ -2581,7 +2043,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
       }
     }
     if (r.showingResult && ALAT().ALAT_FX.includes(usedFx)) ALAT().alatOverlay(usedFx, W / 2, monsterY, alatTargets, 'hit');
-    if (ambushStage >= 0) ambushFlash(ambushStage, W / 2, monsterY);
+    if (ambushStage >= 0) HEUNG().ambushFlash(ambushStage, W / 2, monsterY);
     if (r.showingResult && last?.escaton && b.alat) ALAT().escFlash(Math.min(3, r.escStage ?? 0), W / 2, monsterY, false, escEl(last.escaton.element), b.members.map(mm => [20 + activeRoles.indexOf(mm.role) * (CARD_W + CARD_GAP) + CARD_W / 2, CARD_Y + 70]));
     if (r.showingResult && last?.escaton && b.alat && (r.escStage ?? 0) >= 1) ALAT().escBanner(!!last.escaton.suppressed, escEl(last.escaton.element)); // 에스카톤 전용 스킬 띠(첫 장면은 타이틀 카드가 대신) // 에스카톤: 화면 전체 번쩍임과 다섯 속성 폭발(맨 위에 덮음) // 착지: 화면 전체 붉은 번쩍임과 폭발(맨 위에 덮음)
   }, r.battle?.monster ?? r.monster);
@@ -2659,7 +2121,7 @@ function renderEnd(r, outcome, rewards = []) {
       p.roundRect(mcx - 34, 172, 68, 28, 8, '#5c1410');
       text('도주', mcx, 186, 17, '#ffb4a8');
     }
-    if (isCorrupt(r.monster)) glitchText(r.monster.name, mcx, 362, 28, C.gold, { seed: 5, off: 3, strips: 4, shift: 6, holes: 3, tint: true, maxWidth: LP.w - 30 });
+    if (isCorrupt(r.monster)) CORRUPT().glitchText(r.monster.name, mcx, 362, 28, C.gold, { seed: 5, off: 3, strips: 4, shift: 6, holes: 3, tint: true, maxWidth: LP.w - 30 });
     else text(r.monster.name, mcx, 362, 28, C.gold, { maxWidth: LP.w - 30 });
     if (b) {
       statRow('턴', `${b.turn}턴`, 420);
@@ -2720,7 +2182,7 @@ function renderEnd(r, outcome, rewards = []) {
       const dy = wall ? -5 : 0; // 블랙월 줄은 아래 안내 문구 자리를 위해 이름·역할 줄을 살짝 올린다
       if (wall) { // 이름도 블랙월에 오염돼 청록·붉은 색이 어긋나고 띠가 밀린다
         const nw = Math.min(132, p.textWidth(B(), mem.name, 26));
-        glitchText(mem.name, nameX + nw / 2, y + 32 + dy, 26, C.text, { seed: 11, off: 3, strips: 4, shift: 6, holes: 3, tint: true, maxWidth: 132 });
+        CORRUPT().glitchText(mem.name, nameX + nw / 2, y + 32 + dy, 26, C.text, { seed: 11, off: 3, strips: 4, shift: 6, holes: 3, tint: true, maxWidth: 132 });
       } else text(mem.name, nameX, y + 32, 26, C.text, { align: 'left', maxWidth: 132 });
       // MVP 배지는 역할 줄 옆에(이름 줄에 두면 긴 이름일 때 피해 숫자와 겹친다)
       const roleName = ROLES[mem.role].hideName ? '' : ROLES[mem.role].name;
@@ -2861,5 +2323,37 @@ const ART_SCOPE = {
 const NO_ALAT = { ALAT_FX: [], ALAT_MOVE_COLOR: {}, ALAT_FX_EL: {}, ALAT_RAMP: {}, ALAT_LINE: {} };
 let alatArt = null;
 function ALAT() { if (alatArt) return alatArt; const make = findMonsterExport('연출', 'alat'); return make ? (alatArt = make(ART_SCOPE)) : NO_ALAT; }
+
+// 블랙월(오염 테마) 전용 그림 연출 — 글자 깨짐·화면 오염 후처리·기술 글리치 — Monster/블랙월/연출.js. 그 몬스터가 없으면 빈 표(NO_CORRUPT)를 돌려준다.
+const CORRUPT_SCOPE = {
+  RENDER_SCALE, C, B, R, text, seeded, REPLACEMENT, frame,
+  CARD_Y, CARD_H, ICON_KEEP, BAND_SAFE,
+  get p() { return p; }, set p(v) { p = v; },
+};
+const NO_CORRUPT = {};
+let corruptArt = null;
+function CORRUPT() { if (corruptArt) return corruptArt; const make = findMonsterExport('연출', 'corrupt'); return make ? (corruptArt = make(CORRUPT_SCOPE)) : NO_CORRUPT; }
+
+// 흉성 전용 그림 연출 — 습격(하늘·연기·착지·섬광)·기술 연출·용기 침식 표시 — Monster/흉성/연출.js. 그 몬스터가 없으면 빈 표(NO_HEUNG)를 돌려준다.
+const HEUNG_SCOPE = {
+  path, W, H, R, FX_BOX, seedRng, SKY_BOX, cellPaint,
+  hash2, skyBolt, calmStyle, heatGlow, btext, dot, haze, ALL_BOX,
+  ringDots, pxBolt, pxGlow, pxSmoke, pxStar, pxRing, SMOKE_RED,
+  get p() { return p; }, set p(v) { p = v; },
+  get energyTick() { return energyTick; }, set energyTick(v) { energyTick = v; },
+  get heungTargets() { return heungTargets; }, set heungTargets(v) { heungTargets = v; },
+};
+const NO_HEUNG = { HEUNG_FX: [] };
+let heungArt = null;
+function HEUNG() { if (heungArt) return heungArt; const make = findMonsterExport('연출', 'energy'); return make ? (heungArt = make(HEUNG_SCOPE)) : NO_HEUNG; }
+
+// 원숭이 대장 전용 그림 — 부하 원숭이·바나나 — Monster/원숭이대장/연출.js. 그 몬스터가 없으면 빈 표(NO_MINIONS)를 돌려준다.
+const MINIONS_SCOPE = {
+  W, text, bar, drawPixels, dot, haze,
+  get p() { return p; }, set p(v) { p = v; },
+};
+const NO_MINIONS = { drawMinions: () => false };
+let minionsArt = null;
+function MINIONS() { if (minionsArt) return minionsArt; const make = findMonsterExport('연출', 'minions'); return make ? (minionsArt = make(MINIONS_SCOPE)) : NO_MINIONS; }
 
 module.exports = { renderRecruit, renderBattle, renderEnd, warmUp };
