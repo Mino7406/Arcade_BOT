@@ -1,5 +1,5 @@
 {
-  "subject": "정리: 4개 파일에 복사돼 있던 PNG 도구(crc32·pngChunk·decodePng)를 handlers/공통/png.js 하나로",
+  "subject": "설명서: 푸터 제작 표기를 Mino7406으로, GitHub 링크를 저장소 목록으로",
   "date": "12/08 14:18",
-  "committedAt": "2026-12-08T14:18:10+09:00"
+  "committedAt": "2026-12-08T14:18:59+09:00"
 }
