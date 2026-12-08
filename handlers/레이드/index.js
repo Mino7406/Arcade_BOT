@@ -1130,7 +1130,6 @@ function finishRaid(r, outcome) {
       // 해킹 툴(룰렛 꽝 번복권)도 1개씩 — 레벨 시스템이 없는 테스트 서버에도 줘서 룰렛에서 시험해 볼 수 있게 한다.
       // 남아 있는 몬스터(???)는 MVP에게 해킹 툴 대신 자기 아이템(블랙월 게이트웨이)을 주고, 일반 파티원은 해킹 툴 1개씩.
       const wantsGateway = isPersistent(r) && mem === mvp && raidRules(r).mvpItem === 'gateway';
-      // 알바트리온(raid.mvpItem 'reroll')은 MVP 에게 해킹 툴 대신 역린(최대 1개)을 준다.
       // 알바트리온: 파티원 전원이 역린을 받는다(MVP 2개, 일반 1개). 해킹 툴은 주지 않는다.
       const wantsReroll = isRerollRaid(r);
       const hackTool = wantsGateway || wantsReroll ? false : grantHackTool(r.guildId, mem.userId); // 최대 보유면 false(못 받음)
