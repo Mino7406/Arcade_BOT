@@ -920,7 +920,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
   });
 
   await flow('룰렛: 블랙월 게이트웨이를 사용하고 돌리면 100% 잭팟 · 아이템 1개 소모 · 취소하면 소모 안 함', async () => {
-    const gw = require(path.join(root, 'handlers/게임/블랙월게이트웨이.js'));
+    const gw = require(path.join(root, 'handlers/게임/아이템.js'));
     lv.applyXp('g1', 'gwuser', 800, 'test');
     assert(gw.grantGateway('g1', 'gwuser') && !gw.grantGateway('g1', 'gwuser'), '게이트웨이는 최대 1개');
     channel.sent.length = 0;
@@ -951,7 +951,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
   });
 
   await flow('역린: 보유량은 최대 2개, 사용은 개수만큼만', async () => {
-    const rr = require(path.join(root, 'handlers/게임/역린.js'));
+    const rr = require(path.join(root, 'handlers/게임/아이템.js'));
     assert(rr.grantReroll('g1', 'rru1') === 1 && rr.grantReroll('g1', 'rru1') === 1 && rr.grantReroll('g1', 'rru1') === 0, '역린은 최대 2개까지 실제 지급 수량을 반환');
     assert(rr.getRerolls('g1', 'rru1') === 2 && rr.getRerolls('g2', 'rru1') === 0, '보유량은 서버(길드)별');
     assert(rr.useReroll('g1', 'rru1') === true && rr.getRerolls('g1', 'rru1') === 1 && rr.useReroll('g1', 'rru1') === true && rr.getRerolls('g1', 'rru1') === 0 && rr.useReroll('g1', 'rru1') === false, '사용은 개수만큼만');
@@ -990,7 +990,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
   });
 
   // ── 해킹 툴: 레이드 보상(최대 2개) · 룰렛 꽝 번복 ──
-  const hack = require(path.join(root, 'handlers/게임/해킹툴.js'));
+  const hack = require(path.join(root, 'handlers/게임/아이템.js'));
   await flow('해킹 툴: 최대 2개 · 꽝이면 본인에게만 묻고 번복 · 넘기기', async () => {
     assert(hack.grantHackTool('g1', 'h0') && hack.grantHackTool('g1', 'h0'), '2개까지 못 받음');
     assert(!hack.grantHackTool('g1', 'h0') && hack.getHackTools('g1', 'h0') === 2, '3개째를 받아 버림');
@@ -1073,7 +1073,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
 
   // ── 역린: 결과 직후 한 릴만 다시 돌리기 ──
   await flow('룰렛: 역린 — 한 릴만 재회전 · 연타 한 번만 · 넘기기/시간 초과는 그대로 · 차액 정산', async () => {
-    const rr = require(path.join(root, 'handlers/게임/역린.js'));
+    const rr = require(path.join(root, 'handlers/게임/아이템.js'));
     const pure = roulette.rerollReel({ reels: ['7️⃣', '7️⃣', '🍒'], payout: 0 }, 2, 10, () => '7️⃣');
     assert(pure.kind === 'triple' && pure.payout > 0 && pure.reels.join() === '7️⃣,7️⃣,7️⃣', 'rerollReel: 2번 칸만 바꿔 트리플이 됨');
     const orig = { reels: ['7️⃣', '7️⃣', '🍒'], payout: 0 };
@@ -1201,11 +1201,11 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
       await xp.handleXpButton(mkInteraction({ user: ADMIN, customId: cid, message: msg }));
     }
     // XP 조정 유저 패널: 해킹 툴 지급(최대 2개에서 멈춤) · 회수
-    const hackMod = require(path.join(root, 'handlers/게임/해킹툴.js'));
+    const hackMod = require(path.join(root, 'handlers/게임/아이템.js'));
     for (let i = 0; i < 3; i++) await xp.handleXpButton(mkInteraction({ user: ADMIN, customId: 'xp:itemadd:hx1:hack', message: msg }));
     assert(hackMod.getHackTools('g1', 'hx1') === 2, `관리자 지급이 최대 2개에서 멈추지 않음(${hackMod.getHackTools('g1', 'hx1')})`);
     assert(JSON.stringify(msg.components).includes('2 / 2개'), '인벤토리에 해킹 툴 보유 개수가 안 보임');
-    const gwMod = require(path.join(root, 'handlers/게임/블랙월게이트웨이.js'));
+    const gwMod = require(path.join(root, 'handlers/게임/아이템.js'));
     await xp.handleXpButton(mkInteraction({ user: ADMIN, customId: 'xp:inv:hx1', message: msg }));
     for (let i = 0; i < 2; i++) await xp.handleXpButton(mkInteraction({ user: ADMIN, customId: 'xp:itemadd:hx1:gateway', message: msg }));
     assert(gwMod.getGateways('g1', 'hx1') === 1, '인벤토리 게이트웨이 지급이 최대 1개에서 멈추지 않음');

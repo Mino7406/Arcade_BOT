@@ -94,8 +94,8 @@ const phase = () => raidMod.raidForTest(channel.guildId)?.phase;
   err = await raidMod.forceSpawnRaid({ guildId: 'other', channel, client }, 'alatreon');
   for (const [uid, role] of [['1', 'fire'], ['2', 'water'], ['3', 'thunder'], ['4', 'ice']]) await press(uid, 'raid:role:' + role);
   assert(phase() === 'battle', '보상 시나리오: 전투 시작');
-  const rr = require(path.join(root, 'handlers/게임/역린.js'));
-  const ht = require(path.join(root, 'handlers/게임/해킹툴.js'));
+  const rr = require(path.join(root, 'handlers/게임/아이템.js'));
+  const ht = require(path.join(root, 'handlers/게임/아이템.js'));
   raidMod.raidForTest(MAIN).battle.hp = 1;
   // 앞 순서(화·수·뇌)가 먼저 쓰러뜨리면 뒤 순서는 행동하지 못해 보상이 없으므로, 셋은 방어하고 마지막 순서(빙)가 쓰러뜨린다.
   for (const uid of ['1', '2', '3']) await press(uid, 'raid:act:guard');

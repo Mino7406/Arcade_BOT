@@ -76,9 +76,7 @@ async function buildScreens() {
   const wc = req('handlers/게임/끝말잇기.js');
   const rl = req('handlers/게임/룰렛.js');
   // 해킹 툴 앱 이모지는 봇이 켜져야 ID가 생기므로, 화면 모음에선 자리표시 ID를 넣고 그림은 로컬 파일로 보여 준다(LOCAL_EMOJI).
-  req('handlers/게임/해킹툴.js').setHackToolEmojiId('0');
-  req('handlers/게임/블랙월게이트웨이.js').setGatewayEmojiId('0');
-  req('handlers/게임/역린.js').setRerollEmojiId('0');
+  { const it = req('handlers/게임/아이템.js'); for (const k of Object.keys(it.ITEMS)) it.setItemEmojiId(k, '0'); }
   req('handlers/매치/티어.js').usePreviewPositionEmojis(); // 포지션 아이콘도 같은 방식(LOCAL_EMOJI 의 pos_… 그림)
   // 전적 탭 버튼의 앱 이모지(rec_…)도 자리표시 ID 로 "등록된 것처럼" 만들고, 그림은 로컬 파일로 보여 준다
   await req('handlers/전적/이모지.js').ensureRecordEmojis({ application: { emojis: { fetch: async () => [], create: async ({ name }) => ({ id: '0', name }) } } });
@@ -672,12 +670,12 @@ module.exports = { buildScreens };
 // 직접 실행하면 그림용 data.js 를 만든다.
 // 봇이 등록하는 앱 이모지(아직 ID를 모름)를 로컬 그림으로 보여 주기 위한 이름 → data URI 표
 function localEmojiScript() {
-  const hack = require(path.join(ROOT, 'handlers/게임/해킹툴.js'));
-  const map = Object.fromEntries(Object.values(hack.EMOJIS).map(e => [e.name, 'data:image/png;base64,' + fs.readFileSync(path.join(hack.EMOJI_DIR, e.file)).toString('base64')]));
-  const gw = require(path.join(ROOT, 'handlers/게임/블랙월게이트웨이.js'));
-  map[gw.GATEWAY_EMOJI.name] = 'data:image/png;base64,' + fs.readFileSync(path.join(gw.EMOJI_DIR, gw.GATEWAY_EMOJI.file)).toString('base64');
-  const rr = require(path.join(ROOT, 'handlers/게임/역린.js')); // 역린 앱 이모지(assets/이모지/reroll.png)
-  if (fs.existsSync(path.join(rr.EMOJI_DIR, rr.REROLL_EMOJI.file))) map[rr.REROLL_EMOJI.name] = 'data:image/png;base64,' + fs.readFileSync(path.join(rr.EMOJI_DIR, rr.REROLL_EMOJI.file)).toString('base64');
+  const items = require(path.join(ROOT, 'handlers/게임/아이템.js')); // 레이드 보상 아이템 앱 이모지(assets/이모지/*.png)
+  const map = {};
+  for (const item of Object.values(items.ITEMS)) for (const e of Object.values(item.emojis)) {
+    const file = path.join(items.EMOJI_DIR, e.file);
+    if (fs.existsSync(file)) map[e.name] = 'data:image/png;base64,' + fs.readFileSync(file).toString('base64');
+  }
   // 게임 썸네일도 봇이 켜져야 여백 넣은 앱 이모지 ID가 생기므로, 원래 이모지 ID → 여백 그림(LOCAL_THUMB)
   const th = require(path.join(ROOT, 'handlers/공통/썸네일.js'));
   const thumbs = Object.fromEntries(Object.entries(th.SOURCES).map(([id, name]) => [id, 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'assets/썸네일', `${name}.png`)).toString('base64')]));

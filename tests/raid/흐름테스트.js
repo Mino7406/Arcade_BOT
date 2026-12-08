@@ -1122,8 +1122,8 @@ let ok4;
     {
       const voidM = E.loadMonsters(path.join(root, 'Monster-all')).find(m => m.id === 'void');
       E.MONSTERS.push(voidM); // 테스트용 Monster 폴더엔 슬라임만 있어 잠깐 등록한다
-      const gw = require(path.join(root, 'handlers/게임/블랙월게이트웨이.js'));
-      const ht = require(path.join(root, 'handlers/게임/해킹툴.js'));
+      const gw = require(path.join(root, 'handlers/게임/아이템.js'));
+      const ht = require(path.join(root, 'handlers/게임/아이템.js'));
       const realNow = Date.now;
       const at = (ms, fn) => { Date.now = () => realNow() + ms; return Promise.resolve(fn()).finally(() => { Date.now = realNow; }); };
       try {
