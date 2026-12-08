@@ -170,6 +170,8 @@ figure.dc figcaption { margin-top: 8px; font-size: 14px; color: var(--muted); te
 .text h3 { font-size: 15px; margin: 2px 0; color: var(--dc-head); }
 .text .sub { font-size: 12px; color: var(--dc-muted); }
 .text blockquote { margin: 2px 0; padding: 0 0 0 10px; border-left: 4px solid #4E5058; }
+.text .li { position: relative; padding-left: 16px; }
+.text .li::before { content: "•"; position: absolute; left: 4px; }
 .text code { background: var(--dc-dark); color: var(--dc-text); border-radius: 3px; padding: 1px 4px; font: 12.5px Consolas, monospace; white-space: pre-wrap; }
 .text pre { background: var(--dc-dark); border: 1px solid var(--dc-line); border-radius: 4px; padding: 6px 8px; margin: 4px 0; font: 12.5px/1.4 Consolas, 'Malgun Gothic', monospace; white-space: pre-wrap; }
 .text .mention { background: rgba(88, 101, 242, .3); color: #C9CDFB; border-radius: 3px; padding: 0 2px; }

@@ -23,16 +23,28 @@
     let out = '';
     src.split(/```/).forEach((part, i) => {
       if (i % 2 === 1) { out += '<pre>' + esc(part.replace(/^\w*\n/, '').replace(/\n$/, '')) + '</pre>'; return; }
-      part.split('\n').forEach((line, idx, arr) => {
-        if (line === '' && (idx === 0 || idx === arr.length - 1)) return;
+      // 디스코드처럼: '>>> ' 뒤로는 끝까지 인용, '> ' 는 그 줄만 인용. 인용 안에서도 제목·작은 글씨·목록을 그린다.
+      let quoteAll = false, quote = '';
+      const flush = () => { if (quote) { out += `<blockquote>${quote}</blockquote>`; quote = ''; } };
+      const block = s => {
         let m;
-        if ((m = line.match(/^# (.*)$/))) out += `<h1>${inline(m[1])}</h1>`;
-        else if ((m = line.match(/^## (.*)$/))) out += `<h2>${inline(m[1])}</h2>`;
-        else if ((m = line.match(/^### (.*)$/))) out += `<h3>${inline(m[1])}</h3>`;
-        else if ((m = line.match(/^-# (.*)$/))) out += `<div class="sub">${inline(m[1])}</div>`;
-        else if ((m = line.match(/^> (.*)$/))) out += `<blockquote>${inline(m[1])}</blockquote>`;
-        else out += `<div>${inline(line) || '&nbsp;'}</div>`;
+        if ((m = s.match(/^# (.*)$/))) return `<h1>${inline(m[1])}</h1>`;
+        if ((m = s.match(/^## (.*)$/))) return `<h2>${inline(m[1])}</h2>`;
+        if ((m = s.match(/^### (.*)$/))) return `<h3>${inline(m[1])}</h3>`;
+        if ((m = s.match(/^-# (.*)$/))) return `<div class="sub">${inline(m[1])}</div>`;
+        if ((m = s.match(/^\s*[-*] (.*)$/))) return `<div class="li">${inline(m[1])}</div>`;
+        return `<div>${inline(s) || '&nbsp;'}</div>`;
+      };
+      part.split('\n').forEach((line, idx, arr) => {
+        if (line === '' && (idx === 0 || idx === arr.length - 1) && !quote) return;
+        let m;
+        if (!quoteAll && (m = line.match(/^>>> ?(.*)$/))) { quoteAll = true; line = m[1]; }
+        if (quoteAll) { quote += block(line); return; }
+        if ((m = line.match(/^> ?(.*)$/))) { quote += block(m[1]); return; }
+        flush();
+        out += block(line);
       });
+      flush();
     });
     return `<div class="text">${out}</div>`;
   }
