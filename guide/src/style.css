@@ -274,3 +274,42 @@ figure.dc.wide { max-width: 640px; margin: 18px auto 8px; }
 @media (max-width: 960px) {
   .flow { grid-template-columns: 1fr; }
 }
+
+/* ── 레이드 몬스터 도감 · 보상 아이템 ── */
+details.dex { margin: 22px 0 6px; border: 1px solid var(--line); background: var(--surface-2); }
+details.dex > summary { padding: 16px 20px; font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 10px; padding-right: 20px; }
+details.dex > summary::after { display: none; }
+.dex-arrow { color: var(--primary); font-size: 13px; transition: transform .2s; display: inline-block; }
+details.dex[open] .dex-arrow { transform: rotate(90deg); }
+.dex-count { font: 700 13px var(--font); color: var(--ticket-ink); background: var(--ticket); padding: 2px 10px; border-radius: 999px; }
+details.dex .dex-lead { padding: 0 20px; margin-bottom: 14px; }
+.monster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; padding: 0 16px 18px; }
+.monster { background: var(--surface); border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.m-art { position: relative; background: radial-gradient(circle at 50% 70%, #3a3d46, #1E1F22 72%); height: 176px; display: flex; align-items: center; justify-content: center; }
+.monster.hard .m-art { background: radial-gradient(circle at 50% 70%, #5a1f2a, #160a10 72%); }
+.m-art canvas { image-rendering: pixelated; max-width: 86%; max-height: 150px; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .45)); }
+.m-rage { position: absolute; right: 10px; bottom: 10px; font: 600 12px var(--font); border: 0; border-radius: 999px; padding: 5px 10px; background: rgba(255, 255, 255, .14); color: #fff; cursor: pointer; }
+.m-rage[aria-pressed="true"] { background: #DA373C; }
+.m-body { padding: 14px 16px 16px; }
+.m-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.m-head b { font-size: 17px; }
+.m-tag { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-hover); white-space: nowrap; }
+.monster.hard .m-tag { background: #FCE6E7; color: #CC2F36; }
+.m-lore { margin: 6px 0 10px !important; font-size: 14px; color: var(--muted); }
+.m-stats { display: flex; gap: 18px; margin: 0 0 10px; }
+.m-stats dt { font-size: 12px; color: var(--muted); }
+.m-stats dd { margin: 0; font-weight: 700; font-size: 14px; }
+.m-notes { margin: 0 0 10px; padding-left: 18px; font-size: 14px; line-height: 1.6; }
+.m-notes li { margin: 3px 0; }
+.m-notes li::marker { color: var(--primary); }
+.m-moves { display: flex; flex-wrap: wrap; gap: 6px; }
+.m-moves span { font-size: 12px; padding: 3px 9px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--line); }
+.m-moves span.smash { background: #FDEDE2; border-color: #F5C7A9; color: #B84309; font-weight: 700; }
+
+.item-grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin: 10px 0 6px; }
+.item { display: flex; gap: 14px; align-items: flex-start; background: var(--surface-2); border-radius: var(--r-md); padding: 16px; }
+.item img { flex: none; image-rendering: auto; border-radius: 12px; background: #2B2D31; padding: 6px; }
+.item b { font-size: 16px; }
+.item-max { margin-left: 8px; font-size: 12px; font-weight: 700; color: var(--ticket-ink); background: var(--ticket); padding: 1px 8px; border-radius: 999px; }
+.item p { margin: 6px 0 0 !important; font-size: 14px; line-height: 1.6; }
+.item p b { font-size: 13px; color: var(--primary); margin-right: 6px; }

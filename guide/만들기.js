@@ -85,8 +85,32 @@ try {
     `window.LOCAL_THUMB=${JSON.stringify(thumb)};window.MENTION_NAMES=${JSON.stringify(win.MENTION_NAMES || {})};`);
   for (const f of fs.readdirSync(SRC)) fs.copyFileSync(path.join(SRC, f), path.join(OUT, f));
 
+  // 레이드 몬스터 도감: Monster/<이름>/데이터.json (예전 구조 Monster/<이름>.json 도 읽는다)
+  const notes = JSON.parse(fs.readFileSync(path.join(SRC, 'monster-notes.json'), 'utf8'));
+  const monsterFiles = fs.readdirSync(path.join(ROOT, 'Monster'), { withFileTypes: true }).map(e =>
+    e.isDirectory() ? path.join(ROOT, 'Monster', e.name, '데이터.json') : e.name.endsWith('.json') ? path.join(ROOT, 'Monster', e.name) : null)
+    .filter(f => f && fs.existsSync(f));
+  const monsters = monsterFiles.map(f => JSON.parse(fs.readFileSync(f, 'utf8')))
+    .filter(m => m.id && m.enabled !== false && !m.testOnly)
+    .map(m => ({
+      id: m.id, name: m.name, emoji: m.emoji, lore: String(m.lore || '').replace(/\s*\([^)]*임시[^)]*\)/g, ''), hp: m.baseHp, hard: !!m.hard,
+      rageName: m.rageName,
+      notes: notes.notes[m.id] || [],
+      moves: Object.entries(m.moves || {}).map(([k, v]) => ({ name: v.name, smash: k === 'smash' || /필살|에스카톤|게이트웨이/.test(v.name || '') })),
+      sprite: m.sprite && { rows: m.sprite.rows, palette: m.sprite.palette, rage: m.sprite.rageColors || null },
+    }))
+    .sort((a, b) => ((notes.order.indexOf(a.id) + 1) || 99) - ((notes.order.indexOf(b.id) + 1) || 99));
+  fs.writeFileSync(path.join(OUT, 'monsters.js'), `window.MONSTERS=${JSON.stringify(monsters)};`);
+  fs.rmSync(path.join(OUT, 'monster-notes.json'));
+
+  // 보상 아이템 그림
+  for (const f of ['hacktool.png', 'blackwall.png', 'reroll.png']) {
+    const src = path.join(ROOT, 'assets', '이모지', f);
+    if (fs.existsSync(src)) fs.copyFileSync(src, path.join(OUT, 'img', f));
+  }
+
   const size = fs.readdirSync(path.join(OUT, 'img')).reduce((a, f) => a + fs.statSync(path.join(OUT, 'img', f)).size, 0);
-  console.log(`설명서 완성 → guide/public (화면 ${Object.keys(shots).length}장, 그림 ${(size / 1024 / 1024).toFixed(1)}MB)`);
+  console.log(`설명서 완성 → guide/public (화면 ${Object.keys(shots).length}장, 몬스터 ${monsters.length}종, 그림 ${(size / 1024 / 1024).toFixed(1)}MB)`);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

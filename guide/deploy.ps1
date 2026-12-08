@@ -15,7 +15,11 @@ function Wrangler { npx.cmd --yes wrangler@4 @args }
 
 Step '설명서 만들기 (봇의 실제 화면으로)'
 node "$PSScriptRoot\만들기.js"
-if ($LASTEXITCODE -ne 0) { Fail '설명서를 만들지 못했어요. 위 메시지를 확인해 주세요.' }
+if ($LASTEXITCODE -ne 0) {
+  if (Test-Path "$PSScriptRoot\public\index.html") {
+    Write-Host '설명서를 새로 만들지 못했어요(봇 코드를 고치는 중일 수 있어요). 이미 만들어 둔 guide\public 으로 배포를 이어 갑니다.' -ForegroundColor Yellow
+  } else { Fail '설명서를 만들지 못했어요. 위 메시지를 확인해 주세요.' }
+}
 
 Step 'Cloudflare 로그인 확인'
 $who = (Wrangler whoami 2>&1 | Out-String)

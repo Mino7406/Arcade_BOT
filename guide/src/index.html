@@ -281,7 +281,7 @@
                 </tbody>
               </table>
             </div>
-            <p class="muted">레이드 보상으로 받는 <b>해킹 툴</b>(꽝을 한 번 다시 돌리기)이나 <b>역린</b>(칸 하나만 다시 돌리기) 같은 아이템도 룰렛에서 쓸 수 있어요.</p>
+            <p class="muted">레이드 보상으로 받는 <b>해킹 툴</b>·<b>역린</b>·<b>블랙월 게이트웨이</b>도 룰렛에서 써요. 자세한 건 <a href="#items">보상 아이템</a>을 보세요.</p>
             <div class="shots two">
               <figure class="dc" data-shot="룰렛|베팅 선택(본인에게만)" data-channel="놀이터" data-cmd="/룰렛" data-caption="🎰 돌리기를 눌러 보세요 (결과는 무작위)"></figure>
               <figure class="dc" data-shot="룰렛|결과 — 잭팟" data-channel="놀이터" data-caption="세븐 세 개면 잭팟!"></figure>
@@ -322,6 +322,45 @@
               <p class="muted"><b>❔ 플레이 방법</b>을 누르면 자세한 규칙이 나만 보이게 떠요.</p>
             </div>
             <figure class="dc" data-shot="레이드|슬라임 출현 (모집 중)" data-channel="놀이터"></figure>
+          </div>
+
+          <details class="dex">
+            <summary><span class="dex-arrow">▶</span> 레이드 몬스터 보기 <span class="dex-count" id="monsterCount"></span></summary>
+            <p class="muted dex-lead">지금 봇에 들어 있는 몬스터들이에요. 그림은 봇이 전투 화면에 그리는 픽셀 그림 그대로이고, <b>분노</b>를 누르면 체력이 절반 아래로 떨어졌을 때 모습을 볼 수 있어요.</p>
+            <div class="monster-grid" id="monsters"></div>
+          </details>
+
+          <h3 id="items">보상 아이템</h3>
+          <p>레이드를 토벌하면 XP와 함께 <b>룰렛에서 쓰는 아이템</b>을 받아요. 아이템은 서버마다 따로 세고, 정해진 개수까지만 모을 수 있어요.</p>
+          <div class="item-grid">
+            <div class="item">
+              <img src="img/hacktool.png" alt="" width="56" height="56">
+              <div>
+                <b>해킹 툴</b><span class="item-max">최대 2개</span>
+                <p><b>얻는 법</b> 일반 레이드를 토벌하면 파티원 모두 1개씩</p>
+                <p><b>쓰는 법</b> 룰렛에서 <b>꽝</b>이 나온 직후 사용 버튼을 누르면 같은 베팅으로 <b>한 번 더</b> 돌려요.</p>
+              </div>
+            </div>
+            <div class="item">
+              <img src="img/reroll.png" alt="" width="56" height="56">
+              <div>
+                <b>역린</b><span class="item-max">최대 2개</span>
+                <p><b>얻는 법</b> 알바트리온을 토벌하면 MVP는 2개, 나머지는 1개</p>
+                <p><b>쓰는 법</b> 룰렛 결과가 나온 직후 릴 <b>한 칸만</b> 골라 다시 돌려요. 더 좋아질 수도, 나빠질 수도 있어요.</p>
+              </div>
+            </div>
+            <div class="item">
+              <img src="img/blackwall.png" alt="" width="56" height="56">
+              <div>
+                <b>블랙월 게이트웨이</b><span class="item-max">최대 1개</span>
+                <p><b>얻는 법</b> 블랙월 AI 레이드의 MVP</p>
+                <p><b>쓰는 법</b> 룰렛을 돌리기 전에 발동하면 그 판은 <b>무조건 7️⃣ 잭팟</b>(10배)이 나와요.</p>
+              </div>
+            </div>
+          </div>
+          <div class="shots two">
+            <figure class="dc" data-shot="룰렛|꽝 → 해킹 툴 사용 확인(본인에게만)" data-channel="놀이터" data-caption="꽝이 나오면 해킹 툴을 쓸지 물어봐요"></figure>
+            <figure class="dc" data-shot="룰렛|게이트웨이 — 결과(100% 잭팟)" data-channel="놀이터" data-caption="블랙월 게이트웨이를 쓴 판은 100% 잭팟"></figure>
           </div>
         </section>
 
@@ -406,6 +445,7 @@
   </div>
   <script src="shots.js"></script>
   <script src="flows.js"></script>
+  <script src="monsters.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

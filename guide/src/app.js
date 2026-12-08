@@ -234,3 +234,49 @@
   }, { rootMargin: '-30% 0px -60% 0px' });
   document.querySelectorAll('.sec').forEach(s => io.observe(s));
 })();
+
+// ── 레이드 몬스터 도감 ──────────────────────────────────────
+(function () {
+  const list = window.MONSTERS || [];
+  const box = document.getElementById('monsters');
+  if (!box) return;
+  const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  document.getElementById('monsterCount').textContent = list.length ? `${list.length}종` : '';
+
+  // 봇이 쓰는 픽셀 그림(rows: 글자 하나 = 칸 하나, '.' = 빈칸, 글자 색 = palette)을 캔버스에 그린다
+  function draw(canvas, sprite, rage) {
+    const rows = sprite.rows || [];
+    const h = rows.length, w = Math.max(...rows.map(r => r.length));
+    const cell = Math.max(2, Math.floor(Math.min(168 / w, 140 / h)));
+    canvas.width = w * cell; canvas.height = h * cell;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const pal = Object.assign({}, sprite.palette, rage ? sprite.rage : null);
+    rows.forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch === '.' || ch === ' ' || !pal[ch]) return;
+      ctx.fillStyle = pal[ch]; ctx.fillRect(x * cell, y * cell, cell, cell);
+    }));
+  }
+
+  box.innerHTML = list.map((m, i) => `
+    <article class="monster${m.hard ? ' hard' : ''}">
+      <div class="m-art"><canvas data-i="${i}"></canvas>
+        ${m.sprite && m.sprite.rage ? `<button type="button" class="m-rage" data-i="${i}" aria-pressed="false">😡 분노</button>` : ''}</div>
+      <div class="m-body">
+        <div class="m-head"><b>${esc(m.emoji)} ${esc(m.name)}</b><span class="m-tag">${m.hard ? '고난이도' : '일반'}</span></div>
+        <p class="m-lore">${esc(m.lore)}</p>
+        <dl class="m-stats"><div><dt>체력(4인 기준)</dt><dd>${Number(m.hp || 0).toLocaleString('ko-KR')}</dd></div><div><dt>분노하면</dt><dd>${esc(m.rageName || '-')}</dd></div></dl>
+        ${m.notes.length ? `<ul class="m-notes">${m.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+        <div class="m-moves">${m.moves.map(v => `<span class="${v.smash ? 'smash' : ''}">${esc(v.name)}</span>`).join('')}</div>
+      </div>
+    </article>`).join('');
+
+  box.querySelectorAll('canvas').forEach(c => { const m = list[c.dataset.i]; if (m.sprite) draw(c, m.sprite, false); });
+  box.addEventListener('click', e => {
+    const b = e.target.closest('.m-rage'); if (!b) return;
+    const on = b.getAttribute('aria-pressed') !== 'true';
+    b.setAttribute('aria-pressed', on);
+    const m = list[b.dataset.i];
+    draw(box.querySelector(`canvas[data-i="${b.dataset.i}"]`), m.sprite, on);
+  });
+})();
