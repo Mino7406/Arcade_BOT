@@ -61,39 +61,154 @@
       }).join('')}</div>`;
       case 14: return `<hr class="sep${c.divider === false ? ' nodiv' : ''}">`;
       case 1: return `<div class="row">${(c.components || []).map(x => comp(x, files)).join('')}</div>`;
-      case 2: return `<span class="btn s${c.style || 2}"${c.disabled ? ' disabled' : ''}>${emojiHtml(c.emoji)}${c.label ? inline(c.label) : ''}${c.style === 5 ? ' ↗' : ''}</span>`;
-      case 3: case 5: case 6: case 7: case 8: return `<div class="select"><span>${esc(c.placeholder || '선택하세요')}</span><span>⌄</span></div>`;
+      case 2: {
+        const k = btnKey(c);
+        return `<span class="btn s${c.style || 2}" data-k="${esc(k)}"${c.disabled ? ' disabled' : ''}>${emojiHtml(c.emoji)}${c.label ? inline(c.label) : ''}${c.style === 5 ? ' ↗' : ''}</span>`;
+      }
+      case 3: case 5: case 6: case 7: case 8: return `<div class="select" data-k="@select"><span>${esc(c.placeholder || '선택하세요')}</span><span>⌄</span></div>`;
       default: return '';
     }
   }
 
+  // ── 버튼 → 다음 화면 (flows.js) ─────────────────────────────
+  const FLOWS = window.FLOWS || { links: {}, modals: {} };
+  const norm = s => String(s || '').replace(/[\s️]/g, '');
+  const LINKS = Object.fromEntries(Object.entries(FLOWS.links).map(([shot, m]) => [shot, Object.fromEntries(Object.entries(m).map(([k, v]) => [norm(k), v]))]));
+  function btnKey(c) { return norm(((c.emoji && !c.emoji.id && c.emoji.name) || '') + (c.label || '')); }
+  const findLink = (links, k) => links[k] || Object.entries(links).find(([key]) => key.endsWith('*') && k.startsWith(key.slice(0, -1)))?.[1];
+  const pick = x => (x && typeof x === 'object' && x.any) ? x.any[Math.floor(Math.random() * x.any.length)] : x;
+
   const now = new Date();
   const timeLabel = `오늘 ${now.getHours() < 12 ? '오전' : '오후'} ${((now.getHours() + 11) % 12) + 1}:${String(now.getMinutes()).padStart(2, '0')}`;
+  let uid = 0;
 
-  document.querySelectorAll('figure.dc[data-shot]').forEach(fig => {
-    const shot = SHOTS[fig.dataset.shot];
+  function messageHtml(m) {
+    const shot = SHOTS[m.key];
+    const links = LINKS[m.key] || {};
+    let body = shot ? shot.components.map(c => comp(c, shot.files)).join('') : `<div class="missing">화면을 불러오지 못했어요: ${esc(m.key)}</div>`;
+    // 연결된 버튼에 표시
+    body = body.replace(/data-k="([^"]*)"/g, (all, k) => findLink(links, k.replace(/&amp;/g, '&').replace(/&quot;/g, '"')) ? `${all} data-live="1"` : all);
+    return `
+      ${m.channel ? `<div class="dc-jump">📍 <b>#${esc(m.channel)}</b> 채널에 올라왔어요</div>` : ''}
+      ${m.cmd ? `<div class="dc-reply"><span class="u-av"></span><b>민호</b> 님이 <span class="cmd">${esc(m.cmd)}</span> 사용</div>` : ''}
+      <div class="dc-msg">
+        <div class="dc-av"><img src="favicon-white.svg" alt=""></div>
+        <div class="dc-main">
+          <div class="dc-who"><b>ARCADE BOT</b><span class="tag">앱</span><time>${timeLabel}</time></div>
+          ${body}
+          ${shot && shot.ephemeral ? '<div class="dc-eph">👁 본인만 볼 수 있어요 · <u>메시지 닫기</u></div>' : ''}
+        </div>
+      </div>`;
+  }
+
+  function setupFigure(fig) {
     const channel = fig.dataset.channel || '채널';
     const cmd = fig.dataset.cmd;
-    const body = shot
-      ? shot.components.map(c => comp(c, shot.files)).join('')
-      : `<div class="missing">화면을 불러오지 못했어요: ${esc(fig.dataset.shot)}</div>`;
+    const initial = () => [{ id: ++uid, key: fig.dataset.shot, cmd }];
+    let msgs = initial();
+    let timers = [];
+    let touched = false;
+
     fig.innerHTML = `
       <div class="dc-win">
-        <div class="dc-bar">${channel === 'DM' ? '<span class="hash">@</span>ARCADE BOT' : `<span class="hash">#</span>${esc(channel)}`}<span class="dots"><i></i><i></i><i></i></span></div>
-        <div class="dc-body">
-          ${cmd ? `<div class="dc-reply"><span class="u-av"></span><b>민호</b> 님이 <span class="cmd">${esc(cmd)}</span> 사용</div>` : ''}
-          <div class="dc-msg">
-            <div class="dc-av"><img src="favicon-white.svg" alt=""></div>
-            <div class="dc-main">
-              <div class="dc-who"><b>ARCADE BOT</b><span class="tag">앱</span><time>${timeLabel}</time></div>
-              ${body}
-              ${shot && shot.ephemeral ? '<div class="dc-eph">👁 본인만 볼 수 있어요 · <u>메시지 닫기</u></div>' : ''}
-            </div>
-          </div>
-        </div>
+        <div class="dc-bar">${channel === 'DM' ? '<span class="hash">@</span>ARCADE BOT' : `<span class="hash">#</span>${esc(channel)}`}
+          <button class="dc-reset" type="button" hidden>↺ 처음부터</button><span class="dots"><i></i><i></i><i></i></span></div>
+        <div class="dc-body"></div>
+        <div class="dc-compose">${cmd
+          ? `<span class="slash">${esc(cmd)}</span><span class="hint">눌러서 명령 다시 실행</span><button class="dc-send" type="button" aria-label="명령 실행">↵</button>`
+          : `<span class="ph">#${esc(channel === 'DM' ? 'ARCADE BOT' : channel)}에 메시지 보내기</span>`}</div>
+        <div class="dc-toast" hidden></div>
       </div>
       ${fig.dataset.caption ? `<figcaption>${esc(fig.dataset.caption)}</figcaption>` : ''}`;
+    const win = fig.querySelector('.dc-win');
+    const bodyEl = fig.querySelector('.dc-body');
+    const resetBtn = fig.querySelector('.dc-reset');
+    const toastEl = fig.querySelector('.dc-toast');
+    if (Object.keys(LINKS).some(k => k === fig.dataset.shot)) win.classList.add('live');
+
+    function render(scrollId) {
+      bodyEl.innerHTML = msgs.map(m => `<div class="dc-item" data-id="${m.id}">${messageHtml(m)}</div>`).join('');
+      resetBtn.hidden = !touched;
+      if (scrollId) {
+        const el = bodyEl.querySelector(`[data-id="${scrollId}"]`);
+        if (el) { el.classList.add('pop'); bodyEl.scrollTo({ top: el.offsetTop - 8, behavior: 'smooth' }); }
+      }
+    }
+    let toastTimer;
+    function toast(text) {
+      toastEl.textContent = text; toastEl.hidden = false;
+      toastEl.classList.remove('show'); void toastEl.offsetWidth; toastEl.classList.add('show');
+      clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, 2600);
+    }
+    function apply(a, m) {
+      if (!a) return;
+      if (a.modal) { openModal(a.modal, () => run(a.then, m)); return; }
+      if (a.toast) toast(a.toast);
+      if (a.update) { m.key = pick(a.update); const el = bodyEl.querySelector(`[data-id="${m.id}"]`); render(); const again = bodyEl.querySelector(`[data-id="${m.id}"]`); again && again.classList.add('flash'); void el; }
+      if (a.edit) { const t = msgs.find(x => x.key.startsWith(a.edit)); if (t) { t.key = pick(a.to); render(); const el = bodyEl.querySelector(`[data-id="${t.id}"]`); el && el.classList.add('flash'); } }
+      if (a.reply || a.post) {
+        const nm = { id: ++uid, key: pick(a.reply || a.post), channel: a.post && a.channel };
+        const i = msgs.indexOf(m);
+        if (a.reply && i >= 0) msgs.splice(i + 1, 0, nm); else msgs.push(nm);
+        render(nm.id);
+      }
+    }
+    function run(action, m) {
+      const list = Array.isArray(action) ? action : [action];
+      let t = 0;
+      list.forEach(a => {
+        t += (a && a.after) || 0;
+        if (t) timers.push(setTimeout(() => apply(a, m), t)); else apply(a, m);
+      });
+    }
+    function reset() {
+      timers.forEach(clearTimeout); timers = [];
+      msgs = initial(); touched = false; render(); bodyEl.scrollTop = 0;
+    }
+
+    fig.addEventListener('click', e => {
+      if (e.target.closest('.dc-reset')) { reset(); return; }
+      if (e.target.closest('.dc-send')) { reset(); const el = bodyEl.firstElementChild; el && el.classList.add('pop'); return; }
+      const b = e.target.closest('[data-k]');
+      if (!b || !bodyEl.contains(b)) return;
+      if (b.hasAttribute('disabled')) { toast('지금은 누를 수 없는 버튼이에요'); return; }
+      const item = b.closest('.dc-item');
+      const m = msgs.find(x => String(x.id) === item.dataset.id);
+      const action = findLink(LINKS[m.key] || {}, b.dataset.k);
+      if (!action) { toast('설명서에서는 이 버튼까지는 따라가지 않아요'); return; }
+      touched = true; win.classList.add('used');
+      run(action, m);
+      resetBtn.hidden = false;
+    });
+    render();
+  }
+
+  // ── 입력창(모달) ──
+  const modalEl = document.getElementById('modal');
+  let modalDone = null;
+  function openModal(id, done) {
+    const md = (FLOWS.modals || {})[id];
+    if (!md) { done(); return; }
+    modalDone = done;
+    modalEl.querySelector('.md-title').textContent = md.title;
+    modalEl.querySelector('.md-fields').innerHTML = md.fields.map(f => `
+      <label class="md-field"><span>${esc(f.label)}${f.required ? ' <i>*</i>' : ''}</span>
+        ${f.long ? `<textarea rows="3" placeholder="${esc(f.placeholder || '')}">${esc(f.value || '')}</textarea>` : `<input type="text" placeholder="${esc(f.placeholder || '')}" value="${esc(f.value || '')}">`}
+      </label>`).join('');
+    modalEl.hidden = false;
+    modalEl.querySelector('.md-submit').focus();
+  }
+  function closeModal(submit) {
+    modalEl.hidden = true;
+    const d = modalDone; modalDone = null;
+    if (submit && d) d();
+  }
+  modalEl.addEventListener('click', e => {
+    if (e.target.closest('.md-submit')) closeModal(true);
+    else if (e.target.closest('.md-cancel') || e.target === modalEl) closeModal(false);
   });
+
+  document.querySelectorAll('figure.dc[data-shot]').forEach(setupFigure);
 
   // 큰 그림(갤러리)은 눌러서 크게 보기
   const lb = document.getElementById('lightbox');
@@ -102,7 +217,7 @@
     if (img) { lb.querySelector('img').src = img.src; lb.hidden = false; return; }
     if (e.target.closest('#lightbox')) lb.hidden = true;
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') lb.hidden = true; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { lb.hidden = true; if (!modalEl.hidden) closeModal(false); } });
 
   // 목차: 지금 보는 섹션 표시 + 좁은 화면에서 열고 닫기
   const toc = document.getElementById('toc');

@@ -42,6 +42,7 @@
           <a class="btn-primary" href="#start">사용법 보기</a>
           <a class="btn-ghost" href="https://github.com/Mino7406/Arcade_BOT" target="_blank" rel="noopener">GitHub</a>
         </div>
+        <p class="try">👉 오른쪽 화면의 <b>버튼을 직접 눌러 보세요.</b> 테두리가 반짝이는 버튼은 실제 디스코드처럼 다음 화면으로 이어져요.</p>
       </div>
       <div class="hero-shot">
         <figure class="dc" data-shot="내전 · 모집|내전 모집 중" data-channel="게임모집" data-cmd="/내전"></figure>
@@ -99,9 +100,19 @@
             <p>설정 화면이나 안내처럼 나에게만 필요한 카드는 <b>본인에게만</b> 보여요. 다른 사람 채팅을 어지럽히지 않아요.</p>
           </div>
 
-          <div class="shots two">
-            <figure class="dc" data-shot="관리 · 안내 패널|게임모집 안내 패널" data-channel="게임모집" data-caption="게임모집 채널에 고정해 두는 안내 패널. 버튼으로 바로 내전·모집을 열 수 있어요."></figure>
-            <figure class="dc" data-shot="관리 · 안내 패널|명령어 목록" data-channel="게임모집" data-caption="안내 패널의 '명령어 보기' 버튼을 누르면 뜨는 목록"></figure>
+          <div class="flow">
+            <div class="flow-text">
+              <h3>게임모집 안내 패널</h3>
+              <p>게임모집 채널에 고정해 두는 패널이에요. 명령어를 몰라도 이 패널의 버튼만으로 대부분의 기능을 쓸 수 있어요.</p>
+              <ul class="bullets">
+                <li><b>⚔️ 내전 생성 · 📋 모집 생성</b>: 게임을 고르고 글을 올려요</li>
+                <li><b>🔎 불러오기</b>: 채팅에 묻힌 진행 중인 글을 다시 띄워요</li>
+                <li><b>📖 명령어 보기</b>: 쓸 수 있는 명령을 한눈에 봐요</li>
+                <li><b>🔔 DM 알림 설정 · 🏅 내 티어 설정</b>: 내 설정을 바꿔요</li>
+              </ul>
+              <p class="muted">오른쪽 패널의 버튼을 눌러 보세요.</p>
+            </div>
+            <figure class="dc" data-shot="관리 · 안내 패널|게임모집 안내 패널" data-channel="게임모집"></figure>
           </div>
         </section>
 
@@ -120,18 +131,17 @@
             <li><b>마감</b>: 정원이 차면 자동으로 마감되고, 주최자가 관리 메뉴에서 직접 마감할 수도 있어요.</li>
           </ol>
 
-          <div class="shots two">
-            <figure class="dc" data-shot="나만 보이는 메시지|게임 선택 메뉴" data-channel="게임모집" data-cmd="/내전" data-caption="① 게임 선택 메뉴"></figure>
-            <figure class="dc" data-shot="내전 · 모집|게시 전 미리보기" data-channel="게임모집" data-caption="③ 게시 전 미리보기"></figure>
-            <figure class="dc" data-shot="나만 보이는 메시지|참가 완료 안내 + 참가 취소" data-channel="게임모집" data-caption="④ 참가하면 본인에게만 확인 안내가 떠요"></figure>
-            <figure class="dc" data-shot="내전 · 모집|내전 정원 차서 자동 마감" data-channel="게임모집" data-caption="⑤ 정원이 차면 자동 마감"></figure>
+          <div class="callout try-box">
+            <b>🖱️ 직접 해 보기</b>
+            <p>아래 창에서 <b>게임 선택 메뉴</b>를 누르면 입력창이 뜨고, 제출하면 미리보기 → <b>📢 채널에 공개 게시</b> → <b>✅ 참가하기</b> · <b>⚙️ 관리</b> → <b>🔒 마감하기</b>까지 실제 순서대로 이어져요. 마감하면 내전채팅에 팀 카드가 올라와요.</p>
           </div>
+          <figure class="dc wide" data-shot="나만 보이는 메시지|게임 선택 메뉴" data-channel="게임모집" data-cmd="/내전"></figure>
 
           <h3>주최자 관리 메뉴</h3>
           <p>글을 올린 사람은 카드의 관리 버튼으로 마감, 취소, 참가자 멘션, 정보 수정을 할 수 있어요. 멘션은 참가자를 불러 모을 때 쓰고, 도배를 막으려고 <b>30분에 한 번</b>만 보낼 수 있어요.</p>
           <div class="shots two">
-            <figure class="dc" data-shot="나만 보이는 메시지|주최자 관리 메뉴 (모집 중)" data-channel="게임모집" data-caption="주최자 관리 메뉴"></figure>
-            <figure class="dc" data-shot="내전 · 모집|모집 (가벼운 인원 모집)" data-channel="게임모집" data-cmd="/모집" data-caption="/모집으로 올린 가벼운 모집 글"></figure>
+            <figure class="dc" data-shot="내전 · 모집|모집 (가벼운 인원 모집)" data-channel="게임모집" data-caption="/모집으로 올린 가벼운 모집 글 · ⚙️ 관리를 눌러 보세요"></figure>
+            <figure class="dc" data-shot="내전 · 모집|내전 마감 + 팀 배정" data-channel="게임모집" data-caption="마감된 내전 · 주최자 메뉴에서 📣 멘션, 📌 팀 불러오기"></figure>
           </div>
 
           <h3>알림과 정리</h3>
@@ -166,15 +176,15 @@
           </div>
 
           <div class="shots two">
-            <figure class="dc" data-shot="내전 · 모집|팀 설정 카드(팀 정한 뒤)" data-channel="내전채팅" data-caption="팀 설정 카드"></figure>
-            <figure class="dc" data-shot="내전 · 모집|팀 설정 카드(맵 추첨 결과 · 발로란트)" data-channel="내전채팅" data-caption="맵 추첨 결과 (발로란트)"></figure>
+            <figure class="dc" data-shot="내전 · 모집|팀 설정 카드(처음)" data-channel="내전채팅" data-caption="✏️ 직접 입력 · ⚖️ 밸런스 · 🏅 내 티어 설정을 눌러 보세요"></figure>
+            <figure class="dc" data-shot="내전 · 모집|팀 설정 카드(발로란트 역할)" data-channel="내전채팅" data-caption="🔍 맵 추첨을 눌러 보세요 (발로란트)"></figure>
           </div>
 
           <h3>내 티어 저장하기</h3>
           <p><code>/티어</code>나 팀 카드의 <b>🏅 내 티어 설정</b>에서 게임별 티어를 저장해 두면 밸런스 배정에 쓰여요. 롤은 포지션, 오버워치는 역할(돌격·공격·지원)별로 따로 저장할 수 있어요.</p>
           <div class="shots two">
-            <figure class="dc" data-shot="나만 보이는 메시지|🏅 내 티어 설정 — 롤(포지션 버튼)" data-channel="게임모집" data-cmd="/티어" data-caption="롤 티어·포지션 설정"></figure>
-            <figure class="dc" data-shot="내전 · 모집|팀 설정 카드(오버워치 역할별 티어)" data-channel="내전채팅" data-caption="오버워치는 역할별 티어가 팀 카드에 표시돼요"></figure>
+            <figure class="dc" data-shot="나만 보이는 메시지|🏅 내 티어 설정 — 내 티어 정보(패널)" data-channel="게임모집" data-cmd="/티어" data-caption="게임을 골라 티어·포지션을 저장해요"></figure>
+            <figure class="dc" data-shot="내전 · 모집|팀 설정 카드(오버워치 역할별 티어)" data-channel="내전채팅" data-caption="오버워치는 역할별 티어가 표시돼요 · 🔍 맵 추첨"></figure>
           </div>
         </section>
 
@@ -237,8 +247,8 @@
               <li>끝난 뒤 <b>5분</b> 동안은 재대결 버튼으로 바로 다시 할 수 있어요.</li>
             </ul>
             <div class="shots two">
-              <figure class="dc" data-shot="끝말잇기|진행 중" data-channel="놀이터" data-caption="진행 중"></figure>
-              <figure class="dc" data-shot="끝말잇기|종료 + 내기 결과" data-channel="놀이터" data-caption="종료와 내기 결과"></figure>
+              <figure class="dc" data-shot="끝말잇기|대기 로비" data-channel="놀이터" data-cmd="/끝말잇기" data-caption="▶️ 게임 시작 → 🏳️ 포기 → 🔁 재대결"></figure>
+              <figure class="dc" data-shot="끝말잇기|종료 + 내기 결과" data-channel="놀이터" data-caption="끝나면 내기 결과가 정산돼요"></figure>
             </div>
           </div>
 
@@ -249,8 +259,8 @@
               <li><b>오목</b>은 15×15 판 그림을 보고 <code>H8</code>처럼 좌표를 채팅으로 입력해요. 차례마다 5분 안에 두면 돼요.</li>
             </ul>
             <div class="shots two">
-              <figure class="dc" data-shot="틱택토|진행 중 (판 버튼이 카드 안)" data-channel="놀이터" data-cmd="/틱택토" data-caption="틱택토"></figure>
-              <figure class="dc" data-shot="오목|진행 중 (판 그림 + 포기 버튼)" data-channel="놀이터" data-cmd="/오목" data-caption="오목"></figure>
+              <figure class="dc" data-shot="틱택토|대기 로비" data-channel="놀이터" data-cmd="/틱택토" data-caption="🤖 봇과 시작 → 빈칸을 눌러 보세요"></figure>
+              <figure class="dc" data-shot="오목|대기 로비" data-channel="놀이터" data-cmd="/오목" data-caption="🤖 봇과 시작 → 판 그림 보기"></figure>
             </div>
           </div>
 
@@ -273,8 +283,8 @@
             </div>
             <p class="muted">레이드 보상으로 받는 <b>해킹 툴</b>(꽝을 한 번 다시 돌리기)이나 <b>역린</b>(칸 하나만 다시 돌리기) 같은 아이템도 룰렛에서 쓸 수 있어요.</p>
             <div class="shots two">
-              <figure class="dc" data-shot="룰렛|베팅 선택(본인에게만)" data-channel="놀이터" data-cmd="/룰렛" data-caption="걸 XP 고르기"></figure>
-              <figure class="dc" data-shot="룰렛|결과 — 잭팟" data-channel="놀이터" data-caption="잭팟!"></figure>
+              <figure class="dc" data-shot="룰렛|베팅 선택(본인에게만)" data-channel="놀이터" data-cmd="/룰렛" data-caption="🎰 돌리기를 눌러 보세요 (결과는 무작위)"></figure>
+              <figure class="dc" data-shot="룰렛|결과 — 잭팟" data-channel="놀이터" data-caption="세븐 세 개면 잭팟!"></figure>
             </div>
           </div>
         </section>
@@ -300,9 +310,18 @@
           </div>
           <p class="muted">몬스터마다 패턴이 달라요. 큰 공격을 예고하면 방어로 버티고, 화가 나면 더 세게 때려요. 부하를 부르는 몬스터나 속성이 바뀌는 보스도 있어요.</p>
 
-          <div class="shots two">
-            <figure class="dc" data-shot="레이드|슬라임 출현 (모집 중)" data-channel="놀이터" data-caption="몬스터 출현과 파티 모집"></figure>
-            <figure class="dc" data-shot="레이드|전투 — 행동 선택" data-channel="놀이터" data-caption="전투 중 행동 고르기"></figure>
+          <div class="flow">
+            <div class="flow-text">
+              <h3>직접 해 보기</h3>
+              <ol class="mini-steps">
+                <li><b>▶️ 바로 시작</b>으로 전투에 들어가요</li>
+                <li><b>⚔️ 공격 · ✨ 스킬 · 🛡️ 방어 · 🍖 회복약</b> 중 하나를 골라요</li>
+                <li>모두 고르면 턴 결과가 나오고, 몬스터가 화를 내요</li>
+                <li>한 번 더 고르면 토벌 성공!</li>
+              </ol>
+              <p class="muted"><b>❔ 플레이 방법</b>을 누르면 자세한 규칙이 나만 보이게 떠요.</p>
+            </div>
+            <figure class="dc" data-shot="레이드|슬라임 출현 (모집 중)" data-channel="놀이터"></figure>
           </div>
         </section>
 
@@ -316,10 +335,8 @@
             <li>처음이라면 <b>계정 연결</b>에서 <code>이름#태그</code> 형식으로 Riot ID를 입력해요.</li>
             <li>게임과 멤버를 고르면 최근 경기 통계가 담긴 이미지가 올라와요.</li>
           </ol>
-          <div class="shots two">
-            <figure class="dc" data-shot="전적 검색|/전적 — 선택 카드 (나에게만 보임)" data-channel="메인채팅" data-cmd="/전적" data-caption="선택 카드"></figure>
-            <figure class="dc" data-shot="전적 검색|롤 전적 이미지 (유저 정보 · 최근 20판 통계 · 최근 5경기)" data-channel="메인채팅" data-caption="롤 전적 이미지"></figure>
-          </div>
+          <p class="muted">아래 창에서 <b>롤</b>이나 <b>발로란트</b>를 누르면 검색 중 화면을 거쳐 전적 이미지가 올라와요. 이미지 아래 탭(솔랭·자랭…)과 🔒 잠금 버튼도 눌러 보세요.</p>
+          <figure class="dc wide" data-shot="전적 검색|/전적 — 선택 카드 (나에게만 보임)" data-channel="메인채팅" data-cmd="/전적"></figure>
         </section>
 
         <!-- ───────── 편의 ───────── -->
@@ -349,10 +366,7 @@
             <li><b>패널 게시 · 게임모집 관리</b>: 안내 패널을 올리고, 진행 중인 내전·모집을 정리하거나 복구해요.</li>
             <li><b>새로고침</b>: 이미 올라가 있는 봇 메시지를 최신 디자인으로 다시 그려요.</li>
           </ul>
-          <div class="shots two">
-            <figure class="dc" data-shot="관리 · 안내 패널|/관리 홈 — 소식 알림 작동 중" data-channel="관리" data-cmd="/관리" data-caption="/관리 홈"></figure>
-            <figure class="dc" data-shot="관리 · 안내 패널|XP 관리" data-channel="관리" data-caption="XP 관리"></figure>
-          </div>
+          <figure class="dc wide" data-shot="관리 · 안내 패널|/관리 홈 — 소식 알림 작동 중" data-channel="관리" data-cmd="/관리" data-caption="XP 관리 · XP 조정 · 퀴즈 관리 · 게임모집 관리 · 일시정지를 눌러 보세요"></figure>
         </section>
 
         <!-- ───────── FAQ ───────── -->
@@ -383,7 +397,15 @@
   </div>
 
   <div class="lightbox" id="lightbox" hidden><img alt=""></div>
+  <div class="modal" id="modal" hidden>
+    <div class="md-box" role="dialog" aria-modal="true">
+      <div class="md-head"><img src="favicon.svg" alt="" width="22" height="22"><b class="md-title"></b></div>
+      <div class="md-fields"></div>
+      <div class="md-foot"><button type="button" class="md-cancel">취소</button><button type="button" class="md-submit">제출</button></div>
+    </div>
+  </div>
   <script src="shots.js"></script>
+  <script src="flows.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

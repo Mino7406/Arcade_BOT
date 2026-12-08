@@ -23,7 +23,21 @@ try {
   vm.runInNewContext(fs.readFileSync(path.join(tmp, 'data.js'), 'utf8'), { window: win });
 
   const html = fs.readFileSync(path.join(SRC, 'index.html'), 'utf8');
-  const wanted = [...new Set([...html.matchAll(/data-shot="([^"]+)"/g)].map(m => m[1].replace(/&amp;/g, '&')))];
+  const wanted = new Set([...html.matchAll(/data-shot="([^"]+)"/g)].map(m => m[1].replace(/&amp;/g, '&')));
+  // flows.js(버튼 → 다음 화면)에 적힌 화면도 함께. edit 은 화면 이름의 앞부분이라 빼고 모은다.
+  const fw = {};
+  vm.runInNewContext(fs.readFileSync(path.join(SRC, 'flows.js'), 'utf8'), { window: fw });
+  const collect = (a) => {
+    if (!a) return;
+    if (Array.isArray(a)) return a.forEach(collect);
+    for (const k of ['update', 'reply', 'post', 'to']) {
+      const v = a[k];
+      if (typeof v === 'string') wanted.add(v);
+      else if (v && v.any) v.any.forEach(x => wanted.add(x));
+    }
+    collect(a.then);
+  };
+  for (const [shot, btns] of Object.entries(fw.FLOWS.links)) { wanted.add(shot); Object.values(btns).forEach(collect); }
 
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(path.join(OUT, 'img'), { recursive: true });
