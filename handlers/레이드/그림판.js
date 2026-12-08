@@ -10,6 +10,7 @@
 
 const fs = require('fs');
 const zlib = require('zlib');
+const { pngChunk } = require('../공통/png');
 
 const SUB = 4; // 픽셀 한 줄당 보조 줄 수(세로 안티앨리어싱 품질)
 
@@ -232,29 +233,6 @@ function textMask(font, str, size) {
 }
 
 // ── PNG ────────────────────────────────────────────────────────
-let CRC_TABLE = null;
-function crc32(buf) {
-  if (!CRC_TABLE) {
-    CRC_TABLE = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
-      CRC_TABLE[n] = c >>> 0;
-    }
-  }
-  let c = 0xFFFFFFFF;
-  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
-  return (c ^ 0xFFFFFFFF) >>> 0;
-}
-function pngChunk(type, data) {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length, 0);
-  const typeBuf = Buffer.from(type, 'ascii');
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
-  return Buffer.concat([len, typeBuf, data, crc]);
-}
-
 // width·height·좌표·글자 크기는 모두 "설계 크기" 기준으로 받고, 실제 그림은 scale배로 작게 만든다.
 // 디스코드가 그림을 채팅 폭(약 550px)으로 줄여 보여주므로, 설계 크기 900px을 0.75배(675px)로 그려도
 // 화면에 보이는 글자 크기는 같고 칠할 픽셀은 44% 준다(CPU 25% 서버에서 그림 시간이 그만큼 준다).

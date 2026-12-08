@@ -1,5 +1,5 @@
 {
-  "subject": "README: 폴더 구조를 아이템.js·규칙/몬스터/상태/전투·Monster/<이름>/ 폴더 구조로 갱신",
-  "date": "12/08 14:14",
-  "committedAt": "2026-12-08T14:14:37+09:00"
+  "subject": "정리: 4개 파일에 복사돼 있던 PNG 도구(crc32·pngChunk·decodePng)를 handlers/공통/png.js 하나로",
+  "date": "12/08 14:18",
+  "committedAt": "2026-12-08T14:18:10+09:00"
 }

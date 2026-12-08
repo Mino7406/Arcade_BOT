@@ -10,6 +10,7 @@
 //   상대 공격 점수(=막아야 할 급함)를 합산해 가장 좋은 칸을 고른다. 한 수 계산이 수 ms.
 
 const zlib = require('zlib');
+const { pngChunk } = require('../공통/png');
 const {
   ActionRowBuilder,
   ButtonBuilder,
@@ -140,30 +141,6 @@ function drawText(buf, str, cx, cy, scale, c) {
 const pxOf = (g) => MARGIN + g * CELL;  // 교차점(0~14) → 픽셀 좌표
 
 // ── PNG 인코딩 (truecolor 8bit, filter 0) ────────────────────
-let CRC_TABLE = null;
-function crc32(buf) {
-  if (!CRC_TABLE) {
-    CRC_TABLE = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
-      CRC_TABLE[n] = c >>> 0;
-    }
-  }
-  let c = 0xFFFFFFFF;
-  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
-  return (c ^ 0xFFFFFFFF) >>> 0;
-}
-
-function pngChunk(type, data) {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length, 0);
-  const typeBuf = Buffer.from(type, 'ascii');
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
-  return Buffer.concat([len, typeBuf, data, crc]);
-}
-
 // zlib.deflate는 워커 스레드 풀에서 돌아 이벤트 루프를 막지 않는다. 예전엔 deflateSync를
 // 써서, 한 수 둘 때마다 봇 전체가 4.4ms씩 멈췄다(약 1MB 버퍼 압축). 압축 레벨도 6 → 3으로
 // 낮춘다 — 바둑판은 단색 위주라 결과 크기 차이가 거의 없으면서 압축 시간은 크게 줄어든다.

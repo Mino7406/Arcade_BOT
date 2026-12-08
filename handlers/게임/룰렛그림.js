@@ -12,7 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const zlib = require('zlib');
+const { decodePng } = require('../공통/png');
 const { Painter, loadFont } = require('../레이드/그림판');
 
 const W = 600;
@@ -341,42 +341,6 @@ function getHackBg() {
     hackBg = Buffer.from(p.buf);
   }
   return hackBg;
-}
-
-// 8비트 RGBA/RGB PNG(인터레이스 없음)를 읽는다 — 해골 그림 하나만 쓰므로 필요한 만큼만 구현.
-function decodePng(buf) {
-  let off = 8, w = 0, h = 0, type = 0;
-  const idat = [];
-  while (off < buf.length) {
-    const len = buf.readUInt32BE(off), kind = buf.toString('ascii', off + 4, off + 8);
-    const data = buf.subarray(off + 8, off + 8 + len);
-    if (kind === 'IHDR') { w = data.readUInt32BE(0); h = data.readUInt32BE(4); type = data[9]; }
-    else if (kind === 'IDAT') idat.push(data);
-    off += 12 + len;
-  }
-  const bpp = type === 6 ? 4 : 3, stride = w * bpp;
-  const raw = zlib.inflateSync(Buffer.concat(idat));
-  const out = Buffer.alloc(w * h * 4);
-  const cur = Buffer.alloc(stride), prev = Buffer.alloc(stride);
-  for (let y = 0; y < h; y++) {
-    const ft = raw[y * (stride + 1)];
-    raw.copy(cur, 0, y * (stride + 1) + 1, (y + 1) * (stride + 1));
-    for (let i = 0; i < stride; i++) {
-      const a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
-      let v = cur[i];
-      if (ft === 1) v += a;
-      else if (ft === 2) v += b;
-      else if (ft === 3) v += (a + b) >> 1;
-      else if (ft === 4) { const pp = a + b - c, pa = Math.abs(pp - a), pb = Math.abs(pp - b), pc = Math.abs(pp - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
-      cur[i] = v & 255;
-    }
-    for (let x = 0; x < w; x++) {
-      const o = (y * w + x) * 4;
-      out[o] = cur[x * bpp]; out[o + 1] = cur[x * bpp + 1]; out[o + 2] = cur[x * bpp + 2]; out[o + 3] = bpp === 4 ? cur[x * bpp + 3] : 255;
-    }
-    cur.copy(prev);
-  }
-  return { w, h, data: out };
 }
 
 // 해골 그림을 size(픽셀) 정사각형으로 줄여 둔다(상자 평균). 크기별로 한 번만 만든다.
