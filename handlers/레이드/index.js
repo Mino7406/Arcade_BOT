@@ -26,6 +26,7 @@ const { applyXp, deductXpFromAll, isExcludedGuild, announceLevelUp, setRaidXpFro
 const { KST_OFFSET_MS } = require('../공통/시간');
 const { GUILD_ID, PLAYGROUND_CHANNEL_ID, ADMIN_IDS } = require('../../config');
 const { logSystem, logError, userLabel } = require('../공통/로그');
+const { raidRules, isPersistent, lostShown, waitedNow, drainTick } = require('./상주');
 const { card, payload: cardPayload, notice } = require('../공통/카드');
 const { writeJsonIfChanged } = require('../공통/저장');
 const { grantHackTool, HACK_TOOL_NAME, hackToolWith, hackToolEmoji } = require('../게임/아이템');
@@ -34,7 +35,7 @@ const { REROLL_NAME, REROLL_DESC, rerollEmoji, grantReroll } = require('../게�
 const { displayNameFromInteraction } = require('../공통/이름');
 const {
   PLAYER_MAX_HP, POTIONS_PER_BATTLE, POTION_HEAL, GUARD_DAMAGE_RATE, ROLES, ROLE_ORDER, rolesOfMonster, roleTitle, ACTIONS, MONSTERS, HARD_MONSTERS, ALL_MONSTERS,
-  monsterModule, createBattle, rebindAmbush, checkChoice, choose, allChosen, resolveTurn,
+  monsterModule, findMonsterExport, createBattle, rebindAmbush, checkChoice, choose, allChosen, resolveTurn,
   isErrored, errorTurnsLeft, isVulnerable, vulnTurnsLeft, isDoomed,
   isStunned, slowTurnsLeft, isShielded, isPowered, poisonTurnsLeft, poisonStacks, poisonDamage, isConfused, chillStacks, isFeared, isPhased, isStenched, stenchTurnsLeft, minionsAlive, isWeak, weakTurnsLeft, telegraphText, isWarnIntent, minusPct, contribution,
 } = require('./전투');
@@ -49,14 +50,11 @@ const MAX_MANUAL_SPAWN_AHEAD_DAYS = 30; // 관리자가 출현 시각을 직접 
 const RECRUIT_MS = 60 * 60 * 1000;  // 출현 후 모집 대기 시간 — 그동안 아무도 참가하지 않으면 몬스터 자동 도주
 const TURN_MS = 60 * 1000;          // 턴당 행동 선택 시간(못 고르면 자동 공격)
 const AMBUSH_EXPLODE_MS = 5500;     // 습격 착지 폭발 장면 시간
-const ESC_STAGE_MS = [1300, 3000, 3600, 4400]; // 에스카톤 저지먼트 결과 장면: 임계 → 방출 → 식음 → 여운. 전멸·버티기 모두 네 장면을 거친 뒤 넘어간다(사그라드는 두 장면을 길게 — 전멸 때 마지막 장면까지 보이게)
 // 턴 결과 화면을 보여 주는 시간: 몬스터 ui.resultMsByMove[기술키] → ui.resultMs → RESULT_MS 순. 기술마다 연출 길이가 달라 일반 공격 뒤가 늘어지지 않게 한다.
 function resultMsFor(battle) {
   const ui = battle.monster.ui, mv = battle.lastTurn?.monsterMoveKey;
   return (mv && ui?.resultMsByMove?.[mv]) ?? ui?.resultMs ?? RESULT_MS;
 }
-const ESC_TOTAL_MS = ESC_STAGE_MS.reduce((a, b) => a + b, 0);
-const ESC_END_EXTRA_MS = 3000; // 에스카톤으로 레이드가 끝날 때 마지막(소거) 장면에 더 얹는 시간
 const AMBUSH_CALM_MS = 4500;        // 폭발 뒤 마지막(잔잔한) 장면 시간 — 습격 착지 턴의 결과 화면은 둘을 합쳐 보여 준다
 const WARN_HOLD_MS = 5000;           // 모두 행동 불가(기절·빙결)여도 '방어하세요' 예고(습격·필살기) 화면은 이 시간만큼 보여 준 뒤 진행
 const AMBUSH_STAGE_MS = 1000;       // (미사용 상수 유지)
@@ -72,14 +70,9 @@ const FAIL_PENALTY_XP_MIN = 50;
 const FAIL_PENALTY_XP_MAX = 200;
 const PENALTY_OUTCOMES = new Set(['wipe', 'timeout', 'noshow']);
 const rollPenaltyXp = () => FAIL_PENALTY_XP_MIN + Math.floor(Math.random() * (FAIL_PENALTY_XP_MAX - FAIL_PENALTY_XP_MIN + 1));
-// ??? 같은 '남아 있는' 몬스터의 레이드 규칙은 몬스터 파일의 raid 블록이 정한다(Monster/블랙월/데이터.json):
-// persistent = 모집 시간 제한·도주 없음 · drain = 대기 중 모든 유저 XP 실시간 차감 · defeatPenaltyXp = 패배 1번당 고정 차감 · clearXp·mvpBonusXp·mvpItem = 보상.
-const raidRules = (r) => r?.monster?.raid ?? null;
-const isPersistent = (r) => !!raidRules(r)?.persistent;
 const isRerollRaid = (r) => raidRules(r)?.mvpItem === 'reroll'; // 알바트리온: 역린 보상(화면에는 XP만 표시)
 const clearXpOf = (r) => raidRules(r)?.clearXp ?? CLEAR_XP;
 const mvpBonusOf = (r) => raidRules(r)?.mvpBonusXp ?? MVP_BONUS_XP;
-const DRAIN_LOG_MS = 10 * 60 * 1000; // 대기 차감은 5초마다라 로그는 10분에 한 번만 요약해서 남긴다
 const SCHEDULER_TICK_MS = 60 * 1000;
 // 남은 시간 표시(00:52:30)를 글자만 고쳐 갱신하는 주기. 디스코드는 채널당 메시지 수정이 대략 5초에 5번까지라
 // 1초마다는 불가능하고 버튼 반응까지 밀린다 — 모집(최대 1시간)은 10초, 전투 턴(60초)은 5초마다.
@@ -245,11 +238,6 @@ function glitchClock() {
   for (let i = 0; i < 3; i++) { const at = [0, 1, 3, 4, 6, 7][Math.floor(rnd() * 6)]; digits[at] = bad[Math.floor(rnd() * bad.length)]; }
   return digits.join('');
 }
-// 대기 차감 한 번(intervalMs 마다)의 몫(소수): 분당 minPerMin~maxPerMin 중 무작위 값을 intervalMs 만큼의 시간으로 환산
-const drainShare = (cfg) => (cfg.minPerMin + Math.random() * (cfg.maxPerMin - cfg.minPerMin)) * (cfg.intervalMs / 60000);
-// 잃은 XP 표시: 정수로 깎인 양 + 아직 안 깎인 소수점(내림, 소수 첫째 자리) — 숫자가 틱마다 움직여 보이게
-const lostShown = (r) => (Math.floor(((r.lostPerUser || 0) + (r.drainCarry || 0)) * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const waitedNow = (r, now = Date.now()) => (r.waitedMs || 0) + (r.waitSince ? Math.max(0, now - r.waitSince) : 0);
 
 async function recruitView(r, { redraw = true } = {}) {
   const image = await pickImage(r, redraw, () => renderRecruit(r));
@@ -929,30 +917,8 @@ function closeHelpReplies(r) {
 
 // by: 시작을 누른 사람(바로 시작·4번째 참가). 그 사람은 이미 화면을 보고 있으니 멘션에서 뺀다.
 // 모집 시간이 끝나 저절로 시작하면 by가 없어 파티원 전원을 부른다.
-// 남아 있는 몬스터: 모집 대기 중 흐른 시간만큼 XP를 깎는다(drain.intervalMs=5초마다 min~max 무작위). 전투 중·끝난 뒤에는 안 깎는다.
-// 봇이 꺼져 있던 사이에 흐른 시간도 다음 틱에서 한꺼번에 따라잡는다. 레벨 시스템이 없는 서버(테스트 서버)는 숫자만 센다.
-function tickDrain(r, now = Date.now()) {
-  const rules = raidRules(r);
-  if (!rules?.persistent || !rules.drain || r.phase !== 'recruit' || !r.waitSince) return;
-  const step = rules.drain.intervalMs;
-  const waited = waitedNow(r, now);
-  const steps = Math.min(Math.floor((waited - (r.drainedMs || 0)) / step), Math.floor((14 * 24 * 60 * 60 * 1000) / step));
-  if (steps <= 0) return;
-  let total = 0;
-  for (let i = 0; i < steps; i++) { r.drainCarry = (r.drainCarry || 0) + drainShare(rules.drain); const whole = Math.floor(r.drainCarry); r.drainCarry -= whole; total += whole; } // 소수점은 이월
-  const cap = rules.drain.maxTotal; // 대기 차감 누적 한도(패배 차감은 별개, 한도와 무관하게 그대로 들어간다)
-  if (cap > 0) { total = Math.max(0, Math.min(total, cap - (r.drainLost || 0))); if ((r.drainLost || 0) + total >= cap) r.drainCarry = 0; }
-  r.drainLost = (r.drainLost || 0) + total;
-  r.drainedMs = (r.drainedMs || 0) + steps * step;
-  r.lostPerUser = (r.lostPerUser || 0) + total;
-  if (total > 0 && r.freezesXp && !isExcludedGuild(r.guildId)) {
-    deductXpFromAll(r.guildId, total, '', { quiet: true });
-    r.drainLogAcc = (r.drainLogAcc || 0) + total;
-    if (!r.drainLogAt) r.drainLogAt = now;
-    else if (now - r.drainLogAt >= DRAIN_LOG_MS) { logSystem({ 유형: "XP 지급", 내용: "레이드 대기 차감 " + r.monster.name + " — 최근 " + Math.round((now - r.drainLogAt) / 60000) + "분간 모든 유저 -" + r.drainLogAcc + " XP" }); r.drainLogAt = now; r.drainLogAcc = 0; }
-  }
-  saveActive(r);
-}
+// 남아 있는 몬스터의 대기 차감(drainTick)은 상주.js — 바뀐 게 있으면 저장한다.
+function tickDrain(r, now = Date.now()) { if (drainTick(r, now)) saveActive(r); }
 
 function startBattle(r, { by = null } = {}) {
   if (isPersistent(r)) { tickDrain(r); r.waitedMs = waitedNow(r); r.waitSince = null; } // 전투 중에는 차감을 멈춘다
@@ -1005,9 +971,9 @@ function advanceTurn(r) {
   deleteStartMention(r); // 시작 멘션은 1턴이 끝나면 지운다
   const outcome = resolveTurn(r.battle);
   if (r.battle.ambush?.phase === 'landed') r.monster = r.battle.monster; // 습격 착지 — 이제부터 진짜 몬스터
-  if (outcome && r.battle.lastTurn?.escaton) { showEscatonEnd(r, outcome); return; } // 에스카톤으로 끝나는 턴(전멸·토벌·시간 초과 모두): 바로 결과로 넘기지 않고 폭발 → 사그라듦 → 소거까지 보여 준다
+  if (outcome && r.battle.lastTurn?.escaton) { escFlow().showEscatonEnd(r, outcome); return; } // 에스카톤으로 끝나는 턴(전멸·토벌·시간 초과 모두): 바로 결과로 넘기지 않고 폭발 → 사그라듦 → 소거까지 보여 준다
   if (outcome) { finishRaid(r, outcome); return; }
-  if (Date.now() >= r.battleEndsAt) { if (r.battle.lastTurn?.escaton) { showEscatonEnd(r, 'timeout'); return; } finishRaid(r, 'timeout'); return; }
+  if (Date.now() >= r.battleEndsAt) { if (r.battle.lastTurn?.escaton) { escFlow().showEscatonEnd(r, 'timeout'); return; } finishRaid(r, 'timeout'); return; }
   r.showingResult = true;
   const escTurn = !!r.battle.lastTurn?.escaton;
   r.escStage = escTurn ? 0 : undefined; // 에스카톤 턴: 폭발(0) → 사그라듦(1)
@@ -1034,46 +1000,18 @@ function advanceTurn(r) {
     armTurnTimer(r);
     requestRender(r, { image: true, immediate: true });
   };
-  if (escTurn && r.ambushStage !== 0) { playEscStages(r, turn, endResult); return; } // 에스카톤: 각 장면이 실제로 올라간 뒤부터 정해진 시간만큼 보여 주고, 끝나면 다음 턴(시계 기준 고정 시각이 아니라 올라간 시점 기준 — 업로드가 느려도 장면이 건너뛰어지거나 들쭉날쭉하지 않게)
+  if (escTurn && r.ambushStage !== 0) { escFlow().playEscStages(r, turn, endResult); return; } // 에스카톤: 각 장면이 실제로 올라간 뒤부터 정해진 시간만큼 보여 주고, 끝나면 다음 턴(시계 기준 고정 시각이 아니라 올라간 시점 기준 — 업로드가 느려도 장면이 건너뛰어지거나 들쭉날쭉하지 않게)
   r.timer = setTimeout(endResult, r.ambushStage === 0 ? AMBUSH_EXPLODE_MS + AMBUSH_CALM_MS : resultMsFor(r.battle)); // 몬스터가 ui.resultMs 를 정하면 그 시간(??? 는 글리치 연출이 잘 보이게 더 길게)
 }
 
-// 에스카톤 결과 장면의 단계(임계 0 → 방출 1 → 식음 2 → 여운 3)를 차례로 보여 준다.
-// 예전에는 시작 시각 기준 고정 시각(1.8초·4.8초…)에 단계를 넘겼는데, 그림 업로드가 느리면 그 단계가 잠깐만 보이거나 건너뛰어지고
-// 빠르면 길게 보여서 장면마다 길이가 들쭉날쭉했다. 이제는 각 단계 그림이 디스코드에 실제로 올라간 뒤부터 정해진 시간(ESC_STAGE_MS)만큼 보여 주고 넘긴다.
-const ESC_FLUSH_WAIT_MS = 8000; // 그림이 안 올라가는 경우(오류 등)에도 이 시간 뒤에는 넘어간다
-const sleepMs = (ms) => new Promise(res => setTimeout(res, ms));
+// 화면 갱신이 끝날 때까지(없으면 바로) 기다린다 — 에스카톤처럼 장면을 단계마다 실제로 올라간 뒤 넘기는 연출이 쓴다.
 function afterFlush(r) { // 지금 요청된 화면 갱신이 끝날 때까지(없으면 바로)
   if (!r.flushing && !r.flushTimer) return Promise.resolve();
   return new Promise(res => { (r.flushWaiters ||= []).push(res); });
 }
-async function playEscStages(r, turn, onDone) {
-  const alive = () => isCurrent(r) && r.phase === 'battle' && r.battle?.turn === turn && r.showingResult;
-  for (let i = 0; i < ESC_STAGE_MS.length; i++) {
-    await Promise.race([afterFlush(r), sleepMs(ESC_FLUSH_WAIT_MS)]); // 이 단계 그림이 올라갈 때까지
-    if (!alive()) return;
-    await sleepMs(ESC_STAGE_MS[i]); // 올라간 뒤부터 최소 이 시간은 보여 준다
-    if (!alive()) return;
-    if (i + 1 < ESC_STAGE_MS.length) { r.escStage = i + 1; requestRender(r, { image: true, immediate: true }); }
-  }
-  onDone();
-}
-// 에스카톤에 전멸했을 때: 결과 화면을 폭발 → 식음 → 불씨만으로 보여 준 다음에야 패배·종료 처리를 한다.
-function showEscatonEnd(r, outcome) {
-  clearTimer(r);
-  r.showingResult = true;
-  r.escStage = 0;
-  const turn = r.battle.turn;
-  requestRender(r, { image: true, immediate: true });
-  playEscStages(r, turn, () => { // 마지막 '완전히 소거된' 장면이 그림 갱신 지연에 묻히지 않게 종료 때는 더 오래 둔다
-    r.timer = setTimeout(() => {
-      if (!isCurrent(r) || r.phase !== 'battle' || r.battle?.turn !== turn) return;
-      r.showingResult = false;
-      r.escStage = undefined;
-      finishRaid(r, outcome);
-    }, ESC_END_EXTRA_MS);
-  });
-}
+// 에스카톤(알바트리온) 장면 진행은 Monster/알바트리온/흐름.js — 처음 쓸 때 이 파일의 화면 도구를 넘겨 만든다.
+let escFlowInst = null;
+const escFlow = () => (escFlowInst ??= findMonsterExport('흐름', 'escaton')({ isCurrent, requestRender, clearTimer, finishRaid, afterFlush }));
 
 // 레이드를 끝낸다. XP 정지 해제 · 보상 지급 · 상태 저장 · 복구 안내 후 결과 화면을 바로 보내게 한다.
 // 남아 있는 몬스터가 전멸·시간 초과로 이겼을 때: 도주하지 않고 모집 상태로 돌아가며, 모든 유저가 고정 XP를 잃는다.
