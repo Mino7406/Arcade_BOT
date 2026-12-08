@@ -244,18 +244,67 @@
   document.getElementById('monsterCount').textContent = list.length ? `${list.length}종` : '';
 
   // 봇이 쓰는 픽셀 그림(rows: 글자 하나 = 칸 하나, '.' = 빈칸, 글자 색 = palette)을 캔버스에 그린다
-  function draw(canvas, sprite, rage) {
-    const rows = sprite.rows || [];
+  // 분노: 봇 전투 화면처럼 몸 둘레 붉은 기운 + 피어오르는 불씨 + 머리 위 분노 마크를 더하고,
+  // 알바트리온은 눈이 붉게, 블랙월 AI는 화면이 깨지듯 가로 띠가 어긋난다.
+  function draw(canvas, m, rage) {
+    const sprite = m.sprite, rows = sprite.rows || [];
     const h = rows.length, w = Math.max(...rows.map(r => r.length));
-    const cell = Math.max(2, Math.floor(Math.min(168 / w, 140 / h)));
-    canvas.width = w * cell; canvas.height = h * cell;
+    const cell = Math.max(2, Math.floor(Math.min(150 / w, 124 / h)));
+    const pad = Math.max(3, Math.round(12 / cell)); // 기운·불씨가 들어갈 여백(분노 전후 크기가 같게 항상 둔다)
+    const W = (w + pad * 2) * cell, H = (h + pad * 2) * cell;
+    canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, W, H);
     const pal = Object.assign({}, sprite.palette, rage ? sprite.rage : null);
+    if (rage && m.id === 'alatreon') pal.e = '#ff2a2a';
+    const filled = (x, y) => { const ch = (rows[y] || '')[x]; return ch && ch !== '.' && ch !== ' ' && pal[ch]; };
+    const ox = pad * cell, oy = pad * cell;
+    if (rage) {
+      // 바닥 불빛
+      ctx.globalAlpha = 0.3; ctx.fillStyle = '#ff3b2f';
+      ctx.fillRect(ox - cell, oy + h * cell - cell, (w + 2) * cell, cell * 1.5);
+      ctx.globalAlpha = 1;
+      // 붉은 기운: 실루엣을 2칸(검붉은색) → 1칸(붉은색) 넓혀 뒤에 찍는다
+      for (const [r, color] of [[2, '#7a1410'], [1, '#ff3b2f']]) {
+        ctx.fillStyle = color;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          if (!filled(x, y)) continue;
+          ctx.fillRect(ox + (x - r) * cell, oy + (y - r) * cell, cell * (r * 2 + 1), cell * (r * 2 + 1));
+        }
+      }
+    }
     rows.forEach((row, y) => [...row].forEach((ch, x) => {
-      if (ch === '.' || ch === ' ' || !pal[ch]) return;
-      ctx.fillStyle = pal[ch]; ctx.fillRect(x * cell, y * cell, cell, cell);
+      if (!filled(x, y)) return;
+      ctx.fillStyle = pal[ch]; ctx.fillRect(ox + x * cell, oy + y * cell, cell, cell);
     }));
+    if (!rage) return;
+    // 피어오르는 불씨(위치 고정)
+    for (const [fx, fy, s] of [[0.06, 0.55, 1.4], [0.1, 0.25, 1], [0.04, 0.8, 0.9], [0.92, 0.6, 1.4], [0.95, 0.3, 1], [0.88, 0.12, 0.9], [0.2, 0.06, 0.9], [0.78, 0.04, 1]]) {
+      const sz = Math.max(3, cell * s);
+      ctx.fillStyle = '#ff7a3d'; ctx.fillRect(fx * W - sz / 2, fy * H - sz / 2, sz, sz);
+      ctx.fillStyle = '#ffb36b'; ctx.fillRect(fx * W - sz / 4, fy * H - sz * 1.6, sz / 2, sz / 2);
+    }
+    // 분노 마크: 머리 오른쪽 위에 네 갈래 핏줄
+    const mx = ox + w * cell - 4, my = oy + 2, L = Math.max(10, cell * 3), t = Math.max(3, cell * 0.9);
+    ctx.fillStyle = '#ff2a1f';
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      ctx.fillRect(mx + sx * L * 0.3 - t / 2, my + Math.min(sy * L, sy * L * 0.35), t, L * 0.65);
+      ctx.fillRect(mx + Math.min(sx * L, sx * L * 0.35), my + sy * L * 0.3 - t / 2, L * 0.65, t);
+    }
+    if (m.id === 'void') {
+      // 깨진 화면: 가로 띠 몇 개를 옆으로 밀고, 붉은 채널을 따로 어긋나게
+      const img = ctx.getImageData(0, 0, W, H);
+      const red = ctx.createImageData(W, H);
+      for (let i = 0; i < img.data.length; i += 4) { red.data[i] = img.data[i]; red.data[i + 3] = img.data[i + 3] * 0.55; }
+      const tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H;
+      tmp.getContext('2d').putImageData(red, 0, 0);
+      ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(tmp, cell * 1.5, 0); ctx.globalCompositeOperation = 'source-over';
+      for (const [fy, fh, dx] of [[0.18, 0.06, 6], [0.42, 0.05, -8], [0.61, 0.08, 10], [0.83, 0.04, -5]]) {
+        const y = Math.round(fy * H), bh = Math.max(2, Math.round(fh * H));
+        const band = ctx.getImageData(0, y, W, bh);
+        ctx.clearRect(0, y, W, bh); ctx.putImageData(band, dx * cell / 3, y);
+      }
+    }
   }
 
   box.innerHTML = list.map((m, i) => `
@@ -271,12 +320,12 @@
       </div>
     </article>`).join('');
 
-  box.querySelectorAll('canvas').forEach(c => { const m = list[c.dataset.i]; if (m.sprite) draw(c, m.sprite, false); });
+  box.querySelectorAll('canvas').forEach(c => { const m = list[c.dataset.i]; if (m.sprite) draw(c, m, false); });
   box.addEventListener('click', e => {
     const b = e.target.closest('.m-rage'); if (!b) return;
     const on = b.getAttribute('aria-pressed') !== 'true';
     b.setAttribute('aria-pressed', on);
     const m = list[b.dataset.i];
-    draw(box.querySelector(`canvas[data-i="${b.dataset.i}"]`), m.sprite, on);
+    draw(box.querySelector(`canvas[data-i="${b.dataset.i}"]`), m, on);
   });
 })();
