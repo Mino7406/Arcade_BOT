@@ -649,8 +649,8 @@ async function buildScreens() {
       const aw = aBattle('flame', 'fire'); aw.battle.members.forEach(mm => choose(aw.battle, mm.userId, 'guard')); resolveTurn(aw.battle, () => 0.5); aw.showingResult = true;
       const vr = await raidMod.battleView(aw);
       add('레이드', '알바트리온 전투 — 화염 브레스 결과', '결과 화면은 쓴 순간의 속성으로 그리고, 속성 전환은 다음 선택 화면에서', vr, rf(vr));
-      add('레이드', '알바트리온 — 패배 채널 안내(전멸)', '알바트리온 톤 · 다시 도전 안내', raidMod.buildEndNoticePayload({ kind: 'defeat', tone: 'alat', outcome: 'wipe', xp: 0, stacks: 2, lost: 0, details: [] }));
-      add('레이드', '알바트리온 — 패배 채널 안내(시간 초과)', '', raidMod.buildEndNoticePayload({ kind: 'defeat', tone: 'alat', outcome: 'timeout', xp: 0, stacks: 3, lost: 0, details: [] }));
+      add('레이드', '알바트리온 — 패배 채널 안내(전멸)', '알바트리온 톤 · 다시 도전 안내', raidMod.buildEndNoticePayload({ kind: 'defeat', defeatHeader: aw.monster.ui.defeatHeader, outcome: 'wipe', xp: 0, stacks: 2, lost: 0, details: [] }));
+      add('레이드', '알바트리온 — 패배 채널 안내(시간 초과)', '', raidMod.buildEndNoticePayload({ kind: 'defeat', defeatHeader: aw.monster.ui.defeatHeader, outcome: 'timeout', xp: 0, stacks: 3, lost: 0, details: [] }));
       const ae = aBattle('flame', 'fire'); ae.phase = 'ended'; ae.endedAt = Date.now(); ae.frozenAt = Date.now() - 20 * 60e3; ae.battle.hp = 0;
       const aev = await raidMod.endView(ae, 'clear', [
         { userId: '100', xp: 1000, mvp: true, hackTool: false, reroll: true },

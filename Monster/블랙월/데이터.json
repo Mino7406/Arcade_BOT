@@ -37,6 +37,7 @@
     }
   },
   "ui": {
+    "accent": "#B81C2A",
     "moveBanner": "terminal",
     "resultMs": 5500,
     "noShake": true,

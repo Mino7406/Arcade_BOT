@@ -92,6 +92,7 @@ function monsterProblems(m) {
       if (missing.length) problems.push(`minions.sprite.palette에 없는 글자: ${missing.join(' ')}`);
     }
   }
+  if (m.ui?.accent !== undefined && !/^#[0-9a-fA-F]{6}$/.test(m.ui.accent)) problems.push('ui.accent는 "#RRGGBB" 색');
   if (m.raid !== undefined) {
     const rd = m.raid;
     if (rd?.persistent !== undefined && typeof rd.persistent !== 'boolean') problems.push('raid.persistent는 true/false');

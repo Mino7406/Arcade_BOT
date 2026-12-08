@@ -687,6 +687,8 @@
   },
   "theme": "alat",
   "ui": {
+    "accent": "#9A4A24",
+    "defeatHeader": "파티는 쓰러졌지만, 용은 아직 그 자리에 있다...",
     "moveBanner": "alat",
     "noRageMark": true,
     "resultMs": 6000,

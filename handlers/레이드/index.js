@@ -175,8 +175,8 @@ function clock(deadline, withHours = false) {
 }
 // 컨테이너(임베드 창) 왼쪽 색 줄: 모집 빨강 · 전투 금색 · 분노 빨강 · 클리어 초록 · 그 외 종료 회색
 const ACCENT = { recruit: 0xED4245, battle: 0xD9A93F, rage: 0xED4245, clear: 0x57F287, end: 0x4E5058 };
-// 오염 테마 몬스터(monster.theme 'corrupt')는 모집·전투·결과 카드 색 띠를 전부 짙은 붉은색으로
-const accentOf = (r, accent) => (r?.monster?.theme === 'corrupt' ? 0xB81C2A : r?.monster?.theme === 'alat' ? 0x9A4A24 : accent); // 알바트리온 테마는 폐허의 불씨빛 띠
+// 몬스터 데이터에 ui.accent("#RRGGBB")가 있으면 모집·전투·결과 카드 색 띠를 전부 그 색으로(블랙월 짙은 빨강 · 알바트리온 불씨빛)
+const accentOf = (r, accent) => { const a = r?.monster?.ui?.accent; return a ? parseInt(a.slice(1), 16) : accent; };
 
 function bar(value, max, length) {
   const filled = Math.max(0, Math.min(length, Math.round((value / max) * length)));
@@ -496,7 +496,8 @@ function endNoticeDetail(r, deducted) {
 }
 
 // 레이드 결과 메시지 아래 답장으로 올라오는 카드. kind: 'recover'(토벌 성공, XP 복구) | 'penalty'(토벌 실패, 모든 유저 XP 차감)
-function buildEndNoticePayload({ kind, xp, details = [], stacks, lost, tone, outcome }) {
+// defeatHeader: 몬스터 데이터의 ui.defeatHeader — 있으면 패배 안내 제목을 그 문장으로 하고, 잃은 XP는 본문 첫 줄로 내린다
+function buildEndNoticePayload({ kind, xp, details = [], stacks, lost, defeatHeader, outcome }) {
   const defeat = kind === 'defeat'; // 남아 있는 몬스터에게 졌을 때(도주하지 않음)
   const penalty = kind === 'penalty' || defeat;
   const detailBlocks = [];
@@ -513,9 +514,9 @@ function buildEndNoticePayload({ kind, xp, details = [], stacks, lost, tone, out
   return cardPayload(card({
     color: penalty ? 'err' : 'ok',
     top: defeat ? `-# ☠️ **패배 ${stacks}회**` : penalty ? '-# ☠️ **복구 실패**' : '-# 🔧 **복구 완료**',
-    header: tone === 'alat' && defeat ? '파티는 쓰러졌지만, 용은 아직 그 자리에 있다...' : defeat && !(xp > 0) ? '파티가 쓰러졌습니다... 다시 도전하세요!' : defeat ? `모든 유저의 **${xp} XP**를 잃어버렸습니다...` : penalty ? `모든 유저의 **${xp} XP**를 잃어버렸습니다...` : 'XP 시스템이 복구되었습니다.',
+    header: defeat && defeatHeader ? defeatHeader : defeat && !(xp > 0) ? '파티가 쓰러졌습니다... 다시 도전하세요!' : defeat ? `모든 유저의 **${xp} XP**를 잃어버렸습니다...` : penalty ? `모든 유저의 **${xp} XP**를 잃어버렸습니다...` : 'XP 시스템이 복구되었습니다.',
     headerLevel: 3,
-    blocks: tone === 'alat' && defeat && !(xp > 0) ? [{ text: '-# 몬스터는 도주하지 않았습니다. 새 파티를 모아 다시 도전할 수 있어요.' }] : defeat && !(xp > 0) ? [{ text: '-# 몬스터는 도주하지 않았습니다. 새 파티를 모아 다시 도전할 수 있어요.' }] : tone === 'alat' && defeat ? [{ text: `모든 유저의 **${xp} XP**를 잃어버렸습니다...` }, ...detailBlocks, { text: `📉 **지금까지 1인당 잃은 XP :** -${(lost ?? 0).toLocaleString()} XP
+    blocks: defeat && !(xp > 0) ? [{ text: '-# 몬스터는 도주하지 않았습니다. 새 파티를 모아 다시 도전할 수 있어요.' }] : defeat && defeatHeader ? [{ text: `모든 유저의 **${xp} XP**를 잃어버렸습니다...` }, ...detailBlocks, { text: `📉 **지금까지 1인당 잃은 XP :** -${(lost ?? 0).toLocaleString()} XP
 -# 몬스터는 도주하지 않았습니다. 새 파티를 모아 다시 도전할 수 있어요.` }] : defeat ? [...detailBlocks, { text: `📉 **지금까지 1인당 잃은 XP :** -${(lost ?? 0).toLocaleString()} XP\n-# 몬스터는 도주하지 않았습니다. 다시 도전할 때까지 XP가 계속 줄어요.` }] : detailBlocks,
   }));
 }
@@ -1088,7 +1089,7 @@ function onPersistentDefeat(r, outcome) {
   r.lostPerUser = (r.lostPerUser || 0) + penaltyXp;
   logSystem({ 유형: '레이드', 내용: `패배 ${r.defeatStacks}회 — ${r.monster.name} / ${OUTCOME_TEXT[outcome]}${r.battle ? `, ${r.battle.turn}턴, 남은 HP ${r.battle.hp}/${r.battle.maxHp}` : ''} / 모든 유저 -${penaltyXp} XP (${deducted?.affected ?? 0}명)` });
   const channel = r.message?.channel;
-  const notice = { kind: 'defeat', tone: r.monster.theme === 'alat' ? 'alat' : undefined, outcome, xp: penaltyXp, stacks: r.defeatStacks, lost: Math.round(r.lostPerUser), details: deducted?.affected ? [`${deducted.affected.toLocaleString()}명 · 합계 : -${deducted.total.toLocaleString()} XP`] : [] };
+  const notice = { kind: 'defeat', defeatHeader: r.monster.ui?.defeatHeader, outcome, xp: penaltyXp, stacks: r.defeatStacks, lost: Math.round(r.lostPerUser), details: deducted?.affected ? [`${deducted.affected.toLocaleString()}명 · 합계 : -${deducted.total.toLocaleString()} XP`] : [] };
   // 모집 상태로 되돌린다(파티·전투 초기화, 대기 시간은 이어서)
   r.party = [];
   r.battle = null;
