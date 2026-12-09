@@ -264,6 +264,17 @@ function createWatcher({ games, send, storePath = STORE_PATH, now = Date.now, lo
   const save = () => {
     try { writeJsonIfChanged(storePath, state); } catch (err) { logInfo(`패치노트 기록 저장 실패: ${err?.message ?? err}`); }
   };
+  // 일회용 보정(2026-12-09): 오버워치 출처를 넥슨으로 바꿀 때 옛 글과 함께 '이미 본 것'으로 묻힌 12월 9일 패치를
+  // 기록에서 한 번만 빼서 다음 확인 때 알리게 한다. 실행 표시(_meta.fixes)를 남겨 다시는 돌지 않는다. 지나면 지워도 된다.
+  const FIX_ID = 'ow-2026-12-09-resend';
+  if (state.overwatch && !(state._meta?.fixes ?? []).includes(FIX_ID)) {
+    state.overwatch.seen = (state.overwatch.seen ?? []).filter(k => k !== 'ow-2026-12-09');
+    state._meta ??= { paused: false, day: '', count: 0 };
+    state._meta.fixes = [...(state._meta.fixes ?? []), FIX_ID];
+    save();
+    logInfo('일회용 보정: 오버워치 12월 9일 패치노트를 다시 알리도록 기록에서 뺌');
+  }
+
   const runtime = new Map(games.map((g, i) => [g.id, { nextAt: now() + i * STAGGER_MS, fails: 0, lastAt: null, lastOk: null, lastError: null }]));
 
   // 관리 화면용 메타: 일시정지 여부와 오늘 보낸 알림 수(KST 날짜가 바뀌면 0부터). 게임 키와 겹치지 않게 '_meta'에 둔다.
