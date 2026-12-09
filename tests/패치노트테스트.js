@@ -168,6 +168,27 @@ test('한꺼번에 새 글이 4개 이상이면 구조 변경으로 보고 공�
   assert.deepStrictEqual(sent, []); // 다음 확인 때도 안 보냄
 });
 
+test('구조 변경으로 봐도 최근 2일 안의 글은 알리고, 최근 글마저 4개 이상이면 하나도 안 알린다', async () => {
+  const t = Date.parse('2026-12-09T13:00:00+09:00');
+  const DAY = 24 * 3600_000;
+  const list = [E('old0', t - 90 * DAY)];
+  const { w, game, sent } = mkWatcher(list, { now: () => t });
+  await w.checkGame(game);
+  // 출처를 바꿔 옛 글 여러 개와 최근 글 2개(5일 전·오늘)가 한꺼번에 새로 보임
+  list.push(E('old1', t - 60 * DAY), E('old2', t - 50 * DAY), E('old3', t - 40 * DAY), E('d4', t - 5 * DAY), E('d9', t - 4 * 3600_000), { ...E('noat'), at: null });
+  assert.strictEqual(await w.checkGame(game), 1);
+  assert.deepStrictEqual(sent, ['d9']);
+  await w.checkGame(game);
+  assert.deepStrictEqual(sent, ['d9'], '다음 확인 때 다시 보내지 않음');
+
+  const l2 = [E('x', t - 90 * DAY)];
+  const m2 = mkWatcher(l2, { now: () => t });
+  await m2.w.checkGame(m2.game);
+  l2.push(...[1, 2, 3, 4].map(i => E(`r${i}`, t - i * 3600_000)));
+  assert.strictEqual(await m2.w.checkGame(m2.game), 0);
+  assert.deepStrictEqual(m2.sent, []);
+});
+
 test('목록이 비어 읽히면 실패(기억하지 않음) — 이후 정상 목록이 와도 도배하지 않는다', async () => {
   let list = [];
   const { w, game, sent } = mkWatcher(() => list);

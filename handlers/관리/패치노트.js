@@ -11,7 +11,7 @@
 // "새 패치노트가 올라왔을 때만" 알리기 위한 안전장치:
 //  - 처음 보는 게임은 지금 올라와 있는 글을 전부 '이미 본 것'으로만 기억하고 알리지 않는다(재시작·저장 파일 유실 때 도배 방지).
 //  - 목록이 비어 읽히면(사이트 구조 변경) 실패로 취급한다 — 빈 목록을 기억하면 다음에 전부 '새 글'로 보인다.
-//  - 한 번에 새 글이 4개 이상이면 구조 변경으로 보고, 알리지 않고 조용히 기억만 한다.
+//  - 한 번에 새 글이 4개 이상이면 구조 변경으로 보고 조용히 기억만 한다. 단 게시 시각이 2일 안인 글(3개까지)은 알린다.
 //  - 전송에 성공한 글만 '알림 완료'로 기록한다(실패하면 다음 확인 때 다시 시도).
 //  - 게시 시각이 아직 안 된 예약 글은 건너뛴다.
 
@@ -38,6 +38,7 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_BODY_CHARS = 3_000_000;     // 이보다 큰 응답은 읽지 않는다(메모리 보호)
 const MAX_SEEN = 300;                 // 게임당 기억할 '이미 알린 글' 키 개수
 const MAX_FRESH = 3;                  // 한 번에 이보다 많은 새 글이 보이면 구조 변경으로 본다
+const RECENT_MS = 2 * 24 * 60 * 60_000; // 구조 변경으로 봐도 게시 시각이 이 안인 글은 알린다
 const KST_MS = 9 * 60 * 60_000;
 
 const LOL_BASE = 'https://www.leagueoflegends.com';
@@ -286,14 +287,19 @@ function createWatcher({ games, send, storePath = STORE_PATH, now = Date.now, lo
       save();
       return 0;
     }
-    const fresh = entries.filter(e => !seen.has(e.key)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+    let fresh = entries.filter(e => !seen.has(e.key)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
     if (!fresh.length) return 0;
     if (fresh.length > MAX_FRESH) {
-      for (const e of fresh) seen.add(e.key);
+      // 구조 변경·출처 변경으로 옛 글이 한꺼번에 '새 글'로 보이는 경우: 전부 기억하되, 게시 시각이 최근 RECENT_MS 안인 글은
+      // 진짜 새 패치일 수 있어 알린다(그것마저 MAX_FRESH 개를 넘으면 이상한 목록이라 하나도 알리지 않는다).
+      const recent = fresh.filter(e => e.at != null && now() - e.at <= RECENT_MS);
+      const announce = recent.length <= MAX_FRESH ? recent : [];
+      const announceKeys = new Set(announce.map(e => e.key));
+      for (const e of fresh) if (!announceKeys.has(e.key)) seen.add(e.key);
       st.seen = [...seen].slice(-MAX_SEEN);
       save();
-      logInfo(`${game.name}: 새 글이 한꺼번에 ${fresh.length}개 보여 구조 변경으로 판단, 공지 없이 기억만 함`);
-      return 0;
+      logInfo(`${game.name}: 새 글이 한꺼번에 ${fresh.length}개 보여 구조 변경으로 판단, 최근 글 ${announce.length}개만 알리고 나머지는 기억만 함`);
+      fresh = announce;
     }
     let sent = 0;
     for (const e of fresh) {
