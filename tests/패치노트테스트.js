@@ -34,11 +34,22 @@ test('라이엇: "패치 노트" 제목 글만, 주소·시각 추출, 중복 �
   assert.deepStrictEqual(parseRiotPatches('<script id="__NEXT_DATA__">{broken</script>', 'https://base'), []);
 });
 
-test('오버워치: 날짜 제목 추출, 같은 날짜는 하나로', () => {
-  const html = '<h2>오버워치 패치 노트 - 2026년 11월 6일</h2>..<h2>오버워치 패치 노트 - 2026년 11월 4일</h2>..<a>오버워치 패치 노트 - 2026년 11월 6일</a>';
-  const r = parseOverwatchPatches(html, 'https://ow/page/');
-  assert.deepStrictEqual(r.map(e => e.key), ['ow-2026-11-06', 'ow-2026-11-04']);
-  assert.strictEqual(r[0].at, Date.UTC(2026, 10, 6) - 9 * 3600_000); // 한국 시간 자정
+test('오버워치(넥슨): Nuxt 데이터에서 패치노트 제목만, 대시 두 종류, 같은 날짜는 하나로, 글 주소', () => {
+  // Nuxt 납작한 배열: 객체의 값은 배열 안 위치
+  const arr = [
+    { newsNo: 1, title: 2, slug: 3 }, 880, '오버워치 패치 노트 – 2026년 12월 9일', 'patch-2026-12-08',
+    { newsNo: 5, title: 6 }, 858, '오버워치 패치 노트 - 2026년 11월 4일',
+    { newsNo: 8, title: 9 }, 884, '2026: 6시즌 알려진 현상 안내',
+    { newsNo: 11, title: 2 }, 881,
+  ];
+  const html = `<html><script type="application/json" id="__NUXT_DATA__">${JSON.stringify(arr)}</script></html>`;
+  const r = parseOverwatchPatches(html, 'https://ow');
+  assert.deepStrictEqual(r.map(e => e.key), ['ow-2026-12-09', 'ow-2026-11-04']);
+  assert.strictEqual(r[0].url, 'https://ow/news/patchnotes/880');
+  assert.strictEqual(r[0].title, '오버워치 패치 노트 – 2026년 12월 9일');
+  assert.strictEqual(r[0].at, Date.UTC(2026, 11, 9) - 9 * 3600_000); // 한국 시간 자정
+  assert.deepStrictEqual(parseOverwatchPatches('<html>no data</html>'), []);
+  assert.deepStrictEqual(parseOverwatchPatches('<script id="__NUXT_DATA__">{broken</script>'), []);
 });
 
 const pubgJson = posts => JSON.stringify({ _embedded: { post: posts } });

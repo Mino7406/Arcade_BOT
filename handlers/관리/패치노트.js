@@ -1,4 +1,4 @@
-// 패치노트.js — 롤·발로란트·오버워치·배틀그라운드 공식 홈페이지를 지켜보다가 "새 패치노트"나 "새 점검 공지"가 올라오면
+// 패치노트.js — 롤·발로란트·오버워치(넥슨)·배틀그라운드 공식 홈페이지를 지켜보다가 "새 패치노트"나 "새 점검 공지"가 올라오면
 // 지정 채널(PATCHNOTE_CHANNEL_ID)에 컴포넌트 v2 카드로 알린다.
 // (점검: 롤·발로란트는 라이엇 서버 상태 JSON, 배그는 공지 중 "점검" 제목. 오버워치 점검은 공식 목록을 못 찾아 아직 없음)
 //
@@ -42,9 +42,9 @@ const KST_MS = 9 * 60 * 60_000;
 
 const LOL_BASE = 'https://www.leagueoflegends.com';
 const VALO_BASE = 'https://playvalorant.com';
-const OW_BASE = 'https://overwatch.blizzard.com';
-// 블리자드는 호스팅 서버에서 오는 'Mozilla/5.0'(브라우저인 척하는 짧은 값) 요청에 403을 줬다. 브라우저로 위장하지 않고
-// 봇이라고 밝히는 User-Agent를 보낸다(차단을 피하려고 위장하면 언제든 다시 막힐 수 있음).
+// 오버워치는 블리자드 공식 사이트보다 국내 서비스사인 넥슨 쪽 패치노트 게시판에 먼저 올라와서 넥슨 페이지를 읽는다.
+const OW_BASE = 'https://overwatch.nexon.com';
+// 브라우저로 위장하지 않고 봇이라고 밝히는 User-Agent를 보낸다(블리자드 사이트는 'Mozilla/5.0'에 403을 준 적이 있음).
 const OW_HEADERS = { 'User-Agent': 'ArcadeBot/1.0 (Discord bot; patch note watcher)' };
 const PUBG_API = 'https://api-foc.krafton.com/content/post/news?lang=ko&displayLocationType=NORMAL&category=patch_notes&size=5&page=1';
 const PUBG_NEWS = 'https://www.pubg.com/ko/news';
@@ -116,14 +116,31 @@ function parseRiotPatches(html, base) {
   return [...found.values()];
 }
 
-// 오버워치: 월별 페이지 한 장에 날짜별 "오버워치 패치 노트 - YYYY년 M월 D일" 제목이 여러 개 들어 있다.
-const OW_HEADING = /오버워치 패치 노트\s*-\s*(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일/g;
-function parseOverwatchPatches(html, pageUrl) {
+// 오버워치(넥슨): 패치노트 게시판 페이지에 박힌 __NUXT_DATA__ JSON에서 글을 찾는다.
+// 이 JSON은 Nuxt가 쓰는 납작한 배열이라, 글 객체의 각 값은 실제 값이 아니라 배열 안 위치(번호)다.
+// 제목 "오버워치 패치 노트 – YYYY년 M월 D일"(대시는 -, – 둘 다 쓰임)인 글만 고르고, 키는 날짜로 만든다
+// (예전 블리자드 사이트를 읽을 때와 같은 키라 바꿔 탈 때 이미 알린 패치를 다시 알리지 않는다).
+const OW_TITLE = /패치 노트\s*[-–—]\s*(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일/;
+function parseOverwatchPatches(html, base = OW_BASE) {
+  const start = html.indexOf('id="__NUXT_DATA__"');
+  if (start < 0) return [];
+  const open = html.indexOf('>', start);
+  const end = html.indexOf('</script>', open);
+  if (open < 0 || end < 0) return [];
+  let arr;
+  try { arr = JSON.parse(html.slice(open + 1, end)); } catch { return []; }
+  if (!Array.isArray(arr)) return [];
+  const at = (i) => (Number.isInteger(i) ? arr[i] : undefined);
   const found = new Map();
-  for (const m of html.matchAll(OW_HEADING)) {
+  for (const x of arr) {
+    if (!x || typeof x !== 'object' || Array.isArray(x) || !('newsNo' in x) || !('title' in x)) continue;
+    const newsNo = at(x.newsNo), title = at(x.title);
+    if (!Number.isInteger(newsNo) || typeof title !== 'string') continue;
+    const m = title.match(OW_TITLE);
+    if (!m) continue;
     const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
     const key = `ow-${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    if (!found.has(key)) found.set(key, { key, title: `오버워치 패치 노트 - ${y}년 ${mo}월 ${d}일`, url: pageUrl, at: Date.UTC(y, mo - 1, d) - KST_MS });
+    if (!found.has(key)) found.set(key, { key, title: title.trim(), url: `${base}/news/patchnotes/${newsNo}`, at: Date.UTC(y, mo - 1, d) - KST_MS });
   }
   return [...found.values()];
 }
@@ -170,21 +187,8 @@ function parseRiotMaintenances(jsonText, statusUrl) {
 }
 
 // ── 게임별 로더 ────────────────────────────────────────────────
-async function loadOverwatch(now = Date.now()) {
-  const kst = new Date(now + KST_MS);
-  const monthUrl = (y, m) => `${OW_BASE}/ko-kr/news/patch-notes/live/${y}/${String(m).padStart(2, '0')}/`;
-  const y = kst.getUTCFullYear(), m = kst.getUTCMonth() + 1;
-  const pages = [monthUrl(y, m), m === 1 ? monthUrl(y - 1, 12) : monthUrl(y, m - 1)];
-  const out = [];
-  for (let i = 0; i < pages.length; i++) {
-    try {
-      out.push(...parseOverwatchPatches(await fetchText(pages[i], OW_HEADERS), pages[i]));
-    } catch (err) {
-      if (err.status !== 404) throw err; // 이번 달 페이지가 아직 없으면(월초) 지난달 페이지로 넘어간다
-    }
-    if (out.length) break; // 이번 달에 글이 있으면 지난달은 읽지 않는다
-  }
-  return out;
+async function loadOverwatch() {
+  return parseOverwatchPatches(await fetchText(`${OW_BASE}/news/patchnotes`, OW_HEADERS), OW_BASE);
 }
 
 const PATCH = 'patch', MAINTENANCE = 'maintenance';

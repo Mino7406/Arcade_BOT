@@ -308,7 +308,7 @@ async function buildScreens() {
   const day = Date.parse('2026-11-12T03:00:00Z');
   add('패치노트 알림', '리그 오브 레전드 — 새 패치노트', '공지 채널에 올라오는 카드(게임 색 띠 + 게임 아이콘 + 내용 보기 링크)', pnMod.buildPatchNotePayload(pnGame('lol'), { key: 'k1', title: '리그 오브 레전드 26.22 패치 노트', url: 'https://www.leagueoflegends.com/ko-kr/news/game-updates/patch-26-22-notes/', at: day }));
   add('패치노트 알림', '발로란트 — 점검 공지', '', pnMod.buildPatchNotePayload(pnGame('valorant-maint'), { key: 'k2', title: '정기 점검 (KST 06:00~10:00)', url: 'https://status.riotgames.com/valorant', at: day }));
-  add('패치노트 알림', '오버워치 — 새 패치노트', '', pnMod.buildPatchNotePayload(pnGame('overwatch'), { key: 'k3', title: '오버워치 패치 노트 - 2026년 11월 12일', url: 'https://overwatch.blizzard.com/ko-kr/news/patch-notes/', at: day }));
+  add('패치노트 알림', '오버워치 — 새 패치노트', '', pnMod.buildPatchNotePayload(pnGame('overwatch'), { key: 'k3', title: '오버워치 패치 노트 - 2026년 11월 12일', url: 'https://overwatch.nexon.com/news/patchnotes/880', at: day }));
   add('패치노트 알림', '배틀그라운드 — 새 패치노트(PC·콘솔)', '', pnMod.buildPatchNotePayload(pnGame('pubg'), { key: 'k4', title: '41.1 업데이트 안내', url: 'https://www.pubg.com/ko/news', at: day, note: 'PC · 콘솔' }));
   add('패치노트 알림', '배틀그라운드 — 점검 공지', '', pnMod.buildPatchNotePayload(pnGame('pubg-maint'), { key: 'k5', title: '정기 점검 안내', url: 'https://www.pubg.com/ko/news', at: day }));
   add('패치노트 알림', '/관리 → 테스트 알림', '테스트 서버 채널에 올라오는 확인용 카드', pnMod.buildPatchNotePayload(pnGame('lol'), { key: 'test', title: '[테스트] 패치노트 알림이 정상적으로 도착했어요', url: 'https://discord.com', at: day, note: '관리자가 보낸 테스트 알림입니다' }));
