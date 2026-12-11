@@ -13,6 +13,12 @@ const { KST_OFFSET_MS } = require('./시간');
 const DB_DIR = path.join(__dirname, '..', '..', 'DB');
 const FILE = path.join(DB_DIR, 'heartbeat.json');
 const REPORT_DIR = path.join(DB_DIR, 'report');
+const EXIT_LOG = path.join(DB_DIR, 'exit-code.log'); // scripts/start.sh 가 node 종료 코드를 남기는 곳
+const EXIT_MEANING = {
+  137: 'SIGKILL — 호스트가 프로세스만 강제 종료(메모리 초과 OOM Kill 또는 강제 정지)',
+  139: 'SIGSEGV — 네이티브 모듈 크래시(canvas 등)',
+  134: 'SIGABRT — V8·네이티브 abort',
+};
 const BEAT_MS = 30_000;
 const NOTE_FLUSH_MS = 1000;   // 상호작용 직후 죽는 경우도 직전 활동이 남게, 활동이 있으면 1초 뒤 한 번 더 쓴다
 const RECENT_KEPT = 5;
@@ -84,8 +90,21 @@ function takeFatalReport(since) {
   return found;
 }
 
+// 실행 셸(scripts/start.sh)이 남긴 지난 node 종료 코드. 읽은 뒤 지운다.
+function takeExitLog(since) {
+  let text;
+  try { text = fs.readFileSync(EXIT_LOG, 'utf8'); } catch { return null; }
+  try { fs.unlinkSync(EXIT_LOG); } catch { /* 다음에 다시 시도 */ }
+  const last = text.trim().split('\n').filter(Boolean).pop();
+  if (!last) return null;
+  const [sec, code] = last.trim().split(/\s+/).map(Number);
+  if (!Number.isFinite(sec) || !Number.isFinite(code) || (since && sec * 1000 < since)) return null;
+  return { at: sec * 1000, code };
+}
+
 // 지난 실행이 어떻게 끝났는지 한 줄로. 기록이 없으면(처음 켬) null.
-function describePrevious(prev, report, now = Date.now()) {
+// exit: 실행 셸이 남긴 종료 코드({ at, code }) — 래퍼로 켠 실행(prev.wrapped)인데 없으면 서버째 꺼진 것.
+function describePrevious(prev, report, now = Date.now(), exit = null) {
   if (!prev?.startedAt) return null;
   const upMin = minutes((prev.at ?? prev.startedAt) - prev.startedAt);
   if (prev.ended?.how === 'signal') return { abnormal: false, text: `이전 종료: 정상 (${prev.ended.signal} 수신, 가동 ${upMin}분)` };
@@ -94,6 +113,8 @@ function describePrevious(prev, report, now = Date.now()) {
   let cause;
   if (prev.ended?.how === 'exit') cause = `코드에서 process.exit(${prev.ended.code}) 호출`;
   else if (report) cause = `V8 치명 오류 — ${report.event} (${report.trigger})${report.stack ? ` · JS 스택: ${report.stack}` : ''}`;
+  else if (exit) cause = `node 종료 코드 ${exit.code}${EXIT_MEANING[exit.code] ? ` = ${EXIT_MEANING[exit.code]}` : ''}${exit.code === 137 && prev.rssMb >= PLAN_RAM_MB - 40 ? ' · RAM 한도 근접이라 OOM Kill 쪽' : ''}`;
+  else if (prev.wrapped) cause = '실행 셸도 종료 코드를 못 남김 → 봇 프로세스가 아니라 서버(컨테이너) 전체가 꺼짐 — 호스트 쪽 정지·점검·노드 이동·전원 문제';
   else if (prev.heapLimitMb && prev.heapMb >= prev.heapLimitMb * 0.85) cause = `힙 사용량이 한도(${prev.heapLimitMb}MB)에 근접 → 힙 메모리 초과로 죽었을 가능성 높음`;
   else if (prev.rssMb >= PLAN_RAM_MB - 20) cause = `RAM이 요금제 한도(${PLAN_RAM_MB}MB)에 근접 → 호스트가 메모리 초과로 강제 종료(OOM Kill)했을 가능성 높음`;
   else if (prev.loopMaxMs >= LOOP_STALL_MS) cause = `직전에 이벤트 루프가 ${Math.round(prev.loopMaxMs / 1000)}초 멈춤 → 응답 없음으로 강제 종료됐을 수 있음`;
@@ -116,7 +137,8 @@ function start(opts = {}) {
   if (opts.getPing) getPing = () => { try { return opts.getPing(); } catch { return null; } };
   const prev = readPrevious();
   const report = takeFatalReport(prev?.startedAt);
-  const summary = describePrevious(prev, report);
+  const exit = takeExitLog(prev?.startedAt);
+  const summary = describePrevious(prev, report, Date.now(), exit);
 
   // 힙 한도 초과 같은 V8 치명 오류 때 진단 리포트를 남긴다(환경변수=토큰은 빼고, 한 줄 JSON).
   try {
@@ -130,7 +152,7 @@ function start(opts = {}) {
   }
 
   loop.enable();
-  state = { pid: process.pid, startedAt: Date.now() };
+  state = { pid: process.pid, startedAt: Date.now(), wrapped: process.env.EXIT_LOG_WRAPPER === '1' };
   persist();
   setInterval(() => { persist(); loop.reset(); }, BEAT_MS).unref();
   // process.exit(코드)·이벤트 루프가 비어 끝난 경우. 신호로 끝난 경우는 markClean 이 먼저 적어 둔다.
