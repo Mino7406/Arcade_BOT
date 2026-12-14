@@ -4,7 +4,7 @@ const fs = require('fs');
 const zlib = require('zlib');
 const { decodePng } = require('../공통/이모지그림');
 
-const CACHE_LIMIT = 400; // 줄인 아이콘을 메모리에 둘 최대 개수(서버 RAM 256MB 보호)
+const CACHE_LIMIT = 200; // 줄인 아이콘을 메모리에 둘 최대 개수(서버 RAM 256MB 보호 — 전적 카드 한 장에 약 70개라 두 장 분량이면 충분)
 const cache = new Map();
 
 // ── PNG 만들기 ────────────────────────────────────────────────

@@ -50,7 +50,7 @@ const { logInteraction, logAction, logSystem, logError, logErrorThrottled, setLo
 
 // 끝말잇기/틱택토/랭킹 명령어와 관련 버튼을 이 채널에서만 사용할 수 있게 제한한다.
 // ALLOWED_CHANNEL_IDS는 내전/모집/팀 상호작용을 허용할 채널 목록(비어 있으면 제한 없음).
-const { WORDCHAIN_RANKING_CHANNEL_ID, ALLOWED_CHANNEL_IDS: allowedChannels, isTestGuild, GUILD_ID, TEST_GUILD_IDS, RECORD_SEARCH_TEST_ONLY } = require('./config');
+const { WORDCHAIN_RANKING_CHANNEL_ID, ALLOWED_CHANNEL_IDS: allowedChannels, isTestGuild, GUILD_ID, TEST_GUILD_IDS, RECORD_SEARCH_TEST_ONLY, REALM_OPEN } = require('./config');
 
 const client = new Client({
   intents: [
@@ -59,12 +59,15 @@ const client = new Client({
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildVoiceStates,
     GatewayIntentBits.GuildMembers, // /랭킹의 대량 멤버 조회(guild.members.fetch({ user: [...] }))에 필요(특권 인텐트)
-    GatewayIntentBits.GuildMessageReactions, // 마크 렐름 규정집 반응(✅) 실시간 캐싱에 필요(특권 아님)
+    // 마크 렐름 규정집 반응(✅) 실시간 캐싱에 필요(특권 아님). 렐름이 닫혀 있으면(config REALM_OPEN: false) 반응을 읽지 않으므로
+    // 받지도 않는다 — 서버 전체의 반응 이벤트마다 partial 객체가 만들어지는 걸 막는다(메모리 절약).
+    ...(REALM_OPEN ? [GatewayIntentBits.GuildMessageReactions] : []),
   ],
   // 규정집 메시지가 MessageManager 캐시(줄 60대)에서 밀려난 뒤에도 반응 이벤트를 받으려면
   // 메시지/반응이 partial로라도 전달돼야 한다 — 이 둘이 없으면 discord.js가 캐시 안 된
   // 메시지의 반응 이벤트를 아예 emit하지 않는다.
-  partials: [Partials.Message, Partials.Reaction],
+  // (반응 이벤트 말고는 partial 이 필요한 이벤트가 없어서, 렐름이 닫혀 있으면 이것도 끈다.)
+  partials: REALM_OPEN ? [Partials.Message, Partials.Reaction] : [],
 
   // ── 메모리 상한 ──────────────────────────────────────────────
   // 몇 달씩 켜두는 봇이라 discord.js 기본 캐시(유저·멤버·메시지)가 "한 번 본 것"을 계속

@@ -39,7 +39,7 @@ const {
   isErrored, errorTurnsLeft, isVulnerable, vulnTurnsLeft, isDoomed,
   isStunned, slowTurnsLeft, isShielded, isPowered, poisonTurnsLeft, poisonStacks, poisonDamage, isConfused, chillStacks, isFeared, isPhased, isStenched, stenchTurnsLeft, minionsAlive, isWeak, weakTurnsLeft, telegraphText, isWarnIntent, minusPct, contribution,
 } = require('./전투');
-const { renderRecruit, renderBattle, renderEnd, warmUp } = require('./그림');
+const { renderRecruit, renderBattle, renderEnd, warmUp, releaseRaidArtCaches } = require('./그림');
 
 // ── 설정 ────────────────────────────────────────────────────────
 const SPAWN_INTERVAL_DAYS = [1, 2]; // 출현 간격(일) 최소~최대. 매번 이 안에서 무작위로 뽑은 날 뒤, 아래 시간대 중 무작위 시각
@@ -1104,6 +1104,8 @@ function finishRaid(r, outcome) {
   }
   r.rewards = rewards;
   requestRender(r, { image: true, immediate: true });
+  // 결과 그림을 다 그린 뒤(넉넉히 1분 뒤) 진행 중인 레이드가 하나도 없으면 테마 배경·에스카톤 그림 캐시를 비운다.
+  setTimeout(() => { if (raids.size === 0) releaseRaidArtCaches(); }, 60 * 1000).unref?.();
 }
 
 // ── 버튼 ('raid:' 프리픽스) ─────────────────────────────────────

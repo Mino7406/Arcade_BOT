@@ -385,14 +385,24 @@ class Painter {
     ihdr[8] = 8; // bit depth
     ihdr[9] = 2; // truecolor RGB
     const stride = this.w * 3;
-    if (!this.raw) this.raw = Buffer.alloc((stride + 1) * this.h); // 스캔라인 버퍼 재사용
+    // 스캔라인 버퍼는 압축할 때만 잠깐 만들고 버린다(그림판마다 그림 크기만큼을 계속 들고 있지 않게).
+    const raw = Buffer.allocUnsafe((stride + 1) * this.h);
     for (let y = 0; y < this.h; y++) {
-      this.raw[y * (stride + 1)] = 0;
-      this.buf.copy(this.raw, y * (stride + 1) + 1, y * stride, y * stride + stride);
+      raw[y * (stride + 1)] = 0;
+      this.buf.copy(raw, y * (stride + 1) + 1, y * stride, y * stride + stride);
     }
-    const idat = zlib.deflateSync(this.raw, { level: 1 });
+    const idat = zlib.deflateSync(raw, { level: 1 });
     return Buffer.concat([sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', idat), pngChunk('IEND', Buffer.alloc(0))]);
   }
 }
 
-module.exports = { Painter, loadFont };
+// 같은 크기 그림판을 여러 화면이 함께 쓴다(롤·발로 전적 카드 = 900×900×0.75).
+// 그리기(draw → png)는 중간에 await 없이 한 번에 끝나고, 쓰는 쪽이 매번 clear 로 시작하므로 서로 섞이지 않는다.
+const sharedPainters = new Map();
+function sharedPainter(width, height, scale = 1) {
+  const key = `${width}x${height}@${scale}`;
+  if (!sharedPainters.has(key)) sharedPainters.set(key, new Painter(width, height, scale));
+  return sharedPainters.get(key);
+}
+
+module.exports = { Painter, loadFont, sharedPainter };

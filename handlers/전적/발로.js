@@ -10,12 +10,12 @@ const { renderValorant, tierKo } = require('./발로그림');
 const API = 'https://valorant-api.com/v1';
 const TABLE_TTL_MS = 6 * 3600 * 1000;
 const CACHE_MS = 2 * 60 * 1000;
-const CACHE_PLAYERS = 50;
+const CACHE_PLAYERS = 20;
 const STATS_GAMES = 20;
 const LIST_GAMES = 5;
 const ICON_SIZE = 128; // 요원 아이콘 원본이 1024×1024 라 줄여서 저장한다
 const TAB_LABEL = { all: '전체', comp: '경쟁전', unrated: '일반전', swift: '신속 플레이', spike: '스파이크 돌격', tdm: '팀 데스매치', dm: '데스매치' };
-const CACHE_ENTRIES = 30; // 완성된 그림(100~200KB)을 둘 최대 개수
+const CACHE_ENTRIES = 15; // 완성된 그림(100~200KB)을 둘 최대 개수
 const LAST_RESORT_MESSAGE = '전적을 불러오지 못했어요. 잠시 후 다시 해 주세요.';
 
 function plainText(profile, summary, rows, names, tab) {
@@ -111,6 +111,11 @@ function createValorantService({
   // lookup({ name, tag }, tab) — tab: all | comp | unrated | swift | etc. 같은 조회가 동시에 들어오면 한 번만 만든다.
   const inflight = new Map();
   const results = new Map(); // 'name#tag|탭' → { at, value } — 같은 탭을 다시 열면 그림까지 그대로(티어·경기 목록과 같은 시간 동안)
+  // 시간이 지나 다시 쓰지 않을 항목(그림·100판 목록)은 개수 상한에 밀려나기를 기다리지 않고 1분마다 버린다.
+  setInterval(() => {
+    for (const [k, e] of cache) if (now() - e.at > cacheMs) cache.delete(k);
+    for (const [k, e] of results) if (now() - e.at >= cacheMs) results.delete(k);
+  }, 60 * 1000).unref?.();
   function lookup(target, tab = 'all') {
     if (!TAB_LABEL[tab]) tab = 'all';
     const id = `${target.name}#${target.tag}|${tab}`;

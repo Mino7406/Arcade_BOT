@@ -14,8 +14,10 @@
 // 이 모듈은 다른 핸들러를 require 하지 않는다(fs만 사용) — 순환참조 방지.
 
 const fs = require('fs');
+const crypto = require('crypto');
 
-// 경로 → 마지막으로 디스크에 성공적으로 쓴 문자열. 봇이 뜬 뒤 첫 저장은 항상 실제로 쓴다
+// 경로 → 마지막으로 디스크에 성공적으로 쓴 내용의 해시(sha1). 파일 내용 전체를 한 벌 더 들고 있지 않도록
+// 문자열 대신 해시만 기억한다(저장 파일이 여러 MB라 그대로 두면 메모리를 두 배로 쓴다). 봇이 뜬 뒤 첫 저장은 항상 실제로 쓴다
 // (파일이 이미 같은 내용이어도 한 번은 쓰게 되지만, 시작 시 1회뿐이라 무시할 수준).
 const lastWritten = new Map();
 
@@ -29,12 +31,13 @@ function writeJsonIfChanged(filePath, value, { space, stringify } = {}) {
   // 누가 파일을 지우거나 갈아엎으면 "이미 저장했다"고 착각해 영영 다시 쓰지 않게 된다.
   // 예전의 무조건 30초 저장은 그런 상황을 자동 복구해줬으므로 그 성질만 남긴다.
   // (existsSync는 수 마이크로초라 30초에 6번 도는 비용으로는 무시할 수준)
-  if (lastWritten.get(filePath) === text && fs.existsSync(filePath)) return false;
+  const hash = crypto.createHash('sha1').update(text).digest('base64');
+  if (lastWritten.get(filePath) === hash && fs.existsSync(filePath)) return false;
 
   const tmpPath = `${filePath}.tmp`;
   fs.writeFileSync(tmpPath, text, 'utf8');
   fs.renameSync(tmpPath, filePath);
-  lastWritten.set(filePath, text);
+  lastWritten.set(filePath, hash);
   return true;
 }
 

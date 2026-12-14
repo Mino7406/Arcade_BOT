@@ -154,6 +154,7 @@ function isRulesReaction(reaction) {
 
 async function handleRealmRulesReactionAdd(reaction, user) {
   if (!REALM_OPEN || user.bot) return;
+  if (!isRulesReaction(reaction)) return; // 규정집 ✅ 반응이 아니면 가져오지도 않는다(partial 이어도 메시지 id·이모지는 들어 있다)
   if (reaction.partial) {
     reaction = await reaction.fetch().catch(() => null);
     if (!reaction) return;
@@ -164,6 +165,7 @@ async function handleRealmRulesReactionAdd(reaction, user) {
 
 async function handleRealmRulesReactionRemove(reaction, user) {
   if (!REALM_OPEN || user.bot) return;
+  if (!isRulesReaction(reaction)) return; // 규정집 ✅ 반응이 아니면 가져오지도 않는다(partial 이어도 메시지 id·이모지는 들어 있다)
   if (reaction.partial) {
     reaction = await reaction.fetch().catch(() => null);
     if (!reaction) return;

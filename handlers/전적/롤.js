@@ -15,7 +15,8 @@ const POSITION_DIR = path.join(__dirname, '..', '..', 'assets', '티어');
 const STATS_GAMES = 20;
 const LIST_GAMES = 5;
 const CACHE_MS = 60 * 1000;   // 계정·랭크·경기 목록·완성된 그림을 잠시 두고 쓴다(탭을 바꿔도 호출이 늘지 않게)
-const CACHE_ENTRIES = 30;      // 종류별로 최대 30개(그림 한 장이 100~200KB 라 서버 메모리 보호)
+const CACHE_ENTRIES = 15;      // 종류별로 최대 15개(그림 한 장이 100~200KB 라 서버 메모리 보호)
+const MATCH_FETCH_CONCURRENCY = 3; // 처음 보는 경기 원본(한 판 수십~백수십 KB)을 한꺼번에 받지 않고 3개씩만(메모리가 순간적으로 튀지 않게)
 const LAST_RESORT_MESSAGE = '전적을 불러오지 못했어요. 잠시 후 다시 해 주세요.';
 
 function rankOf(entries, queueType) {
@@ -43,6 +44,11 @@ function createLolService({ riot, store, statics, render = renderLol, now = Date
     map.set(key, { at: now(), ...value });
     while (map.size > CACHE_ENTRIES) map.delete(map.keys().next().value); // 가장 오래된 것부터 버린다
   };
+  // 시간이 지나 다시 쓰지 않을 항목은 개수 상한에 밀려나기를 기다리지 않고 1분마다 버린다(조회가 뜸해도 그림이 남지 않게).
+  const dropExpired = () => {
+    for (const map of [profiles, idLists, results]) for (const [k, e] of map) if (now() - e.at >= cacheMs) map.delete(k);
+  };
+  setInterval(dropExpired, 60 * 1000).unref?.();
 
   // 그림에 필요한 아이콘 파일 경로를 모은다(없는 건 null → 그림이 빈 칸으로 그림).
   async function collectIcons(profileIconId, solo, flex, matches, champKeys) {
@@ -75,10 +81,15 @@ function createLolService({ riot, store, statics, render = renderLol, now = Date
       remember(idLists, key, { ids });
     }
     const missing = ids.filter(id => !store.has(puuid, id));
-    await Promise.all(missing.map(async id => {
-      const compact = compactMatch(await riot.match(id), puuid);
-      store.add(puuid, compact ?? { id, ts: 0, queue: 0, skip: true }); // 다시하기 등은 표시만 해 두고 다시 받지 않는다
-    }));
+    let next = 0;
+    const worker = async () => {
+      while (next < missing.length) {
+        const id = missing[next++];
+        const compact = compactMatch(await riot.match(id), puuid);
+        store.add(puuid, compact ?? { id, ts: 0, queue: 0, skip: true }); // 다시하기 등은 표시만 해 두고 다시 받지 않는다
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(MATCH_FETCH_CONCURRENCY, missing.length) }, worker));
     if (missing.length) store.save();
   }
 

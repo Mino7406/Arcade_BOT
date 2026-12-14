@@ -3,7 +3,7 @@
 // 호출부(handlers/전적/롤.js)가 글자 화면으로 대신 보여 준다.
 // 글자 크기: 디스코드가 900px 그림을 채팅 폭(약 500px)으로 줄여 보여주므로 그림 안 글자는 20px 이상으로 둔다.
 const path = require('path');
-const { Painter, loadFont } = require('../레이드/그림판');
+const { loadFont, sharedPainter } = require('../레이드/그림판');
 const { drawIconFile } = require('./아이콘');
 const { ratio, killParticipation, queueLabel, summarize } = require('./집계');
 const { timeAgo, ringContours } = require('./표시');
@@ -47,7 +47,7 @@ function createLolRenderer({ fontDir = FONT_DIR } = {}) {
       fonts = { regular: loadFont(path.join(fontDir, 'NanumGothic-Regular.ttf')), bold: loadFont(path.join(fontDir, 'NanumGothic-Bold.ttf')) };
       const fallback = loadFont(path.join(fontDir, 'DejaVuSans.ttf')); // 나눔고딕에 없는 글자(그리스 문자 등)는 이 폰트로
       fonts.regular.fallback = fallback; fonts.bold.fallback = fallback;
-      painter = new Painter(W, H, RENDER_SCALE);
+      painter = sharedPainter(W, H, RENDER_SCALE); // 롤·발로 전적이 같은 크기 그림판 하나를 함께 쓴다
     } catch (err) {
       unavailable = true;
       console.error('롤 그림을 쓸 수 없어 글자 화면으로 대신합니다:', err.message);

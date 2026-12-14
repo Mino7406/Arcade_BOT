@@ -2356,4 +2356,12 @@ const NO_MINIONS = { drawMinions: () => false };
 let minionsArt = null;
 function MINIONS() { if (minionsArt) return minionsArt; const make = findMonsterExport('연출', 'minions'); return make ? (minionsArt = make(MINIONS_SCOPE)) : NO_MINIONS; }
 
-module.exports = { renderRecruit, renderBattle, renderEnd, warmUp };
+// 레이드가 모두 끝난 뒤 그 레이드에서만 쓰던 그림 캐시를 비운다(메모리 절약 — 다음에 필요하면 처음처럼 다시 만든다).
+// 테마(오염·알바트리온) 배경은 몬스터가 바뀌면 다시 안 쓰고, 에스카톤 칸 목록(pixCache)은 장면당 수백 KB라 들고 있을 이유가 없다.
+// 기본 배경(테마 없음)은 모든 레이드가 함께 쓰므로 남긴다.
+function releaseRaidArtCaches() {
+  pixCache.clear();
+  for (const key of [...backgrounds.keys()]) if (key.includes(':')) backgrounds.delete(key);
+}
+
+module.exports = { renderRecruit, renderBattle, renderEnd, warmUp, releaseRaidArtCaches };

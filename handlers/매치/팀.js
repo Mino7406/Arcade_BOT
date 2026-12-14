@@ -832,6 +832,7 @@ async function endBoard(client, matchMsgId, match) {
   mapUnlockTimers.delete(matchMsgId);
   dropMapPrep(matchMsgId, true);
   mapSpin.delete(matchMsgId);
+  if (!mapPrep.size && !mapSpin.size) mapReel.clearReelCache(); // 다른 매치가 맵을 뽑는 중이 아니면 카드 그림 캐시(수 MB)를 비운다
   const ch = await fetchChannel(client, board.channelId);
   const msg = ch && await ch.messages.fetch(board.messageId).catch(() => null);
   if (msg) await msg.edit(buildBoardPayload(match, matchMsgId));

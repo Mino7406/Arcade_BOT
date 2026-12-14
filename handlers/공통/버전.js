@@ -58,21 +58,35 @@ function applyDelta(base, delta) {
   return out;
 }
 
-// 팩 파일 안 offset 위치의 객체 내용(델타면 풀어서)
-function readPackObject(pack, offset, packs) {
-  let i = offset, c = pack[i++];
+// 팩 파일 안 offset 위치의 객체 내용(델타면 풀어서).
+// 팩 파일은 수십~수백 MB라 통째로 읽지 않고 필요한 부분만 잘라 읽는다(256MB 서버에서 시작하자마자 메모리가 튀지 않게).
+function readPackObject(pk, offset, packs) {
+  const head = pk.at(offset, 32);
+  let i = 0, c = head[i++];
   const type = (c >> 4) & 7;
-  while (c & 0x80) c = pack[i++]; // 크기(varint)는 inflate 가 알아서 처리하므로 건너뛴다
+  while (c & 0x80) c = head[i++]; // 크기(varint)는 inflate 가 알아서 처리하므로 건너뛴다
   if (type === 6) { // OFS_DELTA: 앞쪽 객체 기준
-    c = pack[i++]; let back = c & 0x7f;
-    while (c & 0x80) { c = pack[i++]; back = ((back + 1) << 7) | (c & 0x7f); }
-    return applyDelta(readPackObject(pack, offset - back, packs), zlib.inflateSync(pack.subarray(i)));
+    c = head[i++]; let back = c & 0x7f;
+    while (c & 0x80) { c = head[i++]; back = ((back + 1) << 7) | (c & 0x7f); }
+    return applyDelta(readPackObject(pk, offset - back, packs), inflateAt(pk, offset + i));
   }
   if (type === 7) { // REF_DELTA: 해시로 찾은 객체 기준
-    const baseHash = pack.subarray(i, i + 20).toString('hex');
-    return applyDelta(readObject(baseHash, packs), zlib.inflateSync(pack.subarray(i + 20)));
+    const baseHash = head.subarray(i, i + 20).toString('hex');
+    return applyDelta(readObject(baseHash, packs), inflateAt(pk, offset + i + 20));
   }
-  return zlib.inflateSync(pack.subarray(i));
+  return inflateAt(pk, offset + i);
+}
+
+// 압축된 내용 길이를 모르므로 64KB부터 읽어 보고, 모자라면(끝이 잘려 inflate 실패) 두 배씩 늘려 다시 읽는다.
+function inflateAt(pk, pos) {
+  for (let len = 64 * 1024; ; len *= 2) {
+    const chunk = pk.at(pos, len);
+    try {
+      return zlib.inflateSync(chunk);
+    } catch (err) {
+      if (chunk.length < len) throw err; // 파일 끝까지 읽었는데도 실패 → 진짜 오류
+    }
+  }
 }
 
 // 팩 인덱스(v2)에서 해시의 offset 을 찾는다
@@ -105,7 +119,7 @@ function readObject(hash, packs) {
   }
   for (const pk of packs) {
     const off = findInIdx(pk.idx(), hash);
-    if (off >= 0) return readPackObject(pk.pack(), off, packs);
+    if (off >= 0) return readPackObject(pk, off, packs);
   }
   throw new Error(`객체를 찾지 못함: ${hash}`);
 }
@@ -114,10 +128,20 @@ function listPacks() {
   const dir = path.join(GIT_DIR, 'objects', 'pack');
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).filter(f => f.endsWith('.idx')).map(f => {
-    let idx, pack;
+    let idx;
+    const packFile = path.join(dir, f.replace(/\.idx$/, '.pack'));
     return {
       idx: () => idx ??= fs.readFileSync(path.join(dir, f)),
-      pack: () => pack ??= fs.readFileSync(path.join(dir, f.replace(/\.idx$/, '.pack'))),
+      // 팩 파일의 pos 부터 len 바이트만 읽는다(파일 끝이면 짧게).
+      at: (pos, len) => {
+        const fd = fs.openSync(packFile, 'r');
+        try {
+          const buf = Buffer.alloc(len);
+          return buf.subarray(0, fs.readSync(fd, buf, 0, len, pos));
+        } finally {
+          fs.closeSync(fd);
+        }
+      },
     };
   });
 }

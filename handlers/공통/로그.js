@@ -65,6 +65,11 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FILE_RE = /^(\d{4}-\d{2}-\d{2})(?:_(\d+))?\.json$/;
 const partPath = (date, part) => path.join(LOG_DIR, part > 1 ? `${date}_${part}.json` : `${date}.json`);
 const serialize = (arr) => JSON.stringify(arr, null, 2); // 사람이 읽는 감사 로그라 pretty-print 유지
+// 오늘 파일은 객체 배열 대신 "직렬화된 본문 문자열" 하나로 들고 있는다(메모리·CPU 절약).
+// 새 기록은 그 한 개만 직렬화해 앞에 붙이므로, 10초마다 수천 개를 통째로 다시 직렬화하지 않는다.
+// entryChunk·wrapBody 로 만든 결과는 JSON.stringify(arr, null, 2) 와 글자 하나까지 같다(파일 모양 그대로).
+const entryChunk = (e) => '  ' + JSON.stringify(e, null, 2).replace(/\n/g, '\n  ');
+const wrapBody = (body) => (body ? `[\n${body}\n]` : '[]');
 
 function listLogFiles() {
   return fs.readdirSync(LOG_DIR)
@@ -84,7 +89,10 @@ function readArray(file) {
 // 임시 파일에 다 쓴 뒤 rename으로 교체한다(내전/모집 저장과 같은 방식). 쓰는 도중 프로세스가
 // 죽어도 기존 파일이 반쪽짜리로 깨지지 않는다.
 function writeAtomicSync(file, arr, tmpSuffix = '.tmp') {
-  fs.writeFileSync(file + tmpSuffix, serialize(arr), 'utf8');
+  writeTextAtomicSync(file, serialize(arr), tmpSuffix);
+}
+function writeTextAtomicSync(file, text, tmpSuffix = '.tmp') {
+  fs.writeFileSync(file + tmpSuffix, text, 'utf8');
   fs.renameSync(file + tmpSuffix, file);
 }
 
@@ -128,17 +136,18 @@ function pruneOld(today) {
   }
 }
 
-// 지금 쓰고 있는 날짜 파일 하나만 메모리에 둔다: { date, part, arr(최신이 맨 앞) }.
+// 지금 쓰고 있는 날짜 파일 하나만 메모리에 둔다: { date, part, count(기록 수), body(직렬화된 본문, 최신이 맨 앞) }.
 let cur = null;
 let initialized = false;
 
 function openDay(date) {
   const parts = listLogFiles().filter(f => f.date === date).map(f => f.part);
   const part = parts.length ? Math.max(...parts) : 1;
-  cur = { date, part, arr: readArray(partPath(date, part)) };
+  const arr = readArray(partPath(date, part));
+  cur = { date, part, count: arr.length, body: arr.map(entryChunk).join(',\n') };
 }
 
-// 파일 쓰기는 비동기 루프 하나만 돌리고, 저장할 파일들을 dirtyFiles(경로 → 배열)에 모아 둔다.
+// 파일 쓰기는 비동기 루프 하나만 돌리고, 저장할 파일들을 dirtyFiles(경로 → 파일 전체 문자열)에 모아 둔다.
 // 첫 기록 후 LOG_FLUSH_DELAY_MS 동안 들어온 기록을 한 번에 저장한다(클릭마다 쓰면 CPU 25% 호스팅에서
 // 응답이 밀린다). 강제 종료(SIGKILL) 시 최대 그만큼의 로그만 잃고, 정상 종료는 flushLogsSync가 마저 저장한다.
 // 날짜가 바뀌거나 다음 파일로 넘어가도 이전 파일 배열은 dirtyFiles에 남아 있다가 같이 저장된다.
@@ -152,8 +161,8 @@ async function flushLoop() {
   while (dirtyFiles.size) {
     inFlight = new Map(dirtyFiles);
     dirtyFiles.clear();
-    for (const [file, arr] of inFlight) {
-      await fs.promises.writeFile(`${file}.tmp`, serialize(arr), 'utf8');
+    for (const [file, text] of inFlight) {
+      await fs.promises.writeFile(`${file}.tmp`, text, 'utf8');
       await fs.promises.rename(`${file}.tmp`, file);
       inFlight.delete(file);
     }
@@ -167,7 +176,7 @@ function startFlush() {
   flushLoop()
     .catch(err => console.error('로그 파일 저장 실패:', err))
     .finally(() => {
-      for (const [file, arr] of inFlight) if (!dirtyFiles.has(file)) dirtyFiles.set(file, arr); // 실패한 건 다음에 다시
+      for (const [file, text] of inFlight) if (!dirtyFiles.has(file)) dirtyFiles.set(file, text); // 실패한 건 다음에 다시
       inFlight = new Map();
       writing = false;
       if (dirtyFiles.size) scheduleWrite(); // 루프가 끝난 직후~여기 사이에 들어온 기록도 놓치지 않게
@@ -184,10 +193,10 @@ function scheduleWrite() {
 // 비동기 쓰기가 그대로 끊겨 마지막 몇 줄이 날아가므로, 여기서 확실히 밀어 넣는다.
 function flushLogsSync() {
   const all = new Map([...inFlight, ...dirtyFiles]);
-  if (cur) all.set(partPath(cur.date, cur.part), cur.arr);
-  for (const [file, arr] of all) {
+  if (cur) all.set(partPath(cur.date, cur.part), wrapBody(cur.body));
+  for (const [file, text] of all) {
     try {
-      writeAtomicSync(file, arr, '.exit.tmp'); // 끊긴 비동기 쓰기의 .tmp와 겹치지 않게 다른 이름
+      writeTextAtomicSync(file, text, '.exit.tmp'); // 끊긴 비동기 쓰기의 .tmp와 겹치지 않게 다른 이름
     } catch (err) {
       console.error('로그 종료 저장 실패:', err);
     }
@@ -207,9 +216,11 @@ function writeEntry(entry) {
     openDay(date);
     try { pruneOld(date); } catch (err) { console.error('오래된 로그 정리 실패:', err); }
   }
-  if (cur.arr.length >= PART_MAX) cur = { date, part: cur.part + 1, arr: [] }; // 하루치가 많으면 다음 파일로
-  cur.arr.unshift(entry); // 최신 로그를 맨 위에
-  dirtyFiles.set(partPath(cur.date, cur.part), cur.arr);
+  if (cur.count >= PART_MAX) cur = { date, part: cur.part + 1, count: 0, body: '' }; // 하루치가 많으면 다음 파일로
+  const chunk = entryChunk(entry);
+  cur.body = cur.body ? `${chunk},\n${cur.body}` : chunk; // 최신 로그를 맨 위에
+  cur.count++;
+  dirtyFiles.set(partPath(cur.date, cur.part), wrapBody(cur.body));
   scheduleWrite();
 }
 

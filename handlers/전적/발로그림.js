@@ -1,7 +1,7 @@
 // 발로그림.js — 발로란트 경쟁전 전적(유저 정보 · 최근 20판 통계 · 최근 5경기)을 PNG 한 장으로 그린다. 롤 그림과 같은 그림판·같은 규칙.
 // 글자는 20px 이상(디스코드가 900px 그림을 채팅 폭으로 줄여 보여준다). 폰트·그림판을 못 쓰면 render 는 null.
 const path = require('path');
-const { Painter, loadFont } = require('../레이드/그림판');
+const { loadFont, sharedPainter } = require('../레이드/그림판');
 const { drawIconFile } = require('./아이콘');
 const { timeAgo, ringContours } = require('./표시');
 const { summarizeValorant } = require('./발로집계');
@@ -48,7 +48,7 @@ function createValorantRenderer({ fontDir = FONT_DIR } = {}) {
       fonts = { regular: loadFont(path.join(fontDir, 'NanumGothic-Regular.ttf')), bold: loadFont(path.join(fontDir, 'NanumGothic-Bold.ttf')) };
       const fallback = loadFont(path.join(fontDir, 'DejaVuSans.ttf')); // 나눔고딕에 없는 글자(그리스 문자 등)는 이 폰트로
       fonts.regular.fallback = fallback; fonts.bold.fallback = fallback;
-      painter = new Painter(W, H, RENDER_SCALE);
+      painter = sharedPainter(W, H, RENDER_SCALE); // 롤·발로 전적이 같은 크기 그림판 하나를 함께 쓴다
     } catch (err) {
       unavailable = true;
       console.error('발로란트 그림을 쓸 수 없어 글자 화면으로 대신합니다:', err.message);
