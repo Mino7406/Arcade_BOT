@@ -857,12 +857,17 @@ async function refreshAllBoards(client) {
   }
 }
 
-// 마감되면 자동으로 한 번 올린다. 마감 해제 후 다시 마감돼도 이미 있으면 그대로 둔다.
+// 마감되면 자동으로 한 번 올린다. 마감 해제 후 다시 마감되면 이미 있는 카드를 지금 참가자로 다시 그린다
+// (자동 초안이면 바뀐 참가자로 다시 나눈다 — normalizeBoard).
 setCloseHook('내전', async (matchMsgId, match) => {
-  if (match.board?.messageId) return;
-  if ((match.participants?.length ?? 0) < 2) return; // 혼자·빈 내전은 팀을 나눌 게 없다(필요하면 📌 팀 불러오기)
   const client = match.message?.client;
   if (!client) return;
+  if (match.board?.messageId) {
+    await refreshBoard(client, matchMsgId, match);
+    saveNow(client);
+    return;
+  }
+  if ((match.participants?.length ?? 0) < 2) return; // 혼자·빈 내전은 팀을 나눌 게 없다(필요하면 📌 팀 불러오기)
   await postBoard(client, matchMsgId, match);
 });
 
