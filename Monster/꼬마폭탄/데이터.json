@@ -16,6 +16,7 @@
   "lore": "머리 위 도화선을 달고 아장아장 걷는 빨간 폭탄. 불이 붙기 전에 XP 시스템에서 쫓아내야 한다!",
   "baseHp": 7520,
   "damageRate": 1.4,
+  "soloDamageRate": 0.88,
   "rage": {
     "hpRatio": 0.5,
     "damageRate": 1.5

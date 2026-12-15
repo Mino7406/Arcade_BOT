@@ -20,7 +20,7 @@
   "lore": "말랑한 겉껍질 속에 단단한 속살을 품은 초록 점액 덩어리. 이 녀석이 서버를 뒤덮는 동안 XP가 쌓이지 않는다!",
   "baseHp": 4880,
   "damageRate": 1.2,
-  "soloDamageRate": 1.05,
+  "soloDamageRate": 1.22,
   "rage": { "hpRatio": 0.5, "damageRate": 1.5 },
   "sprite": {
     "rows": [
