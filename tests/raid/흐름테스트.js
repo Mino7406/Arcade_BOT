@@ -693,7 +693,12 @@ let ok4;
       const duo = [{ role: 'sword' }, { role: 'archer' }], four = [...duo, { role: 'tank' }, { role: 'healer' }];
       const plain = R.monsterDamageRate({ members: duo, monster: { damageRate: 1 } });
       assert(Math.abs(R.monsterDamageRate({ members: duo, monster: { damageRate: 1, partyDamageRate: { 2: 0.5, 3: 2 } } }) - plain * 0.5) < 1e-9, 'partyDamageRate: 2인이면 2인 배율만 곱함');
-      assert(R.monsterDamageRate({ members: four, monster: { damageRate: 1, partyDamageRate: { 2: 0.5 } } }) === R.monsterDamageRate({ members: four, monster: { damageRate: 1 } }), 'partyDamageRate: 없는 인원은 1'); }
+      assert(R.monsterDamageRate({ members: four, monster: { damageRate: 1, partyDamageRate: { 2: 0.5 } } }) === R.monsterDamageRate({ members: four, monster: { damageRate: 1 } }), 'partyDamageRate: 없는 인원은 1');
+      // soloRoleRate { 역할: 배율 }: 혼자일 때 그 역할이면 더 곱한다(여럿이면 무시)
+      const soloT = [{ role: 'tank' }], soloS = [{ role: 'sword' }];
+      assert(Math.abs(R.monsterDamageRate({ members: soloT, monster: { damageRate: 1, soloRoleRate: { tank: 2 } } }) - R.monsterDamageRate({ members: soloT, monster: { damageRate: 1 } }) * 2) < 1e-9, 'soloRoleRate: 혼자 수호자면 수호자 배율을 곱함');
+      assert(R.monsterDamageRate({ members: soloS, monster: { damageRate: 1, soloRoleRate: { tank: 2 } } }) === R.monsterDamageRate({ members: soloS, monster: { damageRate: 1 } }), 'soloRoleRate: 다른 역할은 1');
+      assert(R.monsterDamageRate({ members: duo, monster: { damageRate: 1, soloRoleRate: { sword: 2 } } }) === plain, 'soloRoleRate: 여럿이면 무시'); }
   }
   // 14-2) 얼음 큐브(Monster-all): 냉기(몬스터 기술로만 쌓이고 녹지 않음 · 서리 숨결은 방어로 막음 · 3중첩 빙결) · 얼음 갑옷
   {

@@ -19,6 +19,7 @@
   "baseHp": 5900,
   "damageRate": 1.38,
   "soloDamageRate": 0.83,
+  "soloRoleRate": { "sword": 0.94, "archer": 0.94, "tank": 1.69, "healer": 1.41 },
   "partyDamageRate": { "2": 0.85, "3": 0.95, "4": 1 },
   "rage": {
     "hpRatio": 0.5,
