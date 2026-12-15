@@ -54,6 +54,7 @@ function monsterProblems(m) {
   if (m.enabled !== undefined && typeof m.enabled !== 'boolean') problems.push('enabled는 true/false');
   if (m.damageRate !== undefined && !(m.damageRate > 0)) problems.push('damageRate는 0보다 큰 숫자');
   if (m.soloDamageRate !== undefined && !(m.soloDamageRate > 0)) problems.push('soloDamageRate는 0보다 큰 숫자');
+  if (m.partyDamageRate !== undefined && !(m.partyDamageRate && typeof m.partyDamageRate === 'object' && Object.entries(m.partyDamageRate).every(([k, v]) => /^[2-4]$/.test(k) && v > 0))) problems.push('partyDamageRate는 { "2"~"4": 0보다 큰 숫자 }');
   const s = m.sprite;
   if (!Array.isArray(s?.rows) || !s.rows.length || !s.palette) problems.push('sprite.rows/palette 없음');
   else {

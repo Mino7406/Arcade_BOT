@@ -18,7 +18,8 @@
   "lore": "나뭇잎 왕관을 쓴 거만한 원숭이 대장. 가슴을 쿵쿵 두드려 부하들을 불러 모아 XP를 털어 간다!",
   "baseHp": 5900,
   "damageRate": 1.38,
-  "soloDamageRate": 0.8,
+  "soloDamageRate": 0.83,
+  "partyDamageRate": { "2": 0.85, "3": 0.95, "4": 1 },
   "rage": {
     "hpRatio": 0.5,
     "damageRate": 1.5

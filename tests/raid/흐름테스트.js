@@ -521,7 +521,7 @@ let ok4;
     turnWith(b, 'sweep', { c0: 'guard', c1: 'attack', c2: 'attack', c3: 'attack' });
     assert(E.getMember(b, 'c0').blocked > 0 && E.getMember(b, 'c1').blocked === 0, '방어 칸: 방어한 사람만 줄인 피해가 쌓임');
     const [sw, , tk, hl] = b.members;
-    const dr = b.monster.damageRate ?? 1; // 몬스터가 셀수록 회복·막은 양도 그만큼 많아진다(기여도는 그만큼 나눔)
+    const dr = (b.monster.damageRate ?? 1) * (b.monster.partyDamageRate?.[4] ?? 1); // 몬스터가 셀수록 회복·막은 양도 그만큼 많아진다(기여도는 그만큼 나눔)
     Object.assign(sw, { damage: 3000, support: 0, revives: 0, protected: 0 });
     Object.assign(hl, { damage: 700, support: Math.round(520 * dr), revives: 0, protected: 0 });
     Object.assign(tk, { damage: 900, support: 0, revives: 0, protected: Math.round(120 * dr) });
@@ -590,7 +590,7 @@ let ok4;
     assert(E.poisonStacks(b, x()) === 2 && E.poisonTurnsLeft(b, x()) === sporeTurns, '독 다시 맞으면 중첩 +1, 남은 턴 새로');
     const before = b.hp; turnWith(b, 'absorb', { x: 'guard', y: 'guard' });
     const ab = mush.moves.absorb;
-    assert(b.lastTurn.poison.x === Math.round(2 * mush.moves.spore.tickDamage * 1.07 * mush.damageRate) && b.lastTurn.monsterHeal === Math.round(b.maxHp * (ab.healRate + ab.healPerStack * 4 * 4 / 2)) && b.hp === before + b.lastTurn.monsterHeal, '독기 흡수: 최대 HP × (healRate + healPerStack × 파티 독 중첩 4 × 4 ÷ 2인)');
+    assert(b.lastTurn.poison.x === Math.round(2 * mush.moves.spore.tickDamage * 1.07 * mush.damageRate * (mush.partyDamageRate?.[2] ?? 1)) && b.lastTurn.monsterHeal === Math.round(b.maxHp * (ab.healRate + ab.healPerStack * 4 * 4 / 2)) && b.hp === before + b.lastTurn.monsterHeal, '독기 흡수: 최대 HP × (healRate + healPerStack × 파티 독 중첩 4 × 4 ÷ 2인)');
     const yBefore = E.poisonStacks(b, y());
     turnWith(b, 'smash', { x: 'attack', y: 'guard' });
     assert(E.poisonStacks(b, x()) === Math.min(mush.moves.smash.maxStacks, mush.moves.smash.stacks) && E.poisonStacks(b, y()) <= yBefore, '필살 포자 대폭발: 방어 안 한 사람만 독 여러 중첩(방어하면 안 걸림)');
@@ -607,7 +607,7 @@ let ok4;
     assert(E.isPowered(b), '공격력 증가: 피해 없는 기술에는 쓰이지 않고 남음');
     turnWith(b, 'attack', { x: 'attack', y: 'attack' });
     const pw = b.lastTurn.powered, hitAmt = Object.values(b.lastTurn.hits)[0];
-    assert(pw === mush.moves.absorb.buffRate && !E.isPowered(b) && hitAmt === Math.round(9 * 1.07 * mush.damageRate * pw), '공격력 증가: 다음 피해 기술 1회 피해 × buffRate 후 사라짐');
+    assert(pw === mush.moves.absorb.buffRate && !E.isPowered(b) && hitAmt === Math.round(9 * 1.07 * mush.damageRate * (mush.partyDamageRate?.[2] ?? 1) * pw), '공격력 증가: 다음 피해 기술 1회 피해 × buffRate 후 사라짐');
 
     // 회복 기술은 두 턴 연속 없음(슬라임 재생 3연속 방지)
     {
@@ -688,6 +688,12 @@ let ok4;
     // 서버 구분 없이 혼자면 1인 HP(기본값 = minParty 1)
     const solo = [{ userId: 's', name: 'S', role: 'sword' }];
     assert(E.createBattle(mush, solo, rng).maxHp === E.createBattle(mush, solo, rng, { minParty: 1 }).maxHp, '혼자면 기본으로 1인 HP(본서버도)');
+    // 몬스터 파일의 partyDamageRate { 인원: 배율 }: 그 인원일 때만 몬스터 피해에 더 곱한다
+    { const R = require(path.join(root, 'handlers/레이드/규칙.js'));
+      const duo = [{ role: 'sword' }, { role: 'archer' }], four = [...duo, { role: 'tank' }, { role: 'healer' }];
+      const plain = R.monsterDamageRate({ members: duo, monster: { damageRate: 1 } });
+      assert(Math.abs(R.monsterDamageRate({ members: duo, monster: { damageRate: 1, partyDamageRate: { 2: 0.5, 3: 2 } } }) - plain * 0.5) < 1e-9, 'partyDamageRate: 2인이면 2인 배율만 곱함');
+      assert(R.monsterDamageRate({ members: four, monster: { damageRate: 1, partyDamageRate: { 2: 0.5 } } }) === R.monsterDamageRate({ members: four, monster: { damageRate: 1 } }), 'partyDamageRate: 없는 인원은 1'); }
   }
   // 14-2) 얼음 큐브(Monster-all): 냉기(몬스터 기술로만 쌓이고 녹지 않음 · 서리 숨결은 방어로 막음 · 3중첩 빙결) · 얼음 갑옷
   {
@@ -990,7 +996,7 @@ let ok4;
       turnWith(null, { x: 'guard', y: 'attack' });
       const boom = bomb.moves[fuse.boom];
       const mid = Math.floor(0.5 * (boom.damage[1] - boom.damage[0] + 1)) + boom.damage[0]; // rng 0.5일 때 피해
-      assert(!b.fuse && b.lastTurn.monsterMoveKey === fuse.boom && b.lastTurn.hits.x === Math.max(1, Math.round(mid * 1.07 * bomb.damageRate * boom.guardRate)) && hpX - M('x').hp === b.lastTurn.hits.x + (b.lastTurn.poison.x || 0) && M('y').hp < M('x').hp && b.turn - 1 === lit + fuse.turns, '대폭발: 방어해도 guardRate만큼만 막음, 카운트다운 끝');
+      assert(!b.fuse && b.lastTurn.monsterMoveKey === fuse.boom && b.lastTurn.hits.x === Math.max(1, Math.round(mid * 1.07 * bomb.damageRate * (bomb.partyDamageRate?.[2] ?? 1) * boom.guardRate)) && hpX - M('x').hp === b.lastTurn.hits.x + (b.lastTurn.poison.x || 0) && M('y').hp < M('x').hp && b.turn - 1 === lit + fuse.turns, '대폭발: 방어해도 guardRate만큼만 막음, 카운트다운 끝');
       assert(['x', 'y'].every(u => M(u).hp <= 0 || (M(u).poisonStatus?.name === '화상' && E.poisonStacks(b, M(u)) >= boom.stacks)) && b.log.join().includes('🔥화상'), '대폭발: 맞은 사람 전원 🔥화상(방어해도 걸림)');
 
       b = E.createBattle(bomb, party, rng);

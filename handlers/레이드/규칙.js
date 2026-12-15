@@ -33,10 +33,12 @@ const PARTY_DAMAGE_RATE = { 1: 0.72, 2: 1.07, 3: 1.28, 4: 1.8 }; // 4인: 치유
 // 몬스터가 주는 피해(기술·독) 배율 = 인원별 배율 × 몬스터 파일의 damageRate(없으면 1).
 // damageRate는 baseHp를 줄여 전투를 짧게 하면서 승률은 그대로 두려고 몬스터마다 맞춘 값.
 // 혼자면 몬스터별 1인 보정(soloDamageRate)과 역할별 1인 보정(ROLES[역할].solo.damageRate)을 더 곱한다.
+// 몬스터 파일의 partyDamageRate { 인원: 배율 }(2~4인)은 그 인원일 때만 더 곱한다 — 몬스터마다 인원별 승률을 따로 맞추는 값.
 function monsterDamageRate(battle) {
-  const solo = battle.members.length === 1;
-  const soloRate = solo ? (battle.monster.soloDamageRate ?? 1) * (ROLES[battle.members[0].role]?.solo?.damageRate ?? 1) : 1;
-  return (PARTY_DAMAGE_RATE[battle.members.length] ?? 1) * (battle.monster.damageRate ?? 1) * soloRate;
+  const n = battle.members.length;
+  const soloRate = n === 1 ? (battle.monster.soloDamageRate ?? 1) * (ROLES[battle.members[0].role]?.solo?.damageRate ?? 1) : 1;
+  const partyRate = battle.monster.partyDamageRate?.[n] ?? 1;
+  return (PARTY_DAMAGE_RATE[n] ?? 1) * (battle.monster.damageRate ?? 1) * soloRate * partyRate;
 }
 const PARTY_BASE_SIZE = 4;       // 몬스터 baseHp가 기준으로 삼는 인원(역할 4종 한 명씩).
 // 인원수별 HP 보정. 목표는 2~4인 모두 약 19~20턴(예전 24턴에서 줄임 — 실측 턴당 혼자 5~7초, 여럿이면 더 걸려 3~5분).
@@ -50,9 +52,10 @@ const HP_MIN_PARTY = 1;
 // 역할은 파티당 한 명씩만 고를 수 있다. 공격력이 낮은 역할일수록 팀을 지키는 스킬을 가진다.
 // hpWeight: 몬스터 HP를 인원에 맞출 때 그 역할 한 명이 늘리는 몫(4종 합 4.0). 딜러가 빠지면 HP도 더 줄어든다.
 // solo: 그 역할로 혼자 할 때만 쓰는 보정 — hpRate(몬스터 HP 배율, 공격이 약하면 낮춰 턴 수를 맞춤) · damageRate(받는 피해 배율).
-//       없으면 1. 목표: 1인(역할 4개 평균) 승률이 같은 몬스터 4인과 같고 약 19턴(tests/raid/밸런스시뮬.js의 1인(역할)·4인 줄).
-//       시뮬 승률 숫자는 실제(유저가 훨씬 잘함)와 다르므로 1인과 4인을 같은 행동 방식으로 비교하는 데만 쓴다.
-//       smart(잘하는 플레이)가 100% 근처가 아니면 smart로, 둘 다 100% 근처면 normal로 맞춘다. 몬스터별 차이는 soloDamageRate.
+//       없으면 1. 수호자·치유사 혼자도 비슷한 턴(약 19턴)에 끝나게 맞춘 값.
+// 밸런스 목표(일반 몬스터): 1~4인 모두 smart(잘하는 플레이) 승률 약 85%(1인은 역할 4개 평균) — tests/raid/밸런스시뮬.js의 smart 줄.
+//   실제 유저는 시뮬 normal보다 훨씬 잘해서(normal 30~40%도 실제 4인은 쉽게 깸) smart로 맞춘다.
+//   몬스터·인원별 차이는 몬스터 파일의 soloDamageRate(1인)·partyDamageRate({인원: 배율}, 2~4인).
 const ROLES = {
   sword: {
     kind: 'sword',

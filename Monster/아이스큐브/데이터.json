@@ -15,7 +15,8 @@
   "lore": "반투명한 얼음 속에 말랑한 얼굴을 품은 네모난 덩어리. 이 녀석이 지나간 자리마다 XP가 꽁꽁 얼어붙는다!",
   "baseHp": 5440,
   "damageRate": 1.18,
-  "soloDamageRate": 1.08,
+  "soloDamageRate": 1.52,
+  "partyDamageRate": { "2": 1.28, "3": 1.43, "4": 1.5 },
   "rage": {
     "hpRatio": 0.5,
     "damageRate": 1.5
