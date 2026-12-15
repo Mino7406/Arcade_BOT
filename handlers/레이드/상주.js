@@ -1,5 +1,5 @@
 // 상주.js — 도주하지 않고 남아 있는 몬스터(raid.persistent)의 규칙과 모집 대기 중 XP 차감(raid.drain).
-// 몬스터 데이터의 raid 블록만 보고 움직인다(지금은 블랙월이 drain, 알바트리온이 persistent 만 씀). 예전에는 레이드/index.js 안에 있었다.
+// 몬스터 데이터의 raid 블록만 보고 움직인다(지금은 블랙월·알바트리온 모두 persistent 만 쓰고 drain 은 쓰는 몬스터가 없음). 예전에는 레이드/index.js 안에 있었다.
 const { deductXpFromAll, isExcludedGuild } = require('../레벨/레벨링');
 const { logSystem } = require('../공통/로그');
 

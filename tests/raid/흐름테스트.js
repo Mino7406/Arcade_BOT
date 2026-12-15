@@ -872,6 +872,13 @@ let ok4;
     const voidM = E.loadMonsters(path.join(root, 'Monster-all')).find(m => m.id === 'void');
     assert(voidM?.theme === 'corrupt' && voidM.raid?.persistent && !voidM.moves.attack.mark && voidM.moves.attack.name === '데이터 크래시', '??? 몬스터를 불러옴(평타 없이 데이터 크래시가 기본 키, 오염 테마)');
     if (voidM) {
+      // 고난이도(hard)는 인원과 상관없이 항상 4인 난이도(HP·피해 배율)
+      { const R = require(path.join(root, 'handlers/레이드/규칙.js'));
+        const solo = [{ userId: 's', name: 'S', role: 'sword' }];
+        const four = E.ROLE_ORDER.map((role, i) => ({ userId: 'f' + i, name: 'F' + i, role }));
+        const b1 = E.createBattle(voidM, solo, () => 0.5), b4 = E.createBattle(voidM, four, () => 0.5);
+        assert(b1.maxHp === E.createBattle(voidM, solo, () => 0.5, { minParty: 4 }).maxHp && b1.hpSmallRate === (R.SMALL_PARTY_HP_RATE[4] ?? 1) && b1.hpWeight === R.ROLES.sword.hpWeight + 3, '고난이도: 혼자여도 4인 기준 HP');
+        assert(R.monsterDamageRate(b1) === R.monsterDamageRate(b4), '고난이도: 혼자여도 4인 피해 배율(1인 보정 없음)'); }
       const party = [{ userId: 'x', name: 'X', role: 'sword' }, { userId: 'y', name: 'Y', role: 'healer' }];
       const mk = () => { const b = E.createBattle(voidM, party, () => 0.5); b.intent = 'attack'; return b; };
       // 오류: 고른 행동(공격)이 다른 행동으로 바뀐다
@@ -1161,10 +1168,17 @@ let ok4;
     }
     assert(!lv.isRaidXpFrozen() && !mod.isPlaygroundPaused('gMain'), '전멸 후 XP 정지 해제');
 
-    // (마) ??? 남아 있는 몬스터: 모집 마감 없음 · 대기 XP 분당 12~18 차감(5초 단위로 쪼갬) · 패배해도 도주 안 함(-200) · 승리 보상(MVP +아이템)
+    // (마) ??? 남아 있는 몬스터: 모집 마감 없음 · 대기 XP 차감 없음(알바트리온처럼) · 패배해도 도주 안 함(-200) · 승리 보상(MVP +아이템) · 주말 자동 출현
     {
       const voidM = E.loadMonsters(path.join(root, 'Monster-all')).find(m => m.id === 'void');
-      E.MONSTERS.push(voidM); // 테스트용 Monster 폴더엔 슬라임만 있어 잠깐 등록한다
+      E.HARD_MONSTERS.push(voidM); // 테스트용 Monster 폴더엔 슬라임만 있어 잠깐 등록한다(일반 후보 MONSTERS 에는 주말 확인 뒤에 넣는다)
+      { // 주말(금요일 저녁 시간대 ~ 일요일 시간대, 한국 시간) 자동 출현은 고난이도, 그 밖은 일반 몬스터. 새벽(시간대가 넘어가는 때)은 전날 시간대
+        const kst = (mo, d, h) => Date.UTC(2026, mo - 1, d, h) - 9 * 3600_000; // 2026-12-17 목 · 18 금 · 19 토 · 20 일 · 21 월
+        const pick = mod.pickAutoMonsterId;
+        assert([kst(12, 18, 20), kst(12, 19, 3), kst(12, 19, 15), kst(12, 20, 23), kst(12, 21, 2)].every(t => pick(t) === 'void'), '주말 자동 출현(금 저녁 ~ 일 시간대)은 고난이도');
+        assert([kst(12, 17, 20), kst(12, 18, 2), kst(12, 21, 20)].every(t => [0, 1, 2, 3, 4, 5].every(() => pick(t) !== 'void')), '평일(목 저녁·목 밤에 이어진 금 새벽·월 저녁) 자동 출현은 일반 몬스터');
+      }
+      E.MONSTERS.push(voidM);
       const gw = require(path.join(root, 'handlers/게임/아이템.js'));
       const ht = require(path.join(root, 'handlers/게임/아이템.js'));
       const realNow = Date.now;
@@ -1180,19 +1194,18 @@ let ok4;
         const mV = raidMsg();
         const t0 = mV ? textOf(mV) : '';
         assert(!errV && lv.isRaidXpFrozen(), '??? 출현 → XP 정지');
-        assert(t0.includes('⚠️') && t0.includes('지금까지 잃은 XP :** ' + '`-0.0 XP`') && !/## ⏳ \d\d:\d\d:\d\d/.test(t0) && t0.includes('패배 0회') && t0.includes('보상** : +1000 XP') && !t0.includes('MVP는 여기에'), '??? 모집 화면: 전용 문구 · 잃은 XP · 깨진 시계(남은 시간 없음) · 보상은 +1000 XP · 해킹 툴 1개');
+        assert(t0.includes('⚠️') && t0.includes('지금까지 잃은 XP :** ' + '`-0.0 XP`') && !/## ⏳ \d\d:\d\d:\d\d/.test(t0) && t0.includes('패배 0회') && t0.includes('보상** : +1000 XP') && !t0.includes('MVP는 여기에') && !t0.includes('기다리는 동안'), '??? 모집 화면: 전용 문구 · 잃은 XP · 깨진 시계(남은 시간 없음) · 보상은 +1000 XP · 해킹 툴 1개');
         await runTimers(); await settle();
         assert(mod.getRaidStatus('gMain').active && mod.getRaidStatus('gMain').monsterName === '블랙월 AI', '모집 시간이 지나도 도주하지 않음(마감 타이머 없음)');
-        // 대기 차감: 10분 흐른 것으로 하고 틱 → 분당 12~18 XP × 10분 = -120~-180(소수점은 이월되므로 119 이상)
-        const v1a = lv.getXp('gMain', 'v1'), v2a = lv.getXp('gMain', 'v2');
+        // 대기 차감 없음: 10분 흘러도 아무도 XP가 줄지 않는다
+        const v1a = lv.getXp('gMain', 'v1'), v2a = lv.getXp('gMain', 'v2'), v3a = lv.getXp('gMain', 'v3');
         await at(10 * 60_000, async () => { await runTimers(); await settle(); });
-        const lost10 = v1a - lv.getXp('gMain', 'v1');
-        assert(lost10 >= 119 && lost10 <= 180 && lv.getXp('gMain', 'v2') === Math.max(0, v2a - lost10), `대기 10분 → 모든 유저 같은 양 -${lost10} XP(분당 12~18, 약 120~180 범위)`);
-        assert(lv.getXp('gMain', 'v3') === lv.xpForLevelStart(10) && lv.levelFromXp(lv.getXp('gMain', 'v3')).level === 10, `대기 차감은 지금 레벨 시작점에서 멈춤(v3 4700 → ${lv.getXp('gMain', 'v3')}, Lv.10 유지)`);
-        assert(textOf(raidMsg()).includes('지금까지 잃은 XP :** ' + '`-' + lost10 + '.') && !textOf(raidMsg()).includes('도주하지 않아요'), '대기창에 지금까지 잃은 XP 표시(차감 속도·도주 안내 문구는 없음)');
+        assert(lv.getXp('gMain', 'v1') === v1a && lv.getXp('gMain', 'v2') === v2a && lv.getXp('gMain', 'v3') === v3a, '대기 10분 → XP 차감 없음');
+        assert(textOf(raidMsg()).includes('지금까지 잃은 XP :** ' + '`-0.0 XP`'), '대기창 잃은 XP는 그대로 0');
         // 전투 시작(차감 멈춤) → 시간 초과 패배 → 도주하지 않고 다시 모집 + 모든 유저 -200
         await press(mod, raidMsg(), '11', 'raid:role:sword'); await press(mod, raidMsg(), '12', 'raid:role:archer');
-        await press(mod, raidMsg(), '11', 'raid:start'); await settle();
+        const stV = await press(mod, raidMsg(), '11', 'raid:start'); await settle();
+        assert(pText(stV.replied).includes('2명이에요') && pText(stV.replied).includes('4인 난이도'), '고난이도 바로 시작 확인 창: 4인 난이도로 진행');
         { const y = fakeInteraction('11', 'raid:solo:yes'); y.guildId = raidMsg().guildId; y.deleteReply = async () => {}; await mod.handleRaidButton(y); await flushRender(); await settle(); } // 2명이라 확인 창 → 시작
         assert(textOf(raidMsg()).includes('TURN 1'), '??? 전투 시작');
         const v1b = lv.getXp('gMain', 'v1'), v2b = lv.getXp('gMain', 'v2');
@@ -1202,7 +1215,7 @@ let ok4;
         assert(mod.getRaidStatus('gMain').active && mod.getRaidStatus('gMain').phase === 'recruit' && sv().phase === 'recruit' && sv().defeatStacks === 1 && sv().party.length === 0 && sv().battle === undefined, '패배해도 도주하지 않고 다시 모집으로(패배 1회, 파티·전투 초기화)');
         assert(lv.getXp('gMain', 'v1') === v1b - 200 && lv.getXp('gMain', 'v2') === Math.max(0, v2b - 200), '패배 1회 → 모든 유저 -200 XP(고정)');
         assert(lv.getXp('gMain', 'v3') === lv.xpForLevelStart(10), '패배 차감도 레벨 시작점에 붙은 유저는 더 깎지 않음(v3 Lv.10 유지)');
-        assert(Math.round(sv().lostPerUser) === lost10 + 200 && lv.isRaidXpFrozen(), '잃은 XP는 대기 + 패배 -200, XP 정지는 그대로');
+        assert(Math.round(sv().lostPerUser) === 200 && lv.isRaidXpFrozen(), '잃은 XP는 패배 -200만, XP 정지는 그대로');
         const notes = [...chV.msgs.values()].map(m => (m.last ? noteText(m.last) : '')).filter(Boolean);
         assert(notes.some(c => c.includes('패배 1회') && c.includes('200 XP') && c.includes('도주하지 않았습니다')), '패배 채널 안내(도주하지 않음)');
         await mod.forceEndRaid('gMain'); await settle();

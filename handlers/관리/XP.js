@@ -190,7 +190,7 @@ function chunkRows(buttons) {
   return rows;
 }
 
-const HARD_NOTE = '**🔥 고난이도**\n-# 무작위·자동 출현에는 나오지 않고, 직접 고를 때만 나와요.';
+const HARD_NOTE = '**🔥 고난이도**\n-# 평일엔 나오지 않고, 주말(금 저녁~일) 자동 출현과 직접 고를 때 나와요. 인원과 상관없이 4인 난이도예요.';
 
 // 👾 레이드 소환 → 몬스터 고르기: 🎲 무작위 + 일반 몬스터 버튼(한 줄에 5개씩), 구분선 아래 고난이도, 맨 아래 돌아가기.
 function buildRaidPickView(guildId, notice) {

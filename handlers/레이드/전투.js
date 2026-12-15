@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { PLAYER_MAX_HP, POTIONS_PER_BATTLE, POTION_HEAL, GUARD_DAMAGE_RATE, TAUNT_DAMAGE_RATE, TAUNT_REFLECT, HEALER_HEAL, monsterDamageRate, PARTY_BASE_SIZE, SMALL_PARTY_HP_RATE, HP_MIN_PARTY, ROLES, ROLE_ORDER, ROLE_SETS, rolesOfMonster, roleTitle, FROST_RATE, ACTIONS } = require('./규칙');
+const { PLAYER_MAX_HP, POTIONS_PER_BATTLE, POTION_HEAL, GUARD_DAMAGE_RATE, TAUNT_DAMAGE_RATE, TAUNT_REFLECT, HEALER_HEAL, monsterDamageRate, difficultySize, PARTY_BASE_SIZE, SMALL_PARTY_HP_RATE, HP_MIN_PARTY, ROLES, ROLE_ORDER, ROLE_SETS, rolesOfMonster, roleTitle, FROST_RATE, ACTIONS } = require('./규칙');
 const { MOVE_FX, SUMMON_COOLDOWN, moveFx, monsterProblems, loadMonsters, findMonsterExport, monsterModule, ALL_MONSTERS, MONSTERS, HARD_MONSTERS, INTENT_WEIGHTS, alatOf } = require('./몬스터');
 const { getMember, aliveMembers, isStunned, slowTurnsLeft, isShielded, isPowered, poisonTurnsLeft, poisonStacks, poisonDamage, isConfused, isFeared, isPhased, isErrored, errorTurnsLeft, isVulnerable, vulnTurnsLeft, applyDigital, isDoomed, isStenched, stenchTurnsLeft, minionsAlive, isWeak, weakTurnsLeft, isIntentHidden, isWarnIntent, telegraphText, objectJosa, assignMarks, markTargets, partyPoisonStacks, chillStacks, partyChillStacks } = require('./상태');
 
@@ -135,7 +135,7 @@ function pickNextIntent(battle, rng) {
 // party: [{ userId, name, role }]
 // minParty: HP를 맞출 최소 인원(기본 HP_MIN_PARTY = 1, 실제 인원대로). 시뮬·테스트에서 인원을 고정할 때만 넘긴다.
 function createBattle(monster, party, rng = Math.random, { minParty = HP_MIN_PARTY, boss = null } = {}) {
-  const counted = Math.max(party.length, minParty);
+  const counted = Math.max(party.length, minParty, difficultySize(monster, 0)); // 고난이도는 항상 4인 기준 HP
   const weight = party.reduce((sum, p) => sum + ROLES[p.role].hpWeight, 0) + (counted - party.length) * 1.0;
   // 혼자면 역할별 1인 HP 보정(ROLES[역할].solo.hpRate)을 더 곱한다 — 공격이 약한 수호자·치유사도 비슷한 턴에 끝나게.
   const soloHpRate = party.length === 1 && counted === 1 ? (ROLES[party[0].role]?.solo?.hpRate ?? 1) : 1;

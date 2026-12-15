@@ -34,8 +34,11 @@ const PARTY_DAMAGE_RATE = { 1: 0.72, 2: 1.07, 3: 1.28, 4: 1.8 }; // 4인: 치유
 // damageRate는 baseHp를 줄여 전투를 짧게 하면서 승률은 그대로 두려고 몬스터마다 맞춘 값.
 // 혼자면 몬스터별 1인 보정(soloDamageRate)과 역할별 1인 보정(ROLES[역할].solo.damageRate)을 더 곱한다.
 // 몬스터 파일의 partyDamageRate { 인원: 배율 }(2~4인)은 그 인원일 때만 더 곱한다 — 몬스터마다 인원별 승률을 따로 맞추는 값.
+// 고난이도 몬스터(hard)는 인원과 상관없이 항상 4인 난이도(HP·피해 배율 모두 4인 기준, 1인 보정 없음).
+const HARD_PARTY_SIZE = 4;
+const difficultySize = (monster, n) => (monster?.hard ? HARD_PARTY_SIZE : n);
 function monsterDamageRate(battle) {
-  const n = battle.members.length;
+  const n = difficultySize(battle.monster, battle.members.length);
   const role = n === 1 ? battle.members[0].role : null; // 혼자일 때만: 몬스터 1인 배율 × 역할 공통 보정 × 몬스터별 역할 보정(soloRoleRate)
   const soloRate = n === 1 ? (battle.monster.soloDamageRate ?? 1) * (ROLES[role]?.solo?.damageRate ?? 1) * (battle.monster.soloRoleRate?.[role] ?? 1) : 1;
   const partyRate = battle.monster.partyDamageRate?.[n] ?? 1;
@@ -107,7 +110,7 @@ module.exports = {
   TAUNT_REFLECT,
   HEALER_HEAL,
   PARTY_DAMAGE_RATE,
-  monsterDamageRate,
+  monsterDamageRate, HARD_PARTY_SIZE, difficultySize,
   PARTY_BASE_SIZE,
   SMALL_PARTY_HP_RATE,
   HP_MIN_PARTY,

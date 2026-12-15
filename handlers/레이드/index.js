@@ -27,6 +27,7 @@ const { KST_OFFSET_MS } = require('../공통/시간');
 const { GUILD_ID, PLAYGROUND_CHANNEL_ID, ADMIN_IDS } = require('../../config');
 const { logSystem, logError, userLabel } = require('../공통/로그');
 const { raidRules, isPersistent, lostShown, waitedNow, drainTick } = require('./상주');
+const { difficultySize } = require('./규칙');
 const { card, payload: cardPayload, notice } = require('../공통/카드');
 const { writeJsonIfChanged } = require('../공통/저장');
 const { grantHackTool, HACK_TOOL_NAME, hackToolWith, hackToolEmoji } = require('../게임/아이템');
@@ -134,12 +135,25 @@ function randomTimeInWindow(dayStartUtc) {
 // 다음 자동 출현 몬스터는 일정을 잡을 때 등록된 몬스터 중 무작위로 미리 정한다(/관리 → XP 관리에 '다음 몬스터'로 보이고 바꿀 수 있게).
 const randomPool = () => MONSTERS.filter(m => !m.testOnly); // 시험 중(testOnly)인 몬스터는 무작위·자동 출현에서 뺀다(관리자가 직접 고를 때만)
 const randomMonsterId = () => { const pool = randomPool(); return pool.length ? pool[Math.floor(Math.random() * pool.length)].id : null; };
+// 주말(금요일 저녁 시간대 ~ 일요일 시간대) 자동 출현은 고난이도 몬스터 중에서 뽑는다. 새벽(다음 날 05시 전)은 전날 시간대로 본다.
+const WEEKEND_DAYS = [5, 6, 0]; // 금 · 토 · 일 (KST)
+const isWeekendSpawn = (epochMs) => WEEKEND_DAYS.includes(new Date(epochMs + KST_OFFSET_MS - 5 * 3600_000).getUTCDay());
+const hardPool = () => HARD_MONSTERS.filter(m => !m.testOnly);
+function pickAutoMonsterId(epochMs) {
+  const pool = isWeekendSpawn(epochMs) ? hardPool() : [];
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)].id : randomMonsterId(); // 고난이도가 없으면 일반 몬스터
+}
+// 출현 시각이 바뀌어 주말/평일이 달라졌으면 그에 맞게 몬스터를 다시 뽑는다(같으면 관리자가 고른 몬스터 유지)
+function fitMonsterToTime() {
+  const cur = [...MONSTERS, ...HARD_MONSTERS].find(m => m.id === state.nextMonsterId);
+  if (!cur || !!cur.hard !== (isWeekendSpawn(state.nextSpawnAt) && hardPool().length > 0)) state.nextMonsterId = pickAutoMonsterId(state.nextSpawnAt);
+}
 const validMonsterId = (id) => ([...MONSTERS, ...HARD_MONSTERS].some(m => m.id === id) ? id : null); // 고난이도도 관리자가 직접 고르면 유효
 function scheduleNextSpawn(fromMs = Date.now()) {
   const [minDays, maxDays] = SPAWN_INTERVAL_DAYS;
   const days = minDays + Math.floor(Math.random() * (maxDays - minDays + 1));
   state.nextSpawnAt = randomTimeInWindow(kstDayStartUtc(fromMs, days));
-  state.nextMonsterId = randomMonsterId();
+  state.nextMonsterId = pickAutoMonsterId(state.nextSpawnAt);
   saveState(state);
 }
 // 봇이 꺼져 있던 사이 출현 시각을 한참 넘겼으면(새벽에 켜지는 등) 그 자리에서 바로 띄우지 않고
@@ -151,6 +165,7 @@ function rescheduleOverdue(now = Date.now()) {
     if (now < end - 30 * 60_000) {
       const from = Math.max(now, start);
       state.nextSpawnAt = from + Math.floor(Math.random() * (end - from));
+      fitMonsterToTime();
       saveState(state);
       return;
     }
@@ -255,7 +270,7 @@ async function recruitView(r, { redraw = true } = {}) {
   }
   // XP 시스템이 고장 나 멈췄다는 걸 그림 바로 아래 큰 제목으로 강조해 참가 동기를 준다
   // (레벨 시스템이 없는 테스트 서버에서도 문구는 보여줌)
-  if (isPersistent(r) && !raidRules(r).drain) { // 대기 중 XP 차감이 없는 남아 있는 몬스터(알바트리온): 몇 번이든 다시 도전
+  if (isPersistent(r) && m.theme !== 'corrupt') { // 남아 있는 몬스터(알바트리온): 몇 번이든 다시 도전
     const pen = raidRules(r).defeatPenaltyXp ?? 0;
     sections.push({
       text: `>>> ## ⚠️ 천재지변 출현\n` +
@@ -267,11 +282,11 @@ async function recruitView(r, { redraw = true } = {}) {
       text: `**파티 ${r.party.length} / ${PARTY_MAX}** · 속성 버튼을 눌러 참가하세요\n` +
         '-# 각 속성에 맞춰 공격해야 **억제 성공률**이 올라가요',
     });
-  } else if (isPersistent(r)) {
+  } else if (isPersistent(r)) { // 오염 테마(블랙월)
     const rules = raidRules(r);
     sections.push({ // 알바트리온과 같은 구성: 제목 + 작은 안내 / 시간·손실 / 패배 / 파티 (설명 문장은 줄이고, 줄바꿈이 생기는 줄은 구역을 나눈다)
       text: `>>> ## ⚠️ ${glitchStr('XP 시스템 오류', 0.15, 1)}\n` +
-        '-# ' + glitchStr('토벌할 때까지 XP 지급 정지는 풀리지 않아요 · 기다리는 동안 모두의 XP가 계속 줄어요', 0.04, 4), // 서식(-#)은 깨지지 않게 문장에만 효과
+        '-# ' + glitchStr('토벌할 때까지 XP 지급 정지는 풀리지 않아요', 0.04, 4), // 서식(-#)은 깨지지 않게 문장에만 효과
     });
     sections.push({
       text: `## ⏳ \`${glitchClock()}\` ░${glitchStr('TIME_ERR', 0.3, 5)}\n` +
@@ -505,7 +520,7 @@ function buildEndNoticePayload({ kind, xp, details = [], stacks, lost, defeatHea
     header: defeat && defeatHeader ? defeatHeader : defeat && !(xp > 0) ? '파티가 쓰러졌습니다... 다시 도전하세요!' : defeat ? `모든 유저의 **${xp} XP**를 잃어버렸습니다...` : penalty ? `모든 유저의 **${xp} XP**를 잃어버렸습니다...` : 'XP 시스템이 복구되었습니다.',
     headerLevel: 3,
     blocks: defeat && !(xp > 0) ? [{ text: '-# 몬스터는 도주하지 않았습니다. 새 파티를 모아 다시 도전할 수 있어요.' }] : defeat && defeatHeader ? [{ text: `모든 유저의 **${xp} XP**를 잃어버렸습니다...` }, ...detailBlocks, { text: `📉 **지금까지 1인당 잃은 XP :** -${(lost ?? 0).toLocaleString()} XP
--# 몬스터는 도주하지 않았습니다. 새 파티를 모아 다시 도전할 수 있어요.` }] : defeat ? [...detailBlocks, { text: `📉 **지금까지 1인당 잃은 XP :** -${(lost ?? 0).toLocaleString()} XP\n-# 몬스터는 도주하지 않았습니다. 다시 도전할 때까지 XP가 계속 줄어요.` }] : detailBlocks,
+-# 몬스터는 도주하지 않았습니다. 새 파티를 모아 다시 도전할 수 있어요.` }] : defeat ? [...detailBlocks, { text: `📉 **지금까지 1인당 잃은 XP :** -${(lost ?? 0).toLocaleString()} XP\n-# 몬스터는 도주하지 않았습니다. 새 파티를 모아 다시 도전할 수 있어요.` }] : detailBlocks,
   }));
 }
 // 이름 끝 글자 받침에 따라 '이'/'가'를 고른다(한글이 아니면 '이(가)')
@@ -846,7 +861,7 @@ function startCountdown(r) {
 async function spawnRaid(client, channel, { forced = false, monsterId = null } = {}) {
   if (raids.has(channel.guildId)) return '이 서버에 이미 진행 중인 레이드가 있어요.';
   if (!MONSTERS.length) return '등록된 몬스터가 없어요. Monster 폴더의 JSON 파일과 콘솔 오류를 확인하세요.';
-  // 고난이도(???)는 관리자가 직접 고를 때만 소환된다(서버 무관 · 무작위·자동 출현은 제외)
+  // 고난이도는 무작위 소환에서 빠진다(관리자 직접 선택 · 주말 자동 출현으로만)
   const monster = monsterId
     ? (MONSTERS.find(m => m.id === monsterId) ?? ALL_MONSTERS.find(m => m.id === monsterId))
     : randomPool()[Math.floor(Math.random() * randomPool().length)];
@@ -1182,7 +1197,7 @@ async function handleRaidButton(interaction) {
       // 자리가 덜 찼으면(일반 레이드 1~3명) 인원·난이도를 본인에게만 한 번 더 알리고 묻는다. 확인 버튼을 누르면 그때 인원으로 시작한다.
       const n = r.party.length;
       if (n < rolesOfMonster(r.monster).length) {
-        await interaction.reply(notice(`👥 **지금 파티에 ${n}명이에요.**\n이대로 시작할까요? 모집 시간이 남아 있으면 더 기다릴 수도 있어요.\n-# ${n}인 난이도로 진행돼요.`, {
+        await interaction.reply(notice(`👥 **지금 파티에 ${n}명이에요.**\n이대로 시작할까요? 모집 시간이 남아 있으면 더 기다릴 수도 있어요.\n-# ${difficultySize(r.monster, n)}인 난이도로 진행돼요.`, {
           ephemeral: true,
           rows: [new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId('raid:solo:yes').setEmoji('⚔️').setLabel(`${n}명으로 시작`).setStyle(ButtonStyle.Success),
@@ -1440,7 +1455,7 @@ function startRaidScheduler(client) {
   else {
     if (Date.now() - state.nextSpawnAt > 60 * 60_000) rescheduleOverdue();
     // 예전 기록(다음 몬스터 없음)이거나 그 몬스터 파일이 빠졌으면 무작위로 다시 정한다
-    if (!validMonsterId(state.nextMonsterId)) { state.nextMonsterId = randomMonsterId(); saveState(state); }
+    if (!validMonsterId(state.nextMonsterId)) { state.nextMonsterId = pickAutoMonsterId(state.nextSpawnAt); saveState(state); }
   }
   setInterval(() => {
     if (!state.autoSpawn || !state.nextSpawnAt || Date.now() < state.nextSpawnAt) return;
@@ -1485,6 +1500,7 @@ function setNextSpawnAt(epochMs, now = Date.now()) {
   if (!Number.isFinite(epochMs) || epochMs <= now) return '지금보다 뒤의 시각을 적어 주세요.';
   if (epochMs - now > MAX_MANUAL_SPAWN_AHEAD_DAYS * 86400_000) return `${MAX_MANUAL_SPAWN_AHEAD_DAYS}일 안쪽으로만 정할 수 있어요.`;
   state.nextSpawnAt = epochMs;
+  fitMonsterToTime();
   saveState(state);
   return null;
 }
@@ -1493,7 +1509,7 @@ function setNextSpawnAt(epochMs, now = Date.now()) {
 // 실패하면 이유 문자열, 성공하면 null. 출현 뒤 그다음 몬스터는 평소처럼 무작위로 다시 정해진다.
 function setNextMonster(monsterId) {
   if (!state.autoSpawn) return '자동 출현이 중지돼 있어요. 먼저 가동해 주세요.';
-  const id = monsterId === 'random' ? randomMonsterId() : validMonsterId(monsterId);
+  const id = monsterId === 'random' ? pickAutoMonsterId(state.nextSpawnAt) : validMonsterId(monsterId);
   if (!id) return '그 몬스터를 찾을 수 없어요. 다시 골라 주세요.';
   state.nextMonsterId = id;
   saveState(state);
@@ -1533,6 +1549,7 @@ async function forceEndRaid(guildId) {
 }
 
 module.exports = {
+  pickAutoMonsterId,
   handleRaidButton,
   startRaidScheduler,
   isPlaygroundPaused,
