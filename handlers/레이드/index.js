@@ -1182,16 +1182,10 @@ async function handleRaidButton(interaction) {
       // 자리가 덜 찼으면(일반 레이드 1~3명) 인원·난이도를 본인에게만 한 번 더 알리고 묻는다. 확인 버튼을 누르면 그때 인원으로 시작한다.
       const n = r.party.length;
       if (n < rolesOfMonster(r.monster).length) {
-        const self = n === 1 && r.party[0].userId === userId;
-        const text = n === 1
-          ? (self
-            ? '🙋 **지금 파티에 혼자예요.**\n정말 혼자 시작할까요? 도와줄 동료 없이 혼자 싸워야 해요.'
-            : `🙋 **지금 파티에 1명뿐이에요.**\n정말 이대로 시작할까요? **${r.party[0].name}**님이 동료 없이 혼자 싸워야 해요.`)
-          : `👥 **지금 파티에 ${n}명이에요.**\n이대로 시작할까요? 모집 시간이 남아 있으면 더 기다릴 수도 있어요.`;
-        await interaction.reply(notice(`${text}\n-# ${n}인 난이도로 진행돼요.`, {
+        await interaction.reply(notice(`👥 **지금 파티에 ${n}명이에요.**\n이대로 시작할까요? 모집 시간이 남아 있으면 더 기다릴 수도 있어요.\n-# ${n}인 난이도로 진행돼요.`, {
           ephemeral: true,
           rows: [new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId('raid:solo:yes').setEmoji('⚔️').setLabel(self ? '혼자 시작' : `${n}명으로 시작`).setStyle(ButtonStyle.Danger),
+            new ButtonBuilder().setCustomId('raid:solo:yes').setEmoji('⚔️').setLabel(`${n}명으로 시작`).setStyle(ButtonStyle.Success),
             new ButtonBuilder().setCustomId('raid:solo:no').setLabel('취소').setStyle(ButtonStyle.Secondary),
           )],
         }));
