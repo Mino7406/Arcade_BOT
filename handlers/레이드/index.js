@@ -929,8 +929,8 @@ function startBattle(r, { by = null } = {}) {
   r.party.sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role)); // 화면에 역할 순서대로
   const mention = r.party.map(p => p.userId).filter(id => id !== by);
   r.startMention = mention.length ? mention : null;
-  // 본서버는 혼자여도 2인 HP(HP_MIN_PARTY), 테스트 서버는 혼자 끝까지 시험할 수 있게 1인 HP부터
-  r.battle = createBattle(r.monster, r.party, Math.random, { minParty: isExcludedGuild(r.guildId) ? 1 : undefined, boss: r.boss });
+  // 서버 구분 없이 실제 인원대로 HP(혼자면 1인 난이도)
+  r.battle = createBattle(r.monster, r.party, Math.random, { boss: r.boss });
   r.battleStartedAt = Date.now(); // 종료 화면의 '걸린 시간'용
   r.battleEndsAt = r.battleStartedAt + BATTLE_LIMIT_MS;
   armTurnTimer(r);

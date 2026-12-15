@@ -32,17 +32,16 @@ const PARTY_DAMAGE_RATE = { 1: 1.35, 2: 1.07, 3: 1.28, 4: 1.8 }; // 4인: 치유
 // 몬스터가 주는 피해(기술·독) 배율 = 인원별 배율 × 몬스터 파일의 damageRate(없으면 1).
 // damageRate는 baseHp를 줄여 전투를 짧게 하면서 승률은 그대로 두려고 몬스터마다 맞춘 값.
 function monsterDamageRate(battle) {
-  return (PARTY_DAMAGE_RATE[battle.members.length] ?? 1) * (battle.monster.damageRate ?? 1) * (battle.members.length === 1 ? (battle.monster.soloDamageRate ?? 1) : 1); // soloDamageRate: 1인(테스트 서버 전용) 보정
+  return (PARTY_DAMAGE_RATE[battle.members.length] ?? 1) * (battle.monster.damageRate ?? 1) * (battle.members.length === 1 ? (battle.monster.soloDamageRate ?? 1) : 1); // soloDamageRate: 1인 전용 몬스터별 보정
 }
 const PARTY_BASE_SIZE = 4;       // 몬스터 baseHp가 기준으로 삼는 인원(역할 4종 한 명씩).
 // 인원수별 HP 보정. 목표는 2~4인 모두 약 19~20턴(예전 24턴에서 줄임 — 실측 턴당 혼자 5~7초, 여럿이면 더 걸려 3~5분).
 // (몬스터 재생·보호막과 파티 점액·기절까지 넣은 상태로 맞춘 값 — tests/raid/밸런스시뮬.js)
 // 수호자·치유사는 피해가 적어 인원이 줄어도 턴 수가 크게 안 줄기 때문에 2·3인은 HP를 오히려 늘린다.
-// 1인은 테스트 서버 전용(혼자 시작해도 끝까지 시험해 볼 수 있게 — createBattle의 minParty 1)이라 짧게 둔다.
+// 1인은 혼자 시작한 레이드(서버 구분 없음)용 — 1인 HP·1인 피해 배율로 따로 맞춘다.
 const SMALL_PARTY_HP_RATE = { 1: 0.75, 2: 1.25, 3: 1.1 };
-// HP를 맞출 때 기준으로 삼는 최소 인원. 정식 개시 설정으로 2 — 혼자 시작해도 2인 기준 HP(빈 자리는 평균 가중치 1.0으로 채움).
-// 테스트 서버만 레이드.js가 minParty 1을 넘겨 혼자일 때 1인 기준 HP(짧음)로 시험한다.
-const HP_MIN_PARTY = 2;
+// HP를 맞출 때 기준으로 삼는 최소 인원. 1이면 실제 인원대로(혼자면 1인 HP). 더 크게 주면 빈 자리는 평균 가중치 1.0으로 채운다.
+const HP_MIN_PARTY = 1;
 
 // 역할은 파티당 한 명씩만 고를 수 있다. 공격력이 낮은 역할일수록 팀을 지키는 스킬을 가진다.
 // hpWeight: 몬스터 HP를 인원에 맞출 때 그 역할 한 명이 늘리는 몫(4종 합 4.0). 딜러가 빠지면 HP도 더 줄어든다.

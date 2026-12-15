@@ -653,9 +653,9 @@ let ok4;
     for (const m of b.members) m.hp = 1;
     assert(turnWith(b, 'attack', { x: 'guard', y: 'guard' }) === 'wipe' && !b.lastTurn.monsterMove, '독으로 전원 쓰러지면 바로 전멸');
 
-    // 테스트 서버: 혼자면 1인 HP(본서버는 2인 HP부터)
+    // 서버 구분 없이 혼자면 1인 HP(기본값 = minParty 1)
     const solo = [{ userId: 's', name: 'S', role: 'sword' }];
-    assert(E.createBattle(mush, solo, rng, { minParty: 1 }).maxHp < E.createBattle(mush, solo, rng).maxHp, '테스트 서버(minParty 1)는 혼자일 때 1인 HP, 기본은 2인 HP');
+    assert(E.createBattle(mush, solo, rng).maxHp === E.createBattle(mush, solo, rng, { minParty: 1 }).maxHp, '혼자면 기본으로 1인 HP(본서버도)');
   }
   // 14-2) 얼음 큐브(Monster-all): 냉기(몬스터 기술로만 쌓이고 녹지 않음 · 서리 숨결은 방어로 막음 · 3중첩 빙결) · 얼음 갑옷
   {

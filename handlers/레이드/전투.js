@@ -133,7 +133,7 @@ function pickNextIntent(battle, rng) {
 }
 
 // party: [{ userId, name, role }]
-// minParty: HP를 맞출 최소 인원(기본 HP_MIN_PARTY). 테스트 서버는 1을 넘겨 혼자서도 1인 HP로 끝까지 시험할 수 있게 한다.
+// minParty: HP를 맞출 최소 인원(기본 HP_MIN_PARTY = 1, 실제 인원대로). 시뮬·테스트에서 인원을 고정할 때만 넘긴다.
 function createBattle(monster, party, rng = Math.random, { minParty = HP_MIN_PARTY, boss = null } = {}) {
   const counted = Math.max(party.length, minParty);
   const weight = party.reduce((sum, p) => sum + ROLES[p.role].hpWeight, 0) + (counted - party.length) * 1.0;
