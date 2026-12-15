@@ -1205,7 +1205,7 @@ let ok4;
         // 전투 시작(차감 멈춤) → 시간 초과 패배 → 도주하지 않고 다시 모집 + 모든 유저 -200
         await press(mod, raidMsg(), '11', 'raid:role:sword'); await press(mod, raidMsg(), '12', 'raid:role:archer');
         const stV = await press(mod, raidMsg(), '11', 'raid:start'); await settle();
-        assert(pText(stV.replied).includes('2명이에요') && pText(stV.replied).includes('4인 난이도'), '고난이도 바로 시작 확인 창: 4인 난이도로 진행');
+        assert(pText(stV.replied).includes('🔥') && pText(stV.replied).includes('2명이에요') && pText(stV.replied).includes('**4인 난이도**') && pText(stV.replied).includes('마감이 없') && !pText(stV.replied).includes('모집 시간이 남아') && JSON.stringify((stV.replied?.components || []).map(c => c.toJSON?.() ?? c)).includes('2명으로 도전'), '고난이도 바로 시작 확인 창: 전용 문구(4인 난이도 · 마감 없음) · 도전 버튼');
         { const y = fakeInteraction('11', 'raid:solo:yes'); y.guildId = raidMsg().guildId; y.deleteReply = async () => {}; await mod.handleRaidButton(y); await flushRender(); await settle(); } // 2명이라 확인 창 → 시작
         assert(textOf(raidMsg()).includes('TURN 1'), '??? 전투 시작');
         const v1b = lv.getXp('gMain', 'v1'), v2b = lv.getXp('gMain', 'v2');

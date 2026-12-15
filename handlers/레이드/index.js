@@ -1197,10 +1197,15 @@ async function handleRaidButton(interaction) {
       // 자리가 덜 찼으면(일반 레이드 1~3명) 인원·난이도를 본인에게만 한 번 더 알리고 묻는다. 확인 버튼을 누르면 그때 인원으로 시작한다.
       const n = r.party.length;
       if (n < rolesOfMonster(r.monster).length) {
-        await interaction.reply(notice(`👥 **지금 파티에 ${n}명이에요.**\n이대로 시작할까요? 모집 시간이 남아 있으면 더 기다릴 수도 있어요.\n-# ${difficultySize(r.monster, n)}인 난이도로 진행돼요.`, {
+        // 고난이도는 인원이 적어도 4인 난이도라 전용 문구로 경고한다(남아 있는 몬스터면 모집 마감이 없다는 것도 알린다).
+        const hard = difficultySize(r.monster, n) > n;
+        const text = hard
+          ? `🔥 **지금 파티에 ${n}명이에요.**\n고난이도 몬스터는 인원과 상관없이 **${difficultySize(r.monster, n)}인 난이도**로 싸워요. 그래도 도전할까요?${isPersistent(r) ? '\n-# 모집 마감이 없으니 다 모일 때까지 기다려도 돼요.' : ''}`
+          : `👥 **지금 파티에 ${n}명이에요.**\n이대로 시작할까요? 모집 시간이 남아 있으면 더 기다릴 수도 있어요.\n-# ${n}인 난이도로 진행돼요.`;
+        await interaction.reply(notice(text, {
           ephemeral: true,
           rows: [new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId('raid:solo:yes').setEmoji('⚔️').setLabel(`${n}명으로 시작`).setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId('raid:solo:yes').setEmoji('⚔️').setLabel(`${n}명으로 ${hard ? '도전' : '시작'}`).setStyle(ButtonStyle.Success),
             new ButtonBuilder().setCustomId('raid:solo:no').setLabel('취소').setStyle(ButtonStyle.Secondary),
           )],
         }));
