@@ -1,4 +1,4 @@
-// 레이드 밸런스 시뮬레이션: 인원(1~4)·플레이 방식별 승률·평균 턴.
+// 레이드 밸런스 시뮬레이션: 인원(1~4)·플레이 방식별 승률·평균 턴. 1인은 역할 4개를 각각 따로 돌린다.
 //   node tests/raid/밸런스시뮬.js            → 슬라임
 //   node tests/raid/밸런스시뮬.js mushroom   → 몬스터 id(또는 이름)로 고르기
 // .js로 끝나는 인자는 다른 전투 엔진 파일(비교용)로 쓴다.
@@ -42,10 +42,12 @@ function smart(b, m) {
 function mash(b, m) { return !E.checkChoice(b, m.userId, 'skill') && m.role !== 'healer' && m.role !== 'tank' ? 'skill' : 'attack'; }
 function afk() { return null; }
 function normal(b, m) { if (Math.random() < 0.3) return mash(b, m); const a = smart(b, m); return a; }
-function run(n, policy, trials = 4000) {
+// 1인은 soloRole 한 명(역할마다 따로 돌린다), 2~4인은 ROLE_ORDER 앞에서부터.
+function run(n, policy, trials = 4000, soloRole = null) {
   let win = 0, wipe = 0, timeout = 0, turns = 0;
   for (let t = 0; t < trials; t++) {
-    const party = E.ROLE_ORDER.slice(0, n).map((role, i) => ({ userId: 'u' + i, name: 'P' + i, role }));
+    const roles = n === 1 ? [soloRole] : E.ROLE_ORDER.slice(0, n);
+    const party = roles.map((role, i) => ({ userId: 'u' + i, name: 'P' + i, role }));
     const b = E.createBattle(MONSTER, party, Math.random, { minParty: n === 1 ? 1 : undefined });
     let out = null;
     while (!out && b.turn <= TURN_CAP) {
@@ -54,6 +56,11 @@ function run(n, policy, trials = 4000) {
     }
     if (out === 'clear') { win++; turns += b.turn; } else if (out === 'wipe') wipe++; else timeout++;
   }
-  return `${n}인 ${policy.name.padEnd(5)} 승 ${(win / trials * 100).toFixed(0).padStart(3)}% 전멸 ${(wipe / trials * 100).toFixed(0).padStart(3)}% 시간초과 ${(timeout / trials * 100).toFixed(0).padStart(3)}% 평균턴 ${(turns / Math.max(1, win)).toFixed(1)}`;
+  const who = n === 1 ? `1인(${E.ROLES[soloRole].name})` : `${n}인`;
+  return `${who} ${policy.name.padEnd(5)} 승 ${(win / trials * 100).toFixed(0).padStart(3)}% 전멸 ${(wipe / trials * 100).toFixed(0).padStart(3)}% 시간초과 ${(timeout / trials * 100).toFixed(0).padStart(3)}% 평균턴 ${(turns / Math.max(1, win)).toFixed(1)}`;
 }
-for (const p of [smart, normal, mash]) for (const n of [1, 2, 3, 4]) console.log(run(n, p));
+const SOLO_ROLES = ['sword', 'archer', 'tank', 'healer'];
+for (const p of [smart, normal, mash]) {
+  for (const role of SOLO_ROLES) console.log(run(1, p, 4000, role));
+  for (const n of [2, 3, 4]) console.log(run(n, p));
+}
