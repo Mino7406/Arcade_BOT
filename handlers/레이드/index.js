@@ -1124,7 +1124,7 @@ async function handleRaidButton(interaction) {
     return;
   }
 
-  // 혼자 시작 확인 메시지의 버튼 — 레이드 메시지가 아니라 그 사람에게만 보이는 메시지에 달려 있다.
+  // 바로 시작 확인 메시지(1~3명)의 버튼 — 레이드 메시지가 아니라 그 사람에게만 보이는 메시지에 달려 있다.
   if (kind === 'solo') {
     const rr = raids.get(interaction.guildId);
     if (arg !== 'yes') {
@@ -1141,7 +1141,7 @@ async function handleRaidButton(interaction) {
       await interaction.update(notice('▶️ 바로 시작은 방장과 관리자만 할 수 있어요.'));
       return;
     }
-    logSystem({ 유형: '레이드', 유저: userLabel(uid), 내용: `바로 시작(혼자 확인) — ${rr.party.length}명으로 출발` });
+    logSystem({ 유형: '레이드', 유저: userLabel(uid), 내용: `바로 시작(확인) — ${rr.party.length}명으로 출발` });
     startBattle(rr, { by: uid });
     // 시작했다는 안내는 따로 띄우지 않고, 혼자 시작 확인 메시지만 지운다(전투 화면이 바로 바뀌므로).
     await interaction.deferUpdate();
@@ -1179,15 +1179,19 @@ async function handleRaidButton(interaction) {
         await interaction.reply(notice(`▶️ 바로 시작은 방장 **${r.party[0].name}**님과 관리자만 누를 수 있어요.`, { ephemeral: true }));
         return;
       }
-      // 혼자면 실수로 누른 건 아닌지 본인에게만 한 번 더 묻는다. 파티에 없는 관리자가 누르면 그 1명 기준으로 묻는다.
-      if (r.party.length === 1) {
-        const self = r.party[0].userId === userId;
-        await interaction.reply(notice(self
+      // 자리가 덜 찼으면(일반 레이드 1~3명) 인원·난이도를 본인에게만 한 번 더 알리고 묻는다. 확인 버튼을 누르면 그때 인원으로 시작한다.
+      const n = r.party.length;
+      if (n < rolesOfMonster(r.monster).length) {
+        const self = n === 1 && r.party[0].userId === userId;
+        const text = n === 1
+          ? (self
             ? '🙋 **지금 파티에 혼자예요.**\n정말 혼자 시작할까요? 도와줄 동료 없이 혼자 싸워야 해요.'
-            : `🙋 **지금 파티에 1명뿐이에요.**\n정말 이대로 시작할까요? **${r.party[0].name}**님이 동료 없이 혼자 싸워야 해요.`, {
+            : `🙋 **지금 파티에 1명뿐이에요.**\n정말 이대로 시작할까요? **${r.party[0].name}**님이 동료 없이 혼자 싸워야 해요.`)
+          : `👥 **지금 파티에 ${n}명이에요.**\n이대로 시작할까요? 모집 시간이 남아 있으면 더 기다릴 수도 있어요.`;
+        await interaction.reply(notice(`${text}\n-# ${n}인 난이도로 진행돼요.`, {
           ephemeral: true,
           rows: [new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId('raid:solo:yes').setEmoji('⚔️').setLabel(self ? '혼자 시작' : '1명으로 시작').setStyle(ButtonStyle.Danger),
+            new ButtonBuilder().setCustomId('raid:solo:yes').setEmoji('⚔️').setLabel(self ? '혼자 시작' : `${n}명으로 시작`).setStyle(ButtonStyle.Danger),
             new ButtonBuilder().setCustomId('raid:solo:no').setLabel('취소').setStyle(ButtonStyle.Secondary),
           )],
         }));

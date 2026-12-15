@@ -78,6 +78,8 @@ const phase = () => raidMod.raidForTest(channel.guildId)?.phase;
   assert(raidMod.raidForTest(MAIN).party.length === 3 && phase() === 'recruit', '3명 모집 중');
   assert(buttons().find(b => b.custom_id === 'raid:start').disabled === false, '3명이어도 시작 버튼 활성(전원 필수 아님)');
   it = await press('1', 'raid:start');
+  assert(phase() === 'recruit' && pText(it.replied).includes('3인 난이도'), '3명 바로 시작 → 인원·난이도 확인 창');
+  await press('1', 'raid:solo:yes');
   assert(phase() === 'battle', '3명으로 바로 시작');
   await raidMod.forceEndRaid(MAIN);
 
