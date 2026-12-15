@@ -137,7 +137,9 @@ function pickNextIntent(battle, rng) {
 function createBattle(monster, party, rng = Math.random, { minParty = HP_MIN_PARTY, boss = null } = {}) {
   const counted = Math.max(party.length, minParty);
   const weight = party.reduce((sum, p) => sum + ROLES[p.role].hpWeight, 0) + (counted - party.length) * 1.0;
-  const smallPartyRate = SMALL_PARTY_HP_RATE[counted] ?? 1;
+  // 혼자면 역할별 1인 HP 보정(ROLES[역할].solo.hpRate)을 더 곱한다 — 공격이 약한 수호자·치유사도 비슷한 턴에 끝나게.
+  const soloHpRate = party.length === 1 && counted === 1 ? (ROLES[party[0].role]?.solo?.hpRate ?? 1) : 1;
+  const smallPartyRate = (SMALL_PARTY_HP_RATE[counted] ?? 1) * soloHpRate;
   const maxHp = calcMaxHp(monster, weight, smallPartyRate);
   const battle = {
     monster,
