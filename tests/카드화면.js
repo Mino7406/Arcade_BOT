@@ -311,6 +311,10 @@ async function buildScreens() {
   add('패치노트 알림', '오버워치 — 새 패치노트', '', pnMod.buildPatchNotePayload(pnGame('overwatch'), { key: 'k3', title: '오버워치 패치 노트 - 2026년 11월 12일', url: 'https://overwatch.nexon.com/news/patchnotes/880', at: day }));
   add('패치노트 알림', '배틀그라운드 — 새 패치노트(PC·콘솔)', '', pnMod.buildPatchNotePayload(pnGame('pubg'), { key: 'k4', title: '41.1 업데이트 안내', url: 'https://www.pubg.com/ko/news', at: day, note: 'PC · 콘솔' }));
   add('패치노트 알림', '배틀그라운드 — 점검 공지', '', pnMod.buildPatchNotePayload(pnGame('pubg-maint'), { key: 'k5', title: '정기 점검 안내', url: 'https://www.pubg.com/ko/news', at: day }));
+  add('패치노트 알림', '이터널 리턴 — 새 패치노트', '', pnMod.cardFor(pnGame('er'), { key: 'er-1', title: '2026.12.17 - 13.4 패치노트', url: 'https://playeternalreturn.com/posts/news/1', at: Date.parse('2026-12-17T10:00:00+09:00') }));
+  const erCoupon = { key: 'er-code-ARCADE2026', code: 'ARCADE2026', title: '연말 감사 쿠폰 안내', url: 'https://playeternalreturn.com/posts/news/2', at: Date.parse('2026-12-29T10:00:00+09:00'), expires: '2027년 1월 5일(화) 23:59까지', reward: '1,000 A코인', image: null };
+  add('패치노트 알림', '이터널 리턴 — 공식 쿠폰', '코드는 길게 눌러(또는 복사 버튼으로) 바로 복사할 수 있게 코드 칸에 나와요', pnMod.cardFor(pnGame('er-coupon'), erCoupon));
+  add('패치노트 알림', '이터널 리턴 — 갤러리 쿠폰 제보', '항상 회색 띠와 "공식 확인 전"으로만 나와요', pnMod.cardFor(pnGame('er-tip'), { ...erCoupon, title: '쿠폰 떴다', url: 'https://gall.dcinside.com/mgallery/board/view/?id=bser&no=1' }));
   add('패치노트 알림', '/관리 → 테스트 알림', '테스트 서버 채널에 올라오는 확인용 카드', pnMod.buildPatchNotePayload(pnGame('lol'), { key: 'test', title: '[테스트] 패치노트 알림이 정상적으로 도착했어요', url: 'https://discord.com', at: day, note: '관리자가 보낸 테스트 알림입니다' }));
 
   // ── DM 알림 ───────────────────────────────────
@@ -355,7 +359,7 @@ async function buildScreens() {
   add('관리 · 안내 패널', '렐름 멤버 명단', '', mark.buildRealmRosterMessagePayload([{ discordName: '지수', nickname: 'Steve_7406' }, { discordName: '하늘', nickname: 'Alex_sky' }, { discordName: '도윤', nickname: 'Dream_Yoon' }]));
   add('관리 · 안내 패널', '코블몬 안내 패널', '', cob.buildCobblemonPanelPayload());
 
-  // ── 전적 검색 (롤 · 발로란트) ──────────────────────────────
+  // ── 전적 검색 (롤 · 발로란트 · 이터널 리턴) ──────────────────────────────
   {
     const fs2 = require('fs');
     const { ActionRowBuilder: Row, ButtonBuilder: Btn, ButtonStyle: BtnStyle } = require('discord.js');
@@ -366,7 +370,7 @@ async function buildScreens() {
     const captured = [];
     const rec = createRecordHandlers({ owners: { get: () => undefined, set() {} }, canUse: () => true, canUseHere: () => true, getLinked: () => null, setLinked() {}, save() {}, lol: {}, valorant: {}, verifyLol: async () => ({}), verifyValorant: async () => ({}) });
     await rec.startRecordCommand({ guildId: '1', reply: async p => captured.push(p) });
-    add('전적 검색', '/전적 — 선택 카드 (나에게만 보임)', '구분선으로 내 전적 / 다른 사람 전적 · 멤버를 고르기 전엔 다른 사람용 롤·발로란트가 회색', captured[0]);
+    add('전적 검색', '/전적 — 선택 카드 (나에게만 보임)', '구분선으로 내 전적 / 다른 사람 전적 · 멤버를 고르기 전엔 다른 사람용 게임 버튼이 회색', captured[0]);
     await rec.handleRecordSelect({ guildId: '1', values: ['101'], update: async p => captured.push(p) });
     add('전적 검색', '/전적 — 멤버를 고른 뒤', '고른 멤버가 메뉴에 표시되고 그 멤버용 버튼이 켜져요', captured[1]);
     // 롤/발로란트 버튼을 누르면 선택 카드가 이 "검색 중" 카드로 바뀌고, 이미지가 올라오면 자동으로 지워진다
@@ -414,6 +418,19 @@ async function buildScreens() {
     await shotHandlers.handleRecordButton({ ...shotBase, customId: 'record:val:me', channel: { send: async p => sentVal.push(p) } });
     add('전적 검색', '롤 전적 이미지 (유저 정보 · 최근 20판 통계 · 최근 5경기)', '채널에 공개로 올라가요 · 아래 두 줄 버튼으로 큐(전체·솔랭·자랭 / 일반·칼바람·아레나)를 바꿔요', sentRoll[0], { files: png(sentRoll[0].files) });
     add('전적 검색', '발로란트 전적 이미지 (HenrikDev)', '유저 정보 · 최근 20판 통계 · 최근 5경기(모드·맵·요원·K/D/A) · 아래 버튼으로 전체/경쟁전/일반전/신속 플레이/스파이크 돌격/팀 데스매치/데스매치를 바꿔요', sentVal[0], { files: png(sentVal[0].files) });
+
+    // 이터널 리턴: 모드 탭과 전용 화면. 실제 아이콘이 든 그림(tests/전적/out/real-er.png)이 있으면 그걸 쓴다
+    {
+      const { renderEr } = req('handlers/전적/이리그림.js');
+      const st = req('handlers/전적/이리집계.js');
+      const erGames = Array.from({ length: 20 }, (_, i) => ({ id: i, mode: [3, 3, 2, 6][i % 4], char: 1 + i % 3, rank: i % 4 === 3 ? 1 + i % 2 : 1 + i % 7, win: i % 7 === 0, tk: 12 - i % 6, k: 5 - i % 5, a: 6, d: 2, dmg: 18000 - i * 300, rpGain: i % 2 ? -12 : 31, rpAfter: 0, at: Date.now() - (i + 1) * 5400000, sec: 1260, items: [], seasonId: 43, level: 120, team: 1 }));
+      const erReal = require('path').join(__dirname, '전적', 'out', 'real-er.png');
+      const erPng = fs2.existsSync(erReal) ? fs2.readFileSync(erReal) : renderEr({ tab: 'all', searched: 20, player: { name: 'Mino', level: 120 }, rank: { rp: 4312, rank: 2210 }, tier: { text: '플래티넘 2 · 12 RP', emblem: null }, season: '시즌 13', summary: st.summarizeEr(erGames), chars: st.characterRows(erGames).slice(0, 3), games: erGames.slice(0, 5), names: { 1: '재키', 2: '아야', 3: '피오라' }, icons: {}, now: Date.now() });
+      const sentEr = [];
+      const erHandlers = createRecordHandlers({ owners: { get: () => undefined, set() {} }, canUse: () => true, canUseHere: () => true, setLinked() {}, save() {}, getLinked: () => ({ er: { name: 'Mino' } }), er: { lookup: async () => ({ ok: true, png: erPng, text: 'x', id: 'Mino' }) } });
+      await erHandlers.handleRecordButton({ ...shotBase, customId: 'record:er:me', channel: { send: async p => sentEr.push(p) } });
+      add('전적 검색', '이터널 리턴 전적 이미지 (공식 Open API)', '유저 정보 · 최근 20판 통계 · 최근 5경기 · 윗줄 버튼으로 모드(전체·랭크·일반·코발트), 아랫줄로 시즌·실험체·듀오·플레이타임 화면을 봐요', sentEr[0], { files: png(sentEr[0].files) });
+    }
 
     // ── 전적 검색의 나머지 모든 안내·경고 카드(작은 것까지) — 실제 핸들러에 가짜 상호작용을 넣어 그대로 만든다 ──
     {
