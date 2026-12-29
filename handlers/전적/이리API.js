@@ -9,7 +9,7 @@ const SQUAD = 3;              // 랭크 순위표 종류(3 = 스쿼드)
 class ErError extends Error {
   constructor(kind, status = 0) {
     super(`이터널 리턴 API 오류(${kind}, ${status})`);
-    this.kind = kind; // 'not_found' | 'denied' | 'rate' | 'unavailable' | 'no_key'
+    this.kind = kind; // 'not_found' | 'denied' | 'rate' | 'unavailable' | 'no_key' | 'no_roster'
     this.status = status;
   }
 }
@@ -19,6 +19,7 @@ const MESSAGES = {
   denied: '이터널 리턴 API 키가 만료됐거나 거부됐어요. 관리자에게 알려 주세요.',
   rate: '요청이 몰려 있어요. 잠시 후 다시 해 주세요.',
   unavailable: '이터널 리턴 서버가 응답하지 않아요. 잠시 후 다시 해 주세요.',
+  no_roster: '최근 경기의 참가자 정보를 받지 못했어요. 잠시 후 다시 해 주세요.',
   no_key: '이터널 리턴 전적 키가 설정되지 않았어요. 관리자에게 알려 주세요.',
 };
 const erErrorMessage = err => MESSAGES[err?.kind] ?? MESSAGES.unavailable;
@@ -92,8 +93,9 @@ function createErClient({ key, fetchFn = fetch, limiter }) {
       const body = await get(`/v1/user/games/uid/${encodeURIComponent(uid)}${next ? `?next=${next}` : ''}`).catch(orEmpty);
       return { games: (body.userGames ?? []).map(slimGame), next: body.next ?? null };
     },
+    // 한 판의 참가자. 아직 없거나 지워진 판이면 빈 목록.
     async roster(gameId) {
-      return ((await get(`/v1/games/${gameId}`)).userGames ?? []).map(p => ({ nickname: p.nickname ?? '', team: p.teamNumber ?? 0 }));
+      return ((await get(`/v1/games/${gameId}`).catch(orEmpty)).userGames ?? []).map(p => ({ nickname: p.nickname ?? '', team: p.teamNumber ?? 0 }));
     },
   };
 }

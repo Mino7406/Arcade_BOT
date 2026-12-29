@@ -13,6 +13,7 @@ const HEADERS = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Apple
 const NOTICE_RECHECK_MS = 5 * 60_000;  // 고정 글(쿠폰 모음집)은 관리자가 고쳐 쓰므로 가끔 다시 읽는다
 const READS_PER_ROUND = 6;             // 쿠폰 제목 글이 쏟아져도 한 번에 이만큼만
 const MAX_TRIES = 3;                   // 못 읽는 글(삭제됨)은 이만큼만 다시 시도
+const BLOCKED_POSTS = 3;               // 한두 개는 삭제된 글이지만, 서로 다른 글을 이만큼 잇달아 못 읽으면 막힌 것으로 본다
 const MAX_BODY_CHARS = 40_000;         // 코드는 글 앞쪽에 있다 — 300KB 페이지를 전부 풀지 않는다
 const MAX_CODES = 6;
 
@@ -74,9 +75,10 @@ function extractGalleryCodes(text) {
   return [...found.values()].slice(0, MAX_CODES);
 }
 
-// load({ seeded }) → [{ code, reward, expires, title, url, at }]. seeded 가 false 면 첫 기억 중이라 하나라도 못 읽으면 오류.
+// load({ seeded, warn }) → [{ code, reward, expires, title, url, at }]. seeded 가 false 면 첫 기억 중이라 하나라도 못 읽으면 오류.
 function createGalleryReader({ fetchText, now }) {
   const read = new Map(); // 글 번호 → { at: 읽은 시각, tries, tips }
+  const unread = new Map(); // 마지막으로 하나라도 읽은 뒤 못 읽은 글 번호 → 오류
   const due = row => {
     const rec = read.get(row.no);
     if (!rec) return true;
@@ -89,21 +91,26 @@ function createGalleryReader({ fetchText, now }) {
     // 고정 글은 오래전에 쓴 글을 고쳐 쓰는 것이라 게시 날짜를 적지 않는다
     return extractGalleryCodes(`${row.title}\n${text}`).map(c => ({ ...c, title: row.title, url: viewUrl(row.no), at: row.notice ? null : row.at }));
   }
-  return async ({ seeded }) => {
+  return async ({ seeded, warn = () => {} }) => {
     const rows = parseGalleryRows(await fetchText(LIST_URL, HEADERS));
     if (!rows.length) throw new Error('갤러리 글 목록을 읽지 못함(접속이 막혔거나 구조가 바뀌었을 수 있음)');
     const todo = rows.filter(r => isCouponTitle(r.title) && due(r));
+    let anyRead = false;
     for (const row of seeded ? todo.slice(0, READS_PER_ROUND) : todo) {
       const prev = read.get(row.no);
       try {
         read.set(row.no, { at: now(), tries: 0, tips: await readTips(row) });
+        anyRead = true;
       } catch (err) {
         if (!seeded) throw err;
         read.set(row.no, { at: now(), tries: (prev?.tries ?? 0) + 1, tips: prev?.tips ?? null });
+        unread.set(row.no, err);
       }
     }
+    if (anyRead) unread.clear();
     const listed = new Set(rows.map(r => r.no));
-    for (const no of read.keys()) if (!listed.has(no)) read.delete(no);
+    for (const no of read.keys()) if (!listed.has(no)) { read.delete(no); unread.delete(no); }
+    if (unread.size >= BLOCKED_POSTS) warn([...unread.values()].at(-1));
     return [...read.values()].flatMap(r => r.tips ?? []);
   };
 }

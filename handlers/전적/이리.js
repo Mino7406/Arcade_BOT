@@ -18,6 +18,7 @@ const MAX_PAGES = 12;      // 한 사람에게서 받는 최대 쪽수(120판)
 const STATS_GAMES = 20, LIST_GAMES = 5, DUO_GAMES = 8;
 const CHAR_ROWS = 7, SEASON_CHARS = 3, DUO_ROWS = 8;
 const ITEM_ICON_SIZE = 64, TIER_ICON_SIZE = 128;
+const NO_TABLE = { names: {}, charIcons: {}, seasons: {}, assets: null };
 const LAST_RESORT_MESSAGE = '전적을 불러오지 못했어요. 잠시 후 다시 해 주세요.';
 const percent = r => `${Math.round(100 * r)}%`;
 
@@ -47,10 +48,15 @@ function createErService({ client, statics, fetchJson = async u => (await fetch(
     for (const s of seasons.seasons) table.seasons[s.id] = s.name;
     return table;
   });
-  const getTable = () => loadTable().catch(err => {
-    console.error('dak.gg 표를 불러오지 못했어요(실험체 이름·그림 없이 표시):', err?.message ?? err);
-    return { names: {}, charIcons: {}, seasons: {}, assets: null };
-  });
+  // 한 번이라도 받았으면 그 표를 바로 쓰고 새 표는 뒤에서 받는다. 한 번도 못 받았으면 null(이름·그림 없이 표시).
+  let lastTable = null;
+  async function getTable() {
+    const fresh = loadTable().then(t => (lastTable = t), err => {
+      console.error(`dak.gg 표를 불러오지 못했어요(${lastTable ? '받아 둔 표를 계속 사용' : '실험체 이름·그림 없이 표시'}):`, err?.message ?? err);
+      return null;
+    });
+    return lastTable ?? fresh;
+  }
 
   // ── 한 사람의 자료 ──
   const players = new Map(); // 소문자 닉네임 → { at, user, rank, games, pages, next, done, chain, rosters }
@@ -138,8 +144,8 @@ function createErService({ client, statics, fetchJson = async u => (await fetch(
       const games = p.games.slice(0, DUO_GAMES);
       const failed = [];
       await Promise.all(games.filter(g => !p.rosters.has(g.id)).map(g => client.roster(g.id).then(r => { p.rosters.set(g.id, r); }, err => { failed.push(err); })));
-      const checked = games.filter(g => p.rosters.has(g.id));
-      if (failed.length && !checked.length) throw failed[0];
+      const checked = games.filter(g => p.rosters.get(g.id)?.length);
+      if (games.length && !checked.length) throw failed[0] ?? new ErError('no_roster');
       const duos = duoRows(checked, p.rosters, (await p.user).name);
       return {
         view: { checked: checked.length, duos: duos.slice(0, DUO_ROWS) }, partial: failed.length > 0,
@@ -158,7 +164,8 @@ function createErService({ client, statics, fetchJson = async u => (await fetch(
   async function run(name, tab) {
     const p = open(name);
     const user = await p.user; // 없는 닉네임이면 다른 것을 부르지 않는다
-    const [t, rank] = await Promise.all([getTable(), getRank(p)]);
+    const [table, rank] = await Promise.all([getTable(), getRank(p)]);
+    const t = table ?? NO_TABLE;
     const data = await TABS[tab](p, t);
     const season = await getSeason().catch(() => null);
     const tier = rank ? tierOf(rank.rp, rank.rank) : { text: '랭크 확인 실패', emblem: null };
@@ -175,7 +182,7 @@ function createErService({ client, statics, fetchJson = async u => (await fetch(
       season: season ? t.seasons[season.id] ?? season.name : '', names: t.names, icons, now: now(),
     });
     const text = [`**${user.name}** (${ER_TABS.find(([k]) => k === tab)[1]})`, `랭크: ${tier.text}`, ...data.lines].join('\n');
-    return { value: { ok: true, png: png ?? null, text, label: user.name, id: user.name, tab }, partial: !!data.partial || !rank };
+    return { value: { ok: true, png: png ?? null, text, label: user.name, id: user.name, tab }, partial: !!data.partial || !rank || !table };
   }
 
   // lookup({ name }, tab) — 같은 조회가 동시에 들어오면 한 번만 만든다. 덜 받은 결과와 실패는 두지 않는다.
@@ -197,7 +204,7 @@ function createErService({ client, statics, fetchJson = async u => (await fetch(
         while (results.size > CACHE_ENTRIES) results.delete(results.keys().next().value);
         return value;
       }).catch(err => {
-        if (err instanceof ErError) return { ok: false, message: erErrorMessage(err) };
+        if (err instanceof ErError) return { ok: false, kind: err.kind, message: erErrorMessage(err) };
         console.error('이터널 리턴 전적 조회 실패:', err);
         return { ok: false, message: LAST_RESORT_MESSAGE };
       }).finally(() => inflight.delete(id)));

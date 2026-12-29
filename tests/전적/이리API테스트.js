@@ -89,7 +89,9 @@ const kind = k => e => e instanceof ErError && e.kind === k;
   t = client({ '/v1/games/777': res({ code: 200, userGames: [{ nickname: 'x', teamNumber: 3, big: 1 }, { nickname: '친구', teamNumber: 3 }] }) });
   assert.deepStrictEqual(await t.c.roster(777), [{ nickname: 'x', team: 3 }, { nickname: '친구', team: 3 }]);
 
-  for (const k of ['not_found', 'denied', 'rate', 'unavailable', 'no_key']) assert.ok(erErrorMessage(new ErError(k)).length > 5);
+  assert.deepStrictEqual(await client({ '/v1/games/778': res({ code: 404 }) }).c.roster(778), [], '참가자 정보가 없는 판은 닉네임 오류가 아니다');
+
+  for (const k of ['not_found', 'denied', 'rate', 'unavailable', 'no_key', 'no_roster']) assert.ok(erErrorMessage(new ErError(k)).length > 5);
   assert.ok(erErrorMessage(new ErError('not_found')).includes('찾을 수 없'));
   assert.ok(!erErrorMessage(new ErError('not_found')).includes('태그'), '이터널 리턴 닉네임에는 #태그가 없다');
   console.log('이리API테스트 통과');

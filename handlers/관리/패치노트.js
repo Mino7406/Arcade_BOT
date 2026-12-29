@@ -199,7 +199,7 @@ const PUBG_NOTICE_API = 'https://api-foc.krafton.com/content/post/news?lang=ko&d
 // 확인 대상(게임 × 종류). id는 저장 기록의 키라서 바꾸면 처음부터 다시 기억만 한다.
 // allowEmpty: 점검처럼 "비어 있는 게 정상"인 목록은 빈 결과를 오류로 보지 않는다.
 // 그 밖에 대상마다 둘 수 있는 값: pollMs(확인 간격), maxFresh(한 번에 알릴 수 있는 개수), buildCard(전용 카드),
-// skipSeenOf(그 대상이 이미 본 키는 알리지 않고 기억만), statusName(/관리에 따로 보일 이름).
+// maxAgeMs(게시한 지 이보다 오래된 글은 처음 보여도 알리지 않고 기억만), skipSeenOf(그 대상이 이미 본 키는 알리지 않고 기억만), statusName(/관리에 따로 보일 이름).
 const GAMES = [
   { id: 'lol', kind: PATCH, name: '리그 오브 레전드', color: 0xc89b3c, emojiId: PATCHNOTE_EMOJIS.lol,
     load: async () => parseRiotPatches(await fetchText(`${LOL_BASE}/ko-kr/news/tags/patch-notes/`), LOL_BASE) },
@@ -257,8 +257,9 @@ function createWatcher({ games, send, storePath = STORE_PATH, now = Date.now, lo
   };
 
   // 한 게임을 한 번 확인한다. 알린 개수를 돌려준다(처음 기억만 한 경우 0).
-  async function checkGame(game) {
-    const entries = await game.load({ seeded: !!state[game.id]?.seeded });
+  // load 가 warn(err) 을 부르면 "일부만 읽음"이다: 읽은 글은 그대로 알리고, tick 이 실패로 표시하고 로그를 남긴다.
+  async function checkGame(game, warn = () => {}) {
+    const entries = await game.load({ seeded: !!state[game.id]?.seeded, warn });
     if (!entries.length && !game.allowEmpty) throw new EmptyListError('패치노트 목록이 비어 있음(사이트 구조가 바뀌었을 수 있음)');
     const st = state[game.id] ??= { seeded: false, seen: [] };
     const seen = new Set(st.seen);
@@ -273,6 +274,14 @@ function createWatcher({ games, send, storePath = STORE_PATH, now = Date.now, lo
     if (fresh.some(e => told.has(e.key))) {
       for (const e of fresh) if (told.has(e.key)) seen.add(e.key);
       fresh = fresh.filter(e => !told.has(e.key));
+      st.seen = [...seen].slice(-MAX_SEEN);
+      save();
+    }
+    // 다른 글이 삭제돼 목록 밖에 있던 옛 글이 다시 들어온 경우
+    const stale = game.maxAgeMs ? fresh.filter(e => e.at != null && now() - e.at > game.maxAgeMs) : [];
+    if (stale.length) {
+      for (const e of stale) seen.add(e.key);
+      fresh = fresh.filter(e => !stale.includes(e));
       st.seen = [...seen].slice(-MAX_SEEN);
       save();
     }
@@ -312,8 +321,10 @@ function createWatcher({ games, send, storePath = STORE_PATH, now = Date.now, lo
       for (const game of games) {
         const rt = runtime.get(game.id);
         if (now() < rt.nextAt) continue;
+        let partial = null; // 일부만 읽었을 때의 오류
         try {
-          await checkGame(game);
+          await checkGame(game, err => { partial ??= err; });
+          if (partial) throw partial;
           if (rt.fails >= failLogAfter) logInfo(`${gameLabel(game)} 확인 다시 정상(연속 실패 ${rt.fails}회 뒤)`);
           rt.fails = 0;
           rt.lastAt = now(); rt.lastOk = true; rt.lastError = null;
@@ -322,8 +333,8 @@ function createWatcher({ games, send, storePath = STORE_PATH, now = Date.now, lo
           rt.lastAt = now(); rt.lastOk = false; rt.lastError = err?.message ?? String(err);
           if (rt.fails >= failLogAfter) logFail(game, err, rt.fails); // 한 번 실패는 남기지 않는다(FAIL_LOG_AFTER 참고)
         }
-        // 연속 실패하면 1배 → 2배 → 4배 → 최대 6배까지 간격을 늘린다
-        rt.nextAt = startedAt + (game.pollMs ?? POLL_MS) * (rt.fails ? Math.min(MAX_BACKOFF, 2 ** (rt.fails - 1)) : 1);
+        // 연속 실패하면 1배 → 2배 → 4배 → 최대 6배까지 간격을 늘린다(일부라도 읽히면 그대로 둔다)
+        rt.nextAt = startedAt + (game.pollMs ?? POLL_MS) * (rt.fails && !partial ? Math.min(MAX_BACKOFF, 2 ** (rt.fails - 1)) : 1);
       }
     } finally {
       running = false;

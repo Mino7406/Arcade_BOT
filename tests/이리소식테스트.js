@@ -203,6 +203,52 @@ test('쿠폰 대상: 글 본문 자리를 못 찾으면 읽지 못한 것으로 
   await assert.rejects(sourcesOf(b, { t: NOW })['er-coupon'].load({ seeded: false }), /본문/);
 });
 
+test('쿠폰: 글자가 없는 번호(전화·신고 번호)는 코드가 아니다', () => {
+  const post = { title: '쿠폰 입력 오류 안내', summary: '' };
+  assert.deepStrictEqual(parseErCoupons('쿠폰이 안 되면\n고객센터 전화 번호 : 1661-1234\n통신판매업 신고 번호 : 2019-경기성남-0001', post), []);
+  assert.deepStrictEqual(parseErCoupons('쿠폰 번호 : 2027LUMIA', post).map(c => c.code), ['2027LUMIA']);
+});
+
+test('쿠폰 대상: 글을 못 읽으면 나머지는 그대로 돌려주면서 문제를 알리고, 세 번 뒤에는 20분마다만 다시 읽는다', async () => {
+  const b = board({ event: [filler, { id: 5, title: '쿠폰 안내', at: NOW - HOUR, body: '쿠폰 코드 : GOOD2026' }], news: [{ ...filler, id: 2 }] });
+  const clock = { t: NOW };
+  const { 'er-coupon': src } = sourcesOf(b, clock);
+  await src.load({ seeded: false });
+  b.lists.event.push({ id: 6, title: '새 쿠폰', at: NOW, body: '쿠폰 코드 : LATE2026' });
+  b.fail.add(6);
+  const round = async () => { const warned = []; b.reads.length = 0; const r = await src.load({ seeded: true, warn: e => warned.push(e.message) }); return { codes: r.map(e => e.code), warned, tried: b.reads.includes(6) }; };
+  for (let i = 0; i < 3; i++) { assert.deepStrictEqual(await round(), { codes: ['GOOD2026'], warned: ['접속 실패'], tried: true }, `${i}번째`); clock.t += 120_000; }
+  assert.deepStrictEqual(await round(), { codes: ['GOOD2026'], warned: ['접속 실패'], tried: false }, '쉬는 동안에도 문제가 남아 있다고 알린다');
+  clock.t += 20 * 60_000;
+  b.fail.delete(6);
+  assert.deepStrictEqual(await round(), { codes: ['GOOD2026', 'LATE2026'], warned: [], tried: true });
+});
+
+test('쿠폰·점검 대상: 게시판 하나가 막히면 나머지로 계속하면서 문제를 알린다', async () => {
+  const b = board({ event: [filler], news: [{ id: 7, title: '서버 점검 안내', at: NOW }] });
+  const src = sourcesOf(b, { t: NOW });
+  for (const id of ['er-coupon', 'er-maint']) await src[id].load({ seeded: false });
+  b.fail.add('event');
+  for (const id of ['er-coupon', 'er-maint']) {
+    const warned = [];
+    await src[id].load({ seeded: true, warn: e => warned.push(e.message) });
+    assert.deepStrictEqual(warned, ['접속 실패'], id);
+  }
+});
+
+test('갤러리 대상: 서로 다른 글 3개를 잇달아 못 읽으면 문제를 알리고, 하나라도 읽으면 풀린다', async () => {
+  const g = gallery([{ no: 101, title: '쿠폰 A', body: '쿠폰 코드 : AAAA2026' }]);
+  const src = tipOf(g, { t: NOW });
+  await src.load({ seeded: false });
+  const round = async () => { const warned = []; await src.load({ seeded: true, warn: e => warned.push(e.message) }); return warned.length; };
+  g.rows.push({ no: 102, title: '쿠폰 B', body: null }, { no: 103, title: '쿠폰 C', body: null });
+  assert.strictEqual(await round(), 0, '글 한두 개는 삭제된 것일 수 있다');
+  g.rows.push({ no: 104, title: '쿠폰 D', body: null });
+  assert.strictEqual(await round(), 1);
+  g.rows.push({ no: 105, title: '쿠폰 E', body: '쿠폰 코드 : EEEE2026' });
+  assert.strictEqual(await round(), 0);
+});
+
 test('쿠폰 카드: 코드 블록·보상·기간·그림·원문 버튼', () => {
   const s = sourcesOf(board({}), { t: NOW })['er-coupon'];
   const p = buildCouponPayload(s, { key: 'k', title: '연말 쿠폰', url: 'https://playeternalreturn.com/posts/news/4000?hl=ko-KR', at: Date.parse('2026-12-04T03:00:00Z'), code: 'ER2026END', reward: 'NP 200', expires: '12월 7일까지', image: 'https://cdn/x.png' });

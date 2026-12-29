@@ -133,6 +133,13 @@ function setup({ pages = [[1000, 999, 998].map(id => game(id))], fail = {}, tabl
   r = await s.service.lookup({ name: 'a' }, 'duo');
   assert.strictEqual(r.ok, false); assert.ok(r.message.includes('몰려'));
 
+  s = setup({ pages: [[game(1000), game(999)]] }); // 참가자 정보가 아직 없거나 지워진 판
+  r = await s.service.lookup({ name: 'a' }, 'duo');
+  assert.ok(r.ok === false && r.message.includes('참가자') && !r.message.includes('닉네임'), r.message);
+  s = setup({ pages: [[game(1000), game(999)]], rosters: { 999: team[999] } });
+  await s.service.lookup({ name: 'a' }, 'duo');
+  assert.strictEqual(s.views[0].checked, 1);
+
   // 플레이타임: 14일 전 판까지만 받는다. 거기까지 다 못 받았으면 지난주 비교는 숨긴다.
   s = setup({ pages: [page(1000), page(700), page(600), page(500)] }); // 지금 · 12일 전 · 16일 전 · 20일 전
   await s.service.lookup({ name: 'a' }, 'time');
@@ -145,7 +152,7 @@ function setup({ pages = [[1000, 999, 998].map(id => game(id))], fail = {}, tabl
   // 오류 안내와 이름표 실패
   s = setup({ fail: { user: 'not_found' } });
   r = await s.service.lookup({ name: 'ghost' }, 'all');
-  assert.deepStrictEqual([r.ok, r.message.includes('찾을 수 없')], [false, true]);
+  assert.deepStrictEqual([r.ok, r.message.includes('찾을 수 없'), r.kind], [false, true, 'not_found']);
   delete s.fail.user;
   assert.strictEqual((await s.service.lookup({ name: 'ghost' }, 'all')).ok, true, '실패는 기억하지 않는다');
   s = setup({ tables: null });
@@ -154,6 +161,20 @@ function setup({ pages = [[1000, 999, 998].map(id => game(id))], fail = {}, tabl
   r = await s.service.lookup({ name: 'a' }, 'all');
   console.error = error;
   assert.strictEqual(r.ok, true); assert.ok(r.text.includes('실험체 1'));
+  // 이름표를 못 받은 그림은 두지 않는다(복구되면 바로 제대로 나온다). 한 번 받은 이름표는 새로 못 받아도 계속 쓴다.
+  const dak = { ...TABLES };
+  s = setup({ tables: dak });
+  const real = dak.characters;
+  console.error = () => {};
+  delete dak.characters;
+  await s.service.lookup({ name: 'a' }, 'all');
+  dak.characters = real; s.tick(60_000);
+  r = await s.service.lookup({ name: 'a' }, 'all');
+  assert.ok(r.text.includes('재키'), '복구 뒤에는 이름이 나온다');
+  delete dak.characters; s.tick(13 * H);
+  r = await s.service.lookup({ name: 'a' }, 'all');
+  console.error = error;
+  assert.ok(r.text.includes('재키'), '옛 이름표라도 쓴다');
   assert.strictEqual((await setup().service.lookup({ name: 'a' }, '없는탭')).tab, 'all');
 
   // 계정 연결용 확인: 게임에 적힌 닉네임을 돌려주고, 없으면 오류

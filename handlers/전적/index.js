@@ -201,6 +201,9 @@ function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked
     }
   }
 
+  // 닉네임만 저장하는 게임은 닉네임을 바꾸면 연결이 끊긴다. "다시 확인해 주세요"만으로는 알 수 없어 할 일을 알려 준다.
+  const renamedMessage = own => (own ? '연결해 둔 닉네임을 찾을 수 없어요. 닉네임을 바꿨다면 **계정 연결**로 다시 연결해 주세요.' : '이 멤버가 연결해 둔 닉네임을 찾을 수 없어요. 닉네임을 바꿨을 수 있어요.');
+
   async function handleRecordButton(interaction) {
     const blocked = blockedCard(interaction);
     if (blocked) return interaction.reply(blocked);
@@ -259,7 +262,7 @@ function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked
       }
       await interaction.update(searchingCard(game));
       const res = await services[game.id].lookup(target, firstTab(game));
-      const problem = await upload(interaction, res, game, tabsFor(game, res));
+      const problem = res.kind === 'not_found' ? renamedMessage(own) : await upload(interaction, res, game, tabsFor(game, res));
       if (problem) return interaction.editReply(selectCard(null, false, problem)); // 선택 카드로 돌아와 다시 고를 수 있게
       return interaction.deleteReply().catch(() => {}); // 이미지가 올라갔으니 선택 카드는 지운다
     }
@@ -316,6 +319,7 @@ function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked
 const OWNERS_PATH = path.join(__dirname, '..', '..', 'DB', 'riot-owners.json');
 const MATCHES_PATH = path.join(__dirname, '..', '..', 'DB', 'riot-matches.json');
 const ICON_DIR = path.join(__dirname, '..', '..', 'assets', '전적');
+const FETCH_TIMEOUT_MS = 15_000;
 let live = null;
 
 function getLive() {
@@ -325,10 +329,12 @@ function getLive() {
   const riot = createRiotClient({ key: riotKey, limiter: createLimiter() });
   const store = createMatchStore({ file: MATCHES_PATH });
   const owners = createOwnerStore({ file: OWNERS_PATH });
-  const fetchJson = async url => { const r = await fetch(url); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); };
+  // 상대 서버가 응답하지 않으면 "검색 중"에 머물지 않게 끊는다
+  const get = async url => { const r = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); if (!r.ok) throw new Error(`${url} ${r.status}`); return r; };
+  const fetchJson = async url => (await get(url)).json();
   const statics = createStatic({
     fetchJson,
-    fetchBuffer: async url => { const r = await fetch(url); if (!r.ok) throw new Error(`${url} ${r.status}`); return Buffer.from(await r.arrayBuffer()); },
+    fetchBuffer: async url => Buffer.from(await (await get(url)).arrayBuffer()),
     dir: ICON_DIR,
   });
   const lol = createLolService({ riot, store, statics });

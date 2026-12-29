@@ -304,6 +304,41 @@ test('load 는 첫 기억인지(seeded)를 받고, maxFresh 로 한 번에 알�
   assert.deepStrictEqual(sent, ['b', 'c', 'd', 'e', 'f']);
 });
 
+test('warn: 받은 글은 알리면서 실패로 표시하고 로그도 남긴다. 확인 간격은 늘리지 않는다', async () => {
+  let t = 1e12, entries = [E('a')], broken = false;
+  const sent = [], logs = [];
+  const game = { id: 'g', name: '게임', kind: 'coupon', pollMs: 120_000, load: async ({ warn }) => { if (broken) warn(new Error('글 하나를 못 읽음')); return entries; } };
+  const w = createWatcher({ games: [game], send: async (g, e) => { sent.push(e.key); }, storePath: newStore(), now: () => t, logFail: (g, err, fails) => logs.push(`${err.message} ${fails}`), logInfo: m => logs.push(m) });
+  await w.tick();
+  broken = true; entries = [E('a'), E('b')];
+  for (let i = 0; i < 6; i++) { t += 120_000; await w.tick(); }
+  assert.deepStrictEqual(sent, ['b'], '읽은 글은 알린다');
+  const st = w.status().games.find(g => g.id === 'g');
+  assert.ok(st.ok === false && st.fails === 6 && st.error === '글 하나를 못 읽음', JSON.stringify(st));
+  assert.ok(logs.length && logs[0].startsWith('글 하나를 못 읽음'));
+  broken = false; t += 120_000; await w.tick();
+  assert.strictEqual(w.status().games.find(g => g.id === 'g').ok, true);
+});
+
+test('maxAgeMs: 오래된 글이 목록에 다시 나타나도(다른 글이 삭제됨) 알리지 않고 기억만 한다', async () => {
+  const DAY = 86400_000, now = 1e12;
+  let entries = [E('a', now - DAY)];
+  const sent = [];
+  const game = { id: 'g', name: '게임', kind: 'patch', maxAgeMs: 7 * DAY, load: async () => entries };
+  const w = createWatcher({ games: [game], send: async (g, e) => { sent.push(e.key); }, storePath: newStore(), now: () => now });
+  await w.checkGame(game);
+  entries = [E('old', now - 70 * DAY), E('a', now - DAY), E('new', now), { ...E('nodate'), at: null }];
+  await w.checkGame(game);
+  assert.deepStrictEqual(sent.sort(), ['new', 'nodate']);
+  await w.checkGame(game);
+  assert.strictEqual(sent.length, 2);
+});
+
+test('이터널 리턴: 공식 소식은 오래된 글을 알리지 않고, 시즌 패치노트가 여러 편이어도 알린다', () => {
+  for (const id of ['er', 'er-maint', 'er-coupon']) assert.strictEqual(GAMES.find(g => g.id === id).maxAgeMs, 7 * 86400_000, id);
+  assert.strictEqual(GAMES.find(g => g.id === 'er').maxFresh, 6);
+});
+
 test('skipSeenOf: 공식이 먼저 알린 코드는 제보로 안 나가고, 제보로 나간 코드는 공식으로 한 번 더 나간다(재시작해도 그대로)', async () => {
   const official = [E('old', 1)], tips = [E('old', 1)], sent = [];
   const storePath = newStore();

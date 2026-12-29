@@ -469,6 +469,13 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   i = fakeInteraction({ customId: 'record:er:u:U9' });
   await ctx.handlers.handleRecordButton(i);
   assert.ok(textOf(first(i, 'reply')[1]).includes('<@U9>'));
+  // 연결해 둔 닉네임을 못 찾으면(닉네임을 바꿈) 다시 연결하라고 알려 준다. 롤처럼 고정 번호로 찾는 게임에는 없다
+  ctx = setup({ linked: { ...erLinked, U9: erLinked.U1 }, erResult: { ok: false, kind: 'not_found', message: '그 닉네임을 찾을 수 없어요.' } });
+  for (const [customId, want] of [['record:er:me', '다시 연결'], ['record:er:u:U9', '닉네임을 바꿨을 수']]) {
+    i = fakeInteraction({ customId });
+    await ctx.handlers.handleRecordButton(i);
+    assert.ok(textOf(first(i, 'editReply')[1]).includes(want), customId);
+  }
   // 계정 연결: 게임에 적힌 닉네임으로 저장하고 다른 게임 연결은 건드리지 않는다
   ctx = setup();
   i = fakeInteraction({ customId: 'record:link_modal', fieldValues: { er: ' mino ' } });
@@ -494,5 +501,12 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.deepStrictEqual(ctx.lookups.er, [[{ name: '윤수' }, 'all']]);
   assert.ok(textOf(first(i, 'editReply')[1]).includes('이터널 리턴 윤수'));
   assert.ok(command.data.toJSON().description.includes('이터널 리턴'));
+  // 실제 연결: 이터널 리턴 이름표(dak.gg)를 받는 요청에는 시간 제한이 있다(상대가 응답하지 않아도 "검색 중"에 머물지 않게)
+  const { fetch: realFetch } = global, { error, warn } = console, signals = [];
+  global.fetch = async (url, opt) => { if (String(url).includes('dakgg')) signals.push(opt?.signal); throw new Error('접속 안 함'); };
+  console.error = () => {};
+  await new Promise(done => { console.warn = done; require(path.join(root, 'handlers', '전적', 'index.js')).warmUpRecordSearch(); });
+  Object.assign(console, { error, warn }); global.fetch = realFetch;
+  assert.ok(signals.length === 2 && signals.every(x => x instanceof AbortSignal), `${signals.length}번 중 시간 제한 없음 ${signals.filter(x => !x).length}번`);
   console.log('/전적 흐름 테스트 통과');
 })().catch(err => { console.error(err); process.exit(1); });
