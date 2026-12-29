@@ -1,0 +1,186 @@
+{
+ "per_page": 15,
+ "current_page": 1,
+ "articles": [
+  {
+   "id": 4050,
+   "created_at": "2026-12-24T09:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4050",
+   "i18ns": {
+    "ko_KR": {
+     "title": "크리스마스 이브의 깜짝 선물! 크리스마스 스페셜 핫타임 이벤트",
+     "summary": "루미아 섬에 산타가 찾아왔어요! 선물을 놓치지 마세요!",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4045,
+   "created_at": "2026-12-23T04:30:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4045",
+   "i18ns": {
+    "ko_KR": {
+     "title": "이터널 리턴 X DJMAX RESPECT V 콜라보 드롭스가 시작됩니다!",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4043,
+   "created_at": "2026-12-23T03:30:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4043",
+   "i18ns": {
+    "ko_KR": {
+     "title": "신규 스킨 추가 기념! 스킨 박스 Weeks!",
+     "summary": "가지고 싶었던 신규 스킨을 획득할 기회!",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4040,
+   "created_at": "2026-12-22T08:30:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4040",
+   "i18ns": {
+    "ko_KR": {
+     "title": "이터널 리턴 X DJMAX RESPECT V 콜라보 이벤트 예고",
+     "summary": "12월 23일(수) 점검 후 시작되는 콜라보 쿠폰, 출석부, 이벤트 미션, 핫타임 이벤트, 그리고 이벤트 컬렉션까지!",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4035,
+   "created_at": "2026-12-18T08:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4035",
+   "i18ns": {
+    "ko_KR": {
+     "title": "이터널 리턴 X DJMAX RESPECT V 콜라보 카운트다운! 핫타임 이벤트",
+     "summary": "12월 23일 콜라보 시작, 많은 관심 부탁드립니다!",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4018,
+   "created_at": "2026-12-11T08:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4018",
+   "i18ns": {
+    "ko_KR": {
+     "title": "사관후보생 엠마의 선물! 핫타임 X ER PASS 경험치 업 이벤트",
+     "summary": "사관후보생 엠마의 응원과 함께 시즌 13 ER PASS 레벨을 높여보세요!",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4017,
+   "created_at": "2026-12-11T07:30:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4017",
+   "i18ns": {
+    "ko_KR": {
+     "title": "",
+     "summary": "",
+     "is_hidden": true
+    }
+   }
+  },
+  {
+   "id": 3986,
+   "created_at": "2026-11-26T05:30:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3986",
+   "i18ns": {
+    "ko_KR": {
+     "title": "메이사 : 신규 실험체 출시 이벤트",
+     "summary": "이벤트 기간: 2026년 11월 26일(목) 점검 후 ~ 2027년 1월 7일 점검 전 까지",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3974,
+   "created_at": "2026-11-19T09:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3974",
+   "i18ns": {
+    "ko_KR": {
+     "title": "수능 끝! 빛나는 시작! 수능 응원 이벤트 안내",
+     "summary": "수능을 마친 모든 생존자 여러분, 정말 고생 많으셨습니다.",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3971,
+   "created_at": "2026-11-19T07:13:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3971",
+   "i18ns": {
+    "ko_KR": {
+     "title": "시즌 13 NEXON PC방 플레이 이벤트",
+     "summary": "이벤트 기간 : 2026년 11월 19일 (목) 점검 후 ~ 2027년 2월 18일 (목) 점검 전까지",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3972,
+   "created_at": "2026-11-19T05:30:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3972",
+   "i18ns": {
+    "ko_KR": {
+     "title": "시즌 13 글로리 랭크 시즌 시작! 플레이 이벤트 오픈과 함께!",
+     "summary": "당신이 간직한 신념은 어디를 향하고 있나요? \"이터니티!\"",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3954,
+   "created_at": "2026-11-12T06:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3954",
+   "i18ns": {
+    "ko_KR": {
+     "title": "시즌 13 글로리 프리 시즌과 함께, 게임 플레이 이벤트 시작!",
+     "summary": "“들어보시겠어요? 빛을 향하는 이들의 이야기를.”",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3956,
+   "created_at": "2026-11-12T05:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3956",
+   "i18ns": {
+    "ko_KR": {
+     "title": "시즌 13 글로리 드롭스 토큰 이벤트가 시작됩니다!",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3942,
+   "created_at": "2026-11-03T13:50:23.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3942",
+   "i18ns": {
+    "ko_KR": {
+     "title": "시즌13 글로리: 친구 초대 이벤트",
+     "summary": "이벤트 기간: ~ 2026년 11월 26일(목) 점검 전까지",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3914,
+   "created_at": "2026-10-22T03:30:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3914",
+   "i18ns": {
+    "ko_KR": {
+     "title": "이터리 ㄱ? 꾸브라 ㄲ? 이터널 리턴 X 꾸브라꼬 숯불치킨 꾸브타임 콜라보!",
+     "summary": "2026년 10월 26일(월)부터 꾸브타임 시작!",
+     "is_hidden": false
+    }
+   }
+  }
+ ]
+}

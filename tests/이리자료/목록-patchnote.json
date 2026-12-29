@@ -1,0 +1,186 @@
+{
+ "per_page": 15,
+ "current_page": 1,
+ "articles": [
+  {
+   "id": 4038,
+   "created_at": "2026-12-22T08:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4038",
+   "i18ns": {
+    "ko_KR": {
+     "title": "2026.12.23 - 13.4 패치노트",
+     "summary": "13.4 업데이트는 12월 23일 수요일 오전 11시부터 오후 3시까지, 약 4시간의 정기 점검을 통해 적용됩니다.",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4014,
+   "created_at": "2026-12-11T08:47:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4014",
+   "i18ns": {
+    "ko_KR": {
+     "title": "13.3a 핫픽스",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4006,
+   "created_at": "2026-12-09T08:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4006",
+   "i18ns": {
+    "ko_KR": {
+     "title": "2026.12.10 - 13.3 패치노트",
+     "summary": "13.3 업데이트는 12월 10일 목요일 오전 11시부터 오후 3시까지, 약 4시간의 정기 점검을 통해 적용됩니다.",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3998,
+   "created_at": "2026-12-02T07:03:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3998",
+   "i18ns": {
+    "ko_KR": {
+     "title": "13.2d 핫픽스",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3996,
+   "created_at": "2026-12-01T05:41:35.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3996",
+   "i18ns": {
+    "ko_KR": {
+     "title": "13.2c 핫픽스",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3995,
+   "created_at": "2026-11-27T08:47:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3995",
+   "i18ns": {
+    "ko_KR": {
+     "title": "13.2b 핫픽스",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3991,
+   "created_at": "2026-11-26T13:57:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3991",
+   "i18ns": {
+    "ko_KR": {
+     "title": "13.2a 핫픽스",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3982,
+   "created_at": "2026-11-25T08:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3982",
+   "i18ns": {
+    "ko_KR": {
+     "title": "2026.11.26 - 13.2 패치노트",
+     "summary": "13.2 업데이트는 11월 26일 목요일 오전 11시부터 오후 3시까지, 약 4시간의 정기 점검을 통해 적용됩니다.",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3969,
+   "created_at": "2026-11-18T08:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3969",
+   "i18ns": {
+    "ko_KR": {
+     "title": "2026.11.19 - 13.1 패치노트",
+     "summary": "13.1 업데이트는 11월 19일 목요일 오전 11시부터 오후 3시까지, 약 4시간의 정기 점검을 통해 적용됩니다.",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3964,
+   "created_at": "2026-11-13T09:45:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3964",
+   "i18ns": {
+    "ko_KR": {
+     "title": "13.0b 핫픽스",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3959,
+   "created_at": "2026-11-12T10:33:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3959",
+   "i18ns": {
+    "ko_KR": {
+     "title": "13.0a 핫픽스",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3950,
+   "created_at": "2026-11-11T08:02:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3950",
+   "i18ns": {
+    "ko_KR": {
+     "title": "13.0 패치노트 Part.3 - 럼블 아웃 (2026.11.12)",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3949,
+   "created_at": "2026-11-11T08:01:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3949",
+   "i18ns": {
+    "ko_KR": {
+     "title": "13.0 패치노트 Part.2 - 실험체 및 아이템 (2026.11.12)",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3948,
+   "created_at": "2026-11-11T08:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3948",
+   "i18ns": {
+    "ko_KR": {
+     "title": "13.0 패치노트 Part.1 - 메인 (2026.11.12)",
+     "summary": "13.0 업데이트는 11월 12일 목요일 오전 11시부터 오후 5시까지, 약 6시간의 정기 점검을 통해 적용됩니다.",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 3924,
+   "created_at": "2026-10-28T08:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/3924",
+   "i18ns": {
+    "ko_KR": {
+     "title": "2026.10.29 - 12.7 패치노트",
+     "summary": "12.7 업데이트는 10월 29일 목요일 오전 11시부터 오후 3시까지, 약 4시간의 정기 점검을 통해 적용됩니다.",
+     "is_hidden": false
+    }
+   }
+  }
+ ]
+}

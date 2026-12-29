@@ -1,0 +1,179 @@
+// 이리소식.js — 이터널 리턴 공식 홈페이지의 패치노트·점검 공지·쿠폰을 읽는다(윤수봇 bot/er/news.py·coupons.py 를 옮긴 것).
+// 여기서는 읽고 고르기만 하고, 언제 확인할지·무엇을 이미 알렸는지는 패치노트.js 의 감시기가 맡는다.
+//
+// 쿠폰은 글 번호가 아니라 "코드"로 구분한다. 쿠폰 글이 먼저 올라오고 코드가 나중에 추가되거나, 다른 제목의
+// 이벤트 글 안에 코드가 들어 있는 경우가 있어서다. 그래서 새 글은 본문까지 읽고, 쿠폰 글은 12시간 동안 다시 읽는다.
+
+const { MediaGalleryBuilder, MediaGalleryItemBuilder } = require('discord.js');
+const { PATCHNOTE_EMOJIS } = require('../../config');
+const { newsCard, kstDayText, text: textLine } = require('./소식카드');
+
+const BASE = 'https://playeternalreturn.com';
+const HEADERS = { Cookie: 'locale=ko_KR' };
+const NAME = '이터널 리턴';
+const COLOR = 0x2ea6e0;
+
+const MINUTE = 60_000, HOUR = 60 * MINUTE;
+const COUPON_POLL_MS = 2 * MINUTE;
+const RECHECK_MS = 12 * HOUR;          // 쿠폰 글은 이 동안 다시 읽는다(코드가 나중에 추가되는 경우)
+const DONE_RECHECK_MS = 20 * MINUTE;   // 코드가 이미 나온 글은 가끔만
+const BODY_WINDOW_MS = 3 * 24 * HOUR;  // 제목에 쿠폰이 없는 글은 이 안에 올라온 것만 본문을 읽는다
+const COUPON_MAX_FRESH = 10;           // 한 글에 코드가 여러 개 든 이벤트도 있어 패치노트(3개)보다 넉넉히
+
+// ── 읽기(순수 함수) ─────────────────────────────────────────────
+function parseErPosts(jsonText) {
+  let list;
+  try { list = JSON.parse(jsonText)?.articles; } catch { return []; }
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const a of list) {
+    const ko = a?.i18ns?.ko_KR;
+    const title = typeof ko?.title === 'string' ? ko.title.trim() : '';
+    if (a?.id == null || !title || ko.is_hidden) continue; // 제목이 아직 비어 있는 글은 채워진 뒤에 새 글로 본다
+    const at = Date.parse(a.created_at ?? '');
+    out.push({ id: a.id, title, summary: ko.summary ?? '', at: Number.isNaN(at) ? null : at, url: `${BASE}/posts/news/${a.id}?hl=ko-KR` });
+  }
+  return out;
+}
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const codePoint = n => { try { return String.fromCodePoint(n); } catch { return ''; } };
+const decode = s => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (all, dec, hex, name) => (
+  dec ? codePoint(Number(dec)) : hex ? codePoint(parseInt(hex, 16)) : ENTITIES[name.toLowerCase()] ?? all));
+
+// HTML 조각 → 줄 단위 글(줄바꿈 태그만 살리고 빈 줄은 뺀다)
+function htmlToText(html) {
+  return decode(html
+    .replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/\s+/g, ' ')
+    .replace(/<br\s*\/?>|<\/?(?:p|div|li|ul|ol|tr|h[1-6])\b[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' '))
+    .replace(/[\u200b\ufeff]/g, '')
+    .split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+}
+
+const BODY_CLASS = 'er-article-detail__content';
+function parseErArticle(html) {
+  const start = html.indexOf(BODY_CLASS);
+  if (start < 0) return { text: '', images: [] };
+  const open = html.indexOf('>', start) + 1;
+  const ends = ['er-article-detail__recent', '최근 게시글'].map(m => html.indexOf(m, open)).filter(i => i >= 0);
+  const cut = ends.length ? Math.min(...ends) : html.length;
+  const body = html.slice(open, cut).replace(/<[^>]*$/, ''); // 잘린 자리의 반쪽 태그
+  const images = [...body.matchAll(/<img\b[^>]*?\bsrc="(https:\/\/[^"]+)"/gi)].map(m => decode(m[1]));
+  return { text: htmlToText(body), images };
+}
+
+const URL_RE = /https?:\/\/\S+/g;
+// "코드"는 홀로 있거나 "쿠폰"에 붙어 있어야 한다("디스코드 : …", "전화번호 : …"는 쿠폰 코드가 아니다)
+const CODE_RE = /(?:쿠폰\s*|(?<![가-힣A-Za-z]))(?:코드|번호)\s*(?:는|은|:|：)\s*[`'"“‘]?\s*([A-Za-z0-9][A-Za-z0-9-]{3,39})(?![A-Za-z0-9-])/;
+const REWARD_RE = /(?:리워드|보상)\s*(?:은|는|:|：)\s*(.+)/;
+const EXPIRY_RE = /(?:유효\s*기간|사용\s*기간|기간)\s*(?:은|는|:|：)\s*(.+)/;
+const isHeading = l => l.endsWith('쿠폰') && l.length <= 60 && !/[:：]/.test(l); // "…의 선물 쿠폰"처럼 쿠폰 이름만 적힌 줄
+const firstMatch = (lines, re) => { for (const l of lines) { const m = re.exec(l); if (m) return m[1].trim(); } return null; };
+
+function parseErCoupons(text, post, images = []) {
+  if (!`${post.title}\n${post.summary ?? ''}\n${text}`.includes('쿠폰')) return [];
+  const lines = text.replace(URL_RE, ' ').split('\n').map(l => l.trim());
+  const hits = [];
+  lines.forEach((l, i) => { const m = CODE_RE.exec(l); if (m) hits.push({ i, code: m[1] }); });
+  // 쿠폰 하나의 구역: 이름 줄(코드 위 3줄 안)부터 다음 쿠폰 구역 앞까지
+  const starts = hits.map(({ i }, n) => {
+    const floor = Math.max(n ? hits[n - 1].i + 1 : 0, i - 4);
+    for (let j = i - 1; j >= floor; j--) if (isHeading(lines[j])) return j;
+    return i;
+  });
+  const seen = new Set();
+  const out = [];
+  hits.forEach(({ i, code }, n) => {
+    if (seen.has(code.toUpperCase())) return;
+    seen.add(code.toUpperCase());
+    const block = lines.slice(starts[n], starts[n + 1] ?? lines.length);
+    if (n === 0) block.push(...lines.slice(0, starts[0])); // 첫 쿠폰만 위쪽 글에서 보상·기간을 빌린다
+    const name = starts[n] !== i ? lines[starts[n]].replace(/^[\s\-*■□●•※▶◆]+/, '') : '';
+    out.push({ code, reward: firstMatch(block, REWARD_RE), expires: firstMatch(block, EXPIRY_RE), name: name || post.title, image: images[0] ?? null });
+  });
+  return out;
+}
+
+// 점검을 알리는 제목인가. "점검 이후 바뀌는 확률 정보", "[완료] 서버 점검", "점검 보상"처럼 점검 자체를 알리는 글이 아닌 것은 뺀다.
+function isMaintenanceTitle(title) {
+  return title.includes('점검') && !/점검\s*(?:이후|후)|완료(?!\s*(?:시간|시각|예정))|보상|쿠폰/.test(title);
+}
+
+// ── 확인 대상 ───────────────────────────────────────────────────
+// load({ seeded }): seeded 가 false 면 첫 기억 중이라, 일부라도 못 읽으면 오류를 던진다(빠뜨린 옛 글이 나중에 새 소식으로 나가지 않게).
+function createErSources({ fetchText, now = Date.now }) {
+  const base = { name: NAME, color: COLOR, emojiId: PATCHNOTE_EMOJIS.eternalreturn };
+  const loadBoard = async category => {
+    const posts = parseErPosts(await fetchText(`${BASE}/api/v1/posts/news?category=${category}&page=1&hl=ko-KR`, HEADERS));
+    if (!posts.length) throw new Error(`이터널 리턴 ${category} 목록이 비어 있음(사이트 구조가 바뀌었을 수 있음)`);
+    return posts;
+  };
+  // 새소식·이벤트 두 게시판. 기억이 끝난 뒤에는 한쪽이 막혀도 나머지로 계속한다.
+  async function loadBoards(seeded) {
+    const results = await Promise.allSettled(['event', 'news'].map(loadBoard));
+    const failed = results.filter(r => r.status === 'rejected');
+    if (failed.length && (!seeded || failed.length === results.length)) throw failed[0].reason;
+    return { posts: results.flatMap(r => r.value ?? []), complete: !failed.length };
+  }
+  const entryOf = p => ({ key: `er-${p.id}`, title: p.title, url: p.url, at: p.at });
+
+  const read = new Map(); // 본문을 읽은 글 번호 → { at: 읽은 시각, coupons: 알림 목록 }
+  const mentions = p => `${p.title}${p.summary}`.includes('쿠폰');
+  const ageOf = p => (p.at == null ? 0 : now() - p.at);
+  function shouldRead(p) {
+    const rec = read.get(p.id);
+    if (!rec) return mentions(p) || ageOf(p) < BODY_WINDOW_MS;
+    if (!mentions(p) || ageOf(p) >= RECHECK_MS) return false;
+    return !rec.coupons.length || now() - rec.at >= DONE_RECHECK_MS;
+  }
+  async function readCoupons(p) {
+    const html = await fetchText(p.url, HEADERS);
+    if (!html.includes(BODY_CLASS)) throw new Error(`이터널 리턴 글 본문을 찾지 못함 (${p.url})`);
+    const { text, images } = parseErArticle(html);
+    return parseErCoupons(text, p, images).map(c => ({
+      key: `er-code-${c.code.toUpperCase()}`, title: c.name, url: p.url, at: p.at, code: c.code, reward: c.reward, expires: c.expires, image: c.image,
+    }));
+  }
+  async function loadCoupons({ seeded }) {
+    const { posts, complete } = await loadBoards(seeded);
+    for (const p of posts) {
+      if (!shouldRead(p)) continue;
+      try {
+        read.set(p.id, { coupons: await readCoupons(p), at: now() });
+      } catch (err) {
+        if (!seeded) throw err; // 기억이 끝난 뒤라면 이 글만 다음 차례에 다시 읽는다
+      }
+    }
+    if (complete) { const ids = new Set(posts.map(p => p.id)); for (const id of read.keys()) if (!ids.has(id)) read.delete(id); }
+    const byKey = new Map();
+    for (const { coupons } of read.values()) for (const c of coupons) if (!byKey.has(c.key)) byKey.set(c.key, c);
+    return [...byKey.values()];
+  }
+
+  return [
+    { ...base, id: 'er', kind: 'patch', load: async () => (await loadBoard('patchnote')).map(entryOf) },
+    { ...base, id: 'er-maint', kind: 'maintenance', allowEmpty: true,
+      load: async ({ seeded }) => (await loadBoards(seeded)).posts.filter(p => isMaintenanceTitle(p.title)).map(entryOf) },
+    { ...base, id: 'er-coupon', kind: 'coupon', allowEmpty: true, pollMs: COUPON_POLL_MS, maxFresh: COUPON_MAX_FRESH,
+      buildCard: buildCouponPayload, load: loadCoupons },
+  ];
+}
+
+// ── 쿠폰 카드 ───────────────────────────────────────────────────
+const cut = (s, max) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+function buildCouponPayload(game, entry) {
+  const facts = [entry.reward && `**보상** ${cut(entry.reward, 300)}`, entry.expires && `**기간** ${cut(entry.expires, 100)}`].filter(Boolean);
+  return newsCard({
+    game, head: `🎁 **${game.name}** · 새 쿠폰`, title: entry.title, sub: kstDayText(entry.at), url: entry.url,
+    extend: container => {
+      container.addTextDisplayComponents(textLine(`\`\`\`\n${entry.code}\n\`\`\``)); // 코드만 든 블록이라 바로 복사된다
+      if (facts.length) container.addTextDisplayComponents(textLine(facts.join('\n')));
+      if (entry.image) container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(entry.image)));
+      container.addTextDisplayComponents(textLine('-# 입력: 게임 안 옵션 → 서비스 → 쿠폰'));
+    },
+  });
+}
+
+module.exports = { parseErPosts, parseErArticle, parseErCoupons, isMaintenanceTitle, htmlToText, createErSources, buildCouponPayload };

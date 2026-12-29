@@ -1,0 +1,186 @@
+{
+ "per_page": 15,
+ "current_page": 1,
+ "articles": [
+  {
+   "id": 4061,
+   "created_at": "2026-12-28T09:30:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4061",
+   "i18ns": {
+    "ko_KR": {
+     "title": "",
+     "summary": "",
+     "is_hidden": true
+    }
+   }
+  },
+  {
+   "id": 4060,
+   "created_at": "2026-12-28T09:10:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4060",
+   "i18ns": {
+    "ko_KR": {
+     "title": "카카오톡 동적 이모티콘 패키지 판매 재개 및 조치 안내",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4059,
+   "created_at": "2026-12-28T07:35:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4059",
+   "i18ns": {
+    "ko_KR": {
+     "title": "카카오톡 동적 이모티콘 패키지 판매 일시 중단 안내",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4056,
+   "created_at": "2026-12-28T06:10:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4056",
+   "i18ns": {
+    "ko_KR": {
+     "title": "이터널 리턴 청약철회 정책 개정",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4055,
+   "created_at": "2026-12-28T06:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4055",
+   "i18ns": {
+    "ko_KR": {
+     "title": "이터널 리턴 운영 정책 개정",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4053,
+   "created_at": "2026-12-28T05:35:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4053",
+   "i18ns": {
+    "ko_KR": {
+     "title": "매치메이킹 조정 안내",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4057,
+   "created_at": "2026-12-28T03:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4057",
+   "i18ns": {
+    "ko_KR": {
+     "title": "샌디스크 옵티머스배 슈퍼 마스터즈 시즌13 파이널 루미아 야시장 셀러 모집",
+     "summary": "참가 신청 : 2026년 12월 28일(월) ~ 2027년 1월 11일(월) 23:59 (KST)\n",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4051,
+   "created_at": "2026-12-23T07:58:03.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4051",
+   "i18ns": {
+    "ko_KR": {
+     "title": "매치메이킹 이상 현상 수정 안내",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4047,
+   "created_at": "2026-12-23T07:10:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4047",
+   "i18ns": {
+    "ko_KR": {
+     "title": "DJMAX RESPECT V 콜라보 게임 플레이 이벤트 미션 이상 현상 안내",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4041,
+   "created_at": "2026-12-23T06:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4041",
+   "i18ns": {
+    "ko_KR": {
+     "title": "[완료] 서버 점검 안내",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4046,
+   "created_at": "2026-12-23T05:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4046",
+   "i18ns": {
+    "ko_KR": {
+     "title": "이터널 리턴 네컷만화 [103화]",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4044,
+   "created_at": "2026-12-23T04:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4044",
+   "i18ns": {
+    "ko_KR": {
+     "title": "이터널 리턴 X DJMAX RESPECT V 콜라보 상품 안내",
+     "summary": "2026년 12월 23일(수) 점검 후 ~ 2027년 2월 18일(목) 점검 전까지",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4042,
+   "created_at": "2026-12-23T03:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4042",
+   "i18ns": {
+    "ko_KR": {
+     "title": "2026.12.23 점검 이후 변경되는 확률 정보 안내",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4037,
+   "created_at": "2026-12-21T03:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4037",
+   "i18ns": {
+    "ko_KR": {
+     "title": "ER x DMRV 스킨 미리보기ㅣ이터널 리턴 X DJMAX RESPECT V",
+     "summary": "12월 23일, 이터널 리턴 X DJMAX RESPECT V 콜라보가 시작됩니다!",
+     "is_hidden": false
+    }
+   }
+  },
+  {
+   "id": 4034,
+   "created_at": "2026-12-18T06:00:00.000000Z",
+   "url": "https://playeternalreturn.com/posts/news/4034",
+   "i18ns": {
+    "ko_KR": {
+     "title": "이터널 리턴 네컷만화 [102화]",
+     "summary": "",
+     "is_hidden": false
+    }
+   }
+  }
+ ]
+}
