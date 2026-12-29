@@ -7,14 +7,17 @@
 const { MediaGalleryBuilder, MediaGalleryItemBuilder } = require('discord.js');
 const { PATCHNOTE_EMOJIS } = require('../../config');
 const { newsCard, kstDayText, text: textLine } = require('./소식카드');
+const { htmlToText, decode } = require('./이리글');
+const { createGalleryReader } = require('./이리갤러리');
 
 const BASE = 'https://playeternalreturn.com';
 const HEADERS = { Cookie: 'locale=ko_KR' };
 const NAME = '이터널 리턴';
-const COLOR = 0x2ea6e0;
+const COLOR = 0x2ea6e0, TIP_COLOR = 0x868e96;
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
 const COUPON_POLL_MS = 2 * MINUTE;
+const TIP_POLL_MS = MINUTE;
 const RECHECK_MS = 12 * HOUR;          // 쿠폰 글은 이 동안 다시 읽는다(코드가 나중에 추가되는 경우)
 const DONE_RECHECK_MS = 20 * MINUTE;   // 코드가 이미 나온 글은 가끔만
 const BODY_WINDOW_MS = 3 * 24 * HOUR;  // 제목에 쿠폰이 없는 글은 이 안에 올라온 것만 본문을 읽는다
@@ -34,22 +37,6 @@ function parseErPosts(jsonText) {
     out.push({ id: a.id, title, summary: ko.summary ?? '', at: Number.isNaN(at) ? null : at, url: `${BASE}/posts/news/${a.id}?hl=ko-KR` });
   }
   return out;
-}
-
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-const codePoint = n => { try { return String.fromCodePoint(n); } catch { return ''; } };
-const decode = s => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (all, dec, hex, name) => (
-  dec ? codePoint(Number(dec)) : hex ? codePoint(parseInt(hex, 16)) : ENTITIES[name.toLowerCase()] ?? all));
-
-// HTML 조각 → 줄 단위 글(줄바꿈 태그만 살리고 빈 줄은 뺀다)
-function htmlToText(html) {
-  return decode(html
-    .replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi, '')
-    .replace(/\s+/g, ' ')
-    .replace(/<br\s*\/?>|<\/?(?:p|div|li|ul|ol|tr|h[1-6])\b[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, ' '))
-    .replace(/[\u200b\ufeff]/g, '')
-    .split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
 }
 
 const BODY_CLASS = 'er-article-detail__content';
@@ -101,6 +88,8 @@ function isMaintenanceTitle(title) {
   return title.includes('점검') && !/점검\s*(?:이후|후)|완료(?!\s*(?:시간|시각|예정))|보상|쿠폰/.test(title);
 }
 
+const codeKey = code => `er-code-${code.toUpperCase()}`; // 대소문자만 다른 코드는 같은 쿠폰
+
 // ── 확인 대상 ───────────────────────────────────────────────────
 // load({ seeded }): seeded 가 false 면 첫 기억 중이라, 일부라도 못 읽으면 오류를 던진다(빠뜨린 옛 글이 나중에 새 소식으로 나가지 않게).
 function createErSources({ fetchText, now = Date.now }) {
@@ -133,7 +122,7 @@ function createErSources({ fetchText, now = Date.now }) {
     if (!html.includes(BODY_CLASS)) throw new Error(`이터널 리턴 글 본문을 찾지 못함 (${p.url})`);
     const { text, images } = parseErArticle(html);
     return parseErCoupons(text, p, images).map(c => ({
-      key: `er-code-${c.code.toUpperCase()}`, title: c.name, url: p.url, at: p.at, code: c.code, reward: c.reward, expires: c.expires, image: c.image,
+      key: codeKey(c.code), title: c.name, url: p.url, at: p.at, code: c.code, reward: c.reward, expires: c.expires, image: c.image,
     }));
   }
   async function loadCoupons({ seeded }) {
@@ -152,28 +141,47 @@ function createErSources({ fetchText, now = Date.now }) {
     return [...byKey.values()];
   }
 
+  const loadTips = createGalleryReader({ fetchText, now });
+
   return [
     { ...base, id: 'er', kind: 'patch', load: async () => (await loadBoard('patchnote')).map(entryOf) },
     { ...base, id: 'er-maint', kind: 'maintenance', allowEmpty: true,
       load: async ({ seeded }) => (await loadBoards(seeded)).posts.filter(p => isMaintenanceTitle(p.title)).map(entryOf) },
     { ...base, id: 'er-coupon', kind: 'coupon', allowEmpty: true, pollMs: COUPON_POLL_MS, maxFresh: COUPON_MAX_FRESH,
       buildCard: buildCouponPayload, load: loadCoupons },
+    // 공식 쿠폰과 키(코드)가 같아, 공식이 이미 알린 코드는 제보로 나가지 않는다. 제보로 먼저 나간 코드는 공식 카드로 한 번 더 나간다.
+    { ...base, id: 'er-tip', kind: 'tip', allowEmpty: true, pollMs: TIP_POLL_MS, skipSeenOf: 'er-coupon', statusName: `${NAME} 갤러리`,
+      buildCard: buildTipPayload, load: async opts => (await loadTips(opts)).map(t => ({ ...t, key: codeKey(t.code) })) },
   ];
 }
 
 // ── 쿠폰 카드 ───────────────────────────────────────────────────
 const cut = (s, max) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
-function buildCouponPayload(game, entry) {
-  const facts = [entry.reward && `**보상** ${cut(entry.reward, 300)}`, entry.expires && `**기간** ${cut(entry.expires, 100)}`].filter(Boolean);
+
+function codeCard(game, entry, { head, color, title = entry.title, reward = entry.reward, expires = entry.expires, image }) {
+  const facts = [reward && `**보상** ${cut(reward, 300)}`, expires && `**기간** ${cut(expires, 100)}`].filter(Boolean);
   return newsCard({
-    game, head: `🎁 **${game.name}** · 새 쿠폰`, title: entry.title, sub: kstDayText(entry.at), url: entry.url,
+    game, color, head, title, sub: kstDayText(entry.at), url: entry.url,
     extend: container => {
       container.addTextDisplayComponents(textLine(`\`\`\`\n${entry.code}\n\`\`\``)); // 코드만 든 블록이라 바로 복사된다
       if (facts.length) container.addTextDisplayComponents(textLine(facts.join('\n')));
-      if (entry.image) container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(entry.image)));
+      if (image) container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(image)));
       container.addTextDisplayComponents(textLine('-# 입력: 게임 안 옵션 → 서비스 → 쿠폰'));
     },
   });
 }
 
-module.exports = { parseErPosts, parseErArticle, parseErCoupons, isMaintenanceTitle, htmlToText, createErSources, buildCouponPayload };
+function buildCouponPayload(game, entry) {
+  return codeCard(game, entry, { head: `🎁 **${game.name}** · 새 쿠폰`, image: entry.image });
+}
+
+// 갤러리 글은 아무나 쓰므로 링크는 지우고 디스코드 서식 글자는 그대로 보이게 한다.
+const plain = s => s && s.replace(/https?:\/\/[^\s)]+/g, '').replace(/[\\*_~`|<>[\]#]/g, '\\$&').trim();
+function buildTipPayload(game, entry) {
+  return codeCard(game, entry, {
+    head: `👀 **${game.name}** · 갤러리 쿠폰 제보 (공식 확인 전)`, color: TIP_COLOR,
+    title: plain(cut(entry.title, 60)) || '쿠폰 제보', reward: plain(entry.reward), expires: plain(entry.expires),
+  });
+}
+
+module.exports = { parseErPosts, parseErArticle, parseErCoupons, isMaintenanceTitle, createErSources, buildCouponPayload };

@@ -6,8 +6,9 @@ const os = require('os');
 const path = require('path');
 const {
   createWatcher, buildPatchNotePayload, parseRiotPatches, parseOverwatchPatches, parsePubgPatches,
-  parseRiotMaintenances, POLL_MS, MAX_BACKOFF, describeFetchError,
+  parseRiotMaintenances, POLL_MS, MAX_BACKOFF, describeFetchError, GAMES, cardFor,
 } = require('../handlers/관리/패치노트');
+const { patchSourceLines } = require('../handlers/관리/홈');
 
 let passed = 0;
 const tests = [];
@@ -274,6 +275,74 @@ test('fetch 실패 문구: cause 코드와 시간 초과를 보여준다', () =>
   assert.strictEqual(describeFetchError(e, 'https://x'), 'fetch failed [ENOTFOUND] (https://x)');
   const to = Object.assign(new Error('aborted'), { name: 'TimeoutError' });
   assert.strictEqual(describeFetchError(to, 'https://x'), '응답 시간 초과(15초) (https://x)');
+});
+
+// ── 대상마다 다른 규칙(이터널 리턴 쿠폰·갤러리 제보) ──
+test('pollMs: 대상마다 확인 간격이 다르고, 확인에 걸린 시간만큼 밀리지 않는다', async () => {
+  let t = 1_000_000;
+  const calls = { fast: 0, slow: 0 };
+  const mk = (id, extra) => ({ id, kind: 'patch', name: id, load: async () => { calls[id]++; t += 5_000; return [E('a', 1)]; }, ...extra });
+  const w = createWatcher({ games: [mk('fast', { pollMs: 60_000 }), mk('slow', {})], send: async () => {}, storePath: newStore(), now: () => t });
+  await w.checkNow();
+  assert.deepStrictEqual(calls, { fast: 1, slow: 1 });
+  t = 1_000_000;
+  for (let i = 1; i <= 9; i++) { t = 1_000_000 + i * 60_000; await w.tick(); }
+  assert.deepStrictEqual(calls, { fast: 10, slow: 1 }, '1분 대상은 매번, 10분 대상은 아직');
+  t = 1_000_000 + 10 * 60_000; await w.tick();
+  assert.strictEqual(calls.slow, 2);
+});
+
+test('load 는 첫 기억인지(seeded)를 받고, maxFresh 로 한 번에 알릴 개수를 늘릴 수 있다', async () => {
+  const flags = [], sent = [];
+  const list = [E('a', 1)];
+  const game = { id: 'c', kind: 'coupon', name: 'C', maxFresh: 10, load: async o => { flags.push(o.seeded); return list.slice(); } };
+  const w = createWatcher({ games: [game], send: async (_g, e) => sent.push(e.key), storePath: newStore() });
+  await w.checkGame(game);
+  list.push(E('b', 2), E('c', 3), E('d', 4), E('e', 5), E('f', 6));
+  await w.checkGame(game);
+  assert.deepStrictEqual(flags, [false, true]);
+  assert.deepStrictEqual(sent, ['b', 'c', 'd', 'e', 'f']);
+});
+
+test('skipSeenOf: 공식이 먼저 알린 코드는 제보로 안 나가고, 제보로 나간 코드는 공식으로 한 번 더 나간다(재시작해도 그대로)', async () => {
+  const official = [E('old', 1)], tips = [E('old', 1)], sent = [];
+  const storePath = newStore();
+  const games = [
+    { id: 'er-coupon', kind: 'coupon', name: 'ER', load: async () => official.slice() },
+    { id: 'er-tip', kind: 'tip', name: 'ER', skipSeenOf: 'er-coupon', load: async () => tips.slice() },
+  ];
+  const mk = () => createWatcher({ games, send: async (g, e) => sent.push(`${g.id}:${e.key}`), storePath });
+  let w = mk();
+  await w.checkNow();
+  official.push(E('A', 2)); tips.push(E('A', 2), E('B', 3));
+  await w.checkNow();
+  assert.deepStrictEqual(sent, ['er-coupon:A', 'er-tip:B']);
+  official.push(E('B', 4));
+  await w.checkNow();
+  assert.deepStrictEqual(sent, ['er-coupon:A', 'er-tip:B', 'er-coupon:B']);
+  w = mk();
+  await w.checkNow();
+  assert.strictEqual(sent.length, 3);
+});
+
+test('이터널 리턴: 갤러리가 막혀도 관리 화면의 "이터널 리턴"은 정상, 갤러리만 따로 실패로 보인다', async () => {
+  const er = GAMES.filter(g => g.id.startsWith('er'));
+  assert.deepStrictEqual(er.map(g => g.id), ['er', 'er-maint', 'er-coupon', 'er-tip']);
+  const games = er.map(g => ({ ...g, load: async () => { if (g.id === 'er-tip') throw new Error('막힘'); return [E('a', 1)]; } }));
+  const w = createWatcher({ games, send: async () => {}, storePath: newStore() });
+  await w.checkNow();
+  const lines = patchSourceLines(w.status()).split('\n');
+  assert.strictEqual(lines.length, 2);
+  assert.ok(lines[0].startsWith('✅ **이터널 리턴** —'), lines[0]);
+  assert.ok(lines[1].startsWith('⚠️ **이터널 리턴 갤러리** —'), lines[1]);
+});
+
+test('알림 카드 고르기: 대상이 자기 카드를 가지면 그것을, 아니면 패치노트·점검 카드를 쓴다. 썸네일이 준비 전이면 썸네일 없이', () => {
+  const [er, , coupon] = GAMES.filter(g => g.id.startsWith('er'));
+  const json = cardFor(er, { key: 'k', title: '13.4 패치노트', url: 'https://x/', at: null }).components[0].toJSON();
+  assert.ok(JSON.stringify(json).includes('📢 **이터널 리턴** · 새 패치노트'));
+  assert.ok(!json.components.some(c => c.type === 9), '썸네일 섹션 없이 글만');
+  assert.ok(JSON.stringify(cardFor(coupon, { key: 'k', title: 't', url: 'https://x/', at: null, code: 'ABCD1' }).components[0].toJSON()).includes('새 쿠폰'));
 });
 
 // ── 카드 ──

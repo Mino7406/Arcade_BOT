@@ -1,10 +1,11 @@
-// 패치노트.js — 롤·발로란트·오버워치(넥슨)·배틀그라운드 공식 홈페이지를 지켜보다가 "새 패치노트"나 "새 점검 공지"가 올라오면
+// 패치노트.js — 롤·발로란트·오버워치(넥슨)·배틀그라운드·이터널 리턴 공식 홈페이지를 지켜보다가 "새 패치노트"나 "새 점검 공지"가 올라오면
 // 지정 채널(PATCHNOTE_CHANNEL_ID)에 컴포넌트 v2 카드로 알린다.
 // (점검: 롤·발로란트는 라이엇 서버 상태 JSON, 배그는 공지 중 "점검" 제목. 오버워치 점검은 공식 목록을 못 찾아 아직 없음)
+// 이터널 리턴은 새 쿠폰과 디시 갤러리 제보도 같은 감시기로 알린다(읽기와 카드는 이리소식.js·이리갤러리.js).
 //
 // 호스팅(CPU 25% / RAM 256MB)에 맞춘 설계:
 //  - 추가 패키지 없음(Node 내장 fetch + JSON/정규식만).
-//  - 게임 4개를 동시에 읽지 않고 시작 시각을 엇갈리게 한 뒤 하나씩 차례로 읽는다(10분 간격).
+//  - 게임들을 동시에 읽지 않고 시작 시각을 엇갈리게 한 뒤 하나씩 차례로 읽는다(10분 간격, 쿠폰 2분·제보 1분).
 //  - 이미 알린 글은 게임당 최대 300개 키만 DB/patchnote.json에 기록(수 KB).
 //  - 읽기에 실패하면 간격을 점점 늘리고(최대 6배) 오류는 로그만 남긴다. 실패해도 공지는 나가지 않는다.
 //
@@ -17,19 +18,16 @@
 
 const fs = require('fs');
 const path = require('path');
-const {
-  ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder,
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
-} = require('discord.js');
 const { PATCHNOTE_CHANNEL_ID, PATCHNOTE_EMOJIS, ALLOWED_CHANNEL_IDS, isTestGuild } = require('../../config');
 const { logSystem, logErrorThrottled } = require('../공통/로그');
 const { writeJsonIfChanged } = require('../공통/저장');
-const { thumbUrlFor } = require('../공통/썸네일');
+const { newsCard, kstDayText } = require('./소식카드');
+const { createErSources } = require('./이리소식');
 
 const STORE_PATH = path.join(__dirname, '..', '..', 'DB', 'patchnote.json');
 
-const POLL_MS = 10 * 60_000;          // 게임마다 이 간격으로 확인(패치는 1~2주에 한 번이라 충분)
-const TICK_MS = 60_000;               // 어느 게임이 확인할 차례인지 보는 주기(비교만 해서 거의 공짜)
+const POLL_MS = 10 * 60_000;          // 게임마다 이 간격으로 확인(패치는 1~2주에 한 번이라 충분). 대상에 pollMs 가 있으면 그 간격
+const TICK_MS = 30_000;               // 어느 게임이 확인할 차례인지 보는 주기(비교만 해서 거의 공짜)
 const STAGGER_MS = 30_000;            // 시작 직후 게임 간 확인 시각 간격
 const MAX_BACKOFF = 6;                // 연속 실패 시 간격 최대 배수
 // 한 번 실패는 호스팅 쪽 순간 접속 끊김(fetch failed)인 경우가 많아 남기지 않고, 이만큼 연달아 실패해야 로그에 남긴다.
@@ -37,7 +35,7 @@ const FAIL_LOG_AFTER = 2;
 const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_BODY_CHARS = 3_000_000;     // 이보다 큰 응답은 읽지 않는다(메모리 보호)
 const MAX_SEEN = 300;                 // 게임당 기억할 '이미 알린 글' 키 개수
-const MAX_FRESH = 3;                  // 한 번에 이보다 많은 새 글이 보이면 구조 변경으로 본다
+const MAX_FRESH = 3;                  // 한 번에 이보다 많은 새 글이 보이면 구조 변경으로 본다(대상에 maxFresh 가 있으면 그 개수)
 const RECENT_MS = 2 * 24 * 60 * 60_000; // 구조 변경으로 봐도 게시 시각이 이 안인 글은 알린다
 const KST_MS = 9 * 60 * 60_000;
 
@@ -200,6 +198,8 @@ const PUBG_NOTICE_API = 'https://api-foc.krafton.com/content/post/news?lang=ko&d
 
 // 확인 대상(게임 × 종류). id는 저장 기록의 키라서 바꾸면 처음부터 다시 기억만 한다.
 // allowEmpty: 점검처럼 "비어 있는 게 정상"인 목록은 빈 결과를 오류로 보지 않는다.
+// 그 밖에 대상마다 둘 수 있는 값: pollMs(확인 간격), maxFresh(한 번에 알릴 수 있는 개수), buildCard(전용 카드),
+// skipSeenOf(그 대상이 이미 본 키는 알리지 않고 기억만), statusName(/관리에 따로 보일 이름).
 const GAMES = [
   { id: 'lol', kind: PATCH, name: '리그 오브 레전드', color: 0xc89b3c, emojiId: PATCHNOTE_EMOJIS.lol,
     load: async () => parseRiotPatches(await fetchText(`${LOL_BASE}/ko-kr/news/tags/patch-notes/`), LOL_BASE) },
@@ -214,43 +214,24 @@ const GAMES = [
     load: async () => parsePubgPatches(await fetchText(PUBG_API, PUBG_HEADERS)) },
   { id: 'pubg-maint', kind: MAINTENANCE, allowEmpty: true, name: '배틀그라운드', color: 0xf2a900, emojiId: PATCHNOTE_EMOJIS.pubg,
     load: async () => parsePubgPatches(await fetchText(PUBG_NOTICE_API, PUBG_HEADERS), Date.now(), { category: 'notice', titleHas: '점검' }) },
+  ...createErSources({ fetchText }),
 ];
 
 // ── 공지 카드(컴포넌트 v2) ──────────────────────────────────────
-function kstDayText(at) {
-  if (at == null) return null;
-  const d = new Date(at + KST_MS);
-  return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 게시`;
-}
-
 function buildPatchNotePayload(game, entry) {
-  const title = entry.title.length > 200 ? `${entry.title.slice(0, 199)}…` : entry.title;
-  const head = game.kind === MAINTENANCE ? `🛠️ **${game.name}** · 점검 공지` : `📢 **${game.name}** · 새 패치노트`;
-  const lines = [
-    new TextDisplayBuilder().setContent(`-# ${head}`),
-    new TextDisplayBuilder().setContent(`### ${title}`),
-  ];
-  const sub = [kstDayText(entry.at), entry.note].filter(Boolean).join(' · ');
-  if (sub) lines.push(new TextDisplayBuilder().setContent(`-# ${sub}`));
-
-  const container = new ContainerBuilder().setAccentColor(game.color);
-  if (game.emojiId) {
-    // 내전/모집과 같은 여백 넣은 썸네일(공통/썸네일.js) — 준비 전이면 원래 이모지 그림
-    const thumb = new ThumbnailBuilder().setURL(thumbUrlFor(game.emojiId)).setDescription(game.name);
-    container.addSectionComponents(new SectionBuilder().addTextDisplayComponents(...lines).setThumbnailAccessory(thumb));
-  } else {
-    container.addTextDisplayComponents(...lines);
-  }
-  container.addActionRowComponents(new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('내용 보기').setEmoji('🔗').setURL(entry.url),
-  ));
-  return { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
+  return newsCard({
+    game, title: entry.title, url: entry.url,
+    head: game.kind === MAINTENANCE ? `🛠️ **${game.name}** · 점검 공지` : `📢 **${game.name}** · 새 패치노트`,
+    sub: [kstDayText(entry.at), entry.note].filter(Boolean).join(' · '),
+  });
 }
+const cardFor = (game, entry) => (game.buildCard ?? buildPatchNotePayload)(game, entry);
 
 // ── 감시 ───────────────────────────────────────────────────────
 // deps: games(로더 목록), send(game, entry), storePath, now(), logFail(game, err) — 테스트에서 바꿔 끼운다.
 // 로그 문구용: "오버워치 패치노트" / "배틀그라운드 점검 공지"
-const gameLabel = (game) => `${game.name} ${game.kind === MAINTENANCE ? '점검 공지' : '패치노트'}`;
+const KIND_LABELS = { [MAINTENANCE]: '점검 공지', coupon: '쿠폰', tip: '갤러리 쿠폰 제보' };
+const gameLabel = (game) => `${game.name} ${KIND_LABELS[game.kind] ?? '패치노트'}`;
 
 function createWatcher({ games, send, storePath = STORE_PATH, now = Date.now, logFail = () => {}, logInfo = () => {}, failLogAfter = FAIL_LOG_AFTER }) {
   let state = {};
@@ -277,7 +258,7 @@ function createWatcher({ games, send, storePath = STORE_PATH, now = Date.now, lo
 
   // 한 게임을 한 번 확인한다. 알린 개수를 돌려준다(처음 기억만 한 경우 0).
   async function checkGame(game) {
-    const entries = await game.load();
+    const entries = await game.load({ seeded: !!state[game.id]?.seeded });
     if (!entries.length && !game.allowEmpty) throw new EmptyListError('패치노트 목록이 비어 있음(사이트 구조가 바뀌었을 수 있음)');
     const st = state[game.id] ??= { seeded: false, seen: [] };
     const seen = new Set(st.seen);
@@ -288,17 +269,25 @@ function createWatcher({ games, send, storePath = STORE_PATH, now = Date.now, lo
       return 0;
     }
     let fresh = entries.filter(e => !seen.has(e.key)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+    const told = new Set(game.skipSeenOf ? state[game.skipSeenOf]?.seen : []);
+    if (fresh.some(e => told.has(e.key))) {
+      for (const e of fresh) if (told.has(e.key)) seen.add(e.key);
+      fresh = fresh.filter(e => !told.has(e.key));
+      st.seen = [...seen].slice(-MAX_SEEN);
+      save();
+    }
     if (!fresh.length) return 0;
-    if (fresh.length > MAX_FRESH) {
+    const maxFresh = game.maxFresh ?? MAX_FRESH;
+    if (fresh.length > maxFresh) {
       // 구조 변경·출처 변경으로 옛 글이 한꺼번에 '새 글'로 보이는 경우: 전부 기억하되, 게시 시각이 최근 RECENT_MS 안인 글은
-      // 진짜 새 패치일 수 있어 알린다(그것마저 MAX_FRESH 개를 넘으면 이상한 목록이라 하나도 알리지 않는다).
+      // 진짜 새 패치일 수 있어 알린다(그것마저 maxFresh 개를 넘으면 이상한 목록이라 하나도 알리지 않는다).
       const recent = fresh.filter(e => e.at != null && now() - e.at <= RECENT_MS);
-      const announce = recent.length <= MAX_FRESH ? recent : [];
+      const announce = recent.length <= maxFresh ? recent : [];
       const announceKeys = new Set(announce.map(e => e.key));
       for (const e of fresh) if (!announceKeys.has(e.key)) seen.add(e.key);
       st.seen = [...seen].slice(-MAX_SEEN);
       save();
-      logInfo(`${game.name}: 새 글이 한꺼번에 ${fresh.length}개 보여 구조 변경으로 판단, 최근 글 ${announce.length}개만 알리고 나머지는 기억만 함`);
+      logInfo(`${gameLabel(game)}: 새 글이 한꺼번에 ${fresh.length}개 보여 구조 변경으로 판단, 최근 글 ${announce.length}개만 알리고 나머지는 기억만 함`);
       fresh = announce;
     }
     let sent = 0;
@@ -318,6 +307,7 @@ function createWatcher({ games, send, storePath = STORE_PATH, now = Date.now, lo
   async function tick() {
     if (running || meta().paused) return;
     running = true;
+    const startedAt = now(); // 다음 확인 시각은 이때부터 센다(읽는 데 걸린 시간만큼 짧은 간격이 밀리지 않게)
     try {
       for (const game of games) {
         const rt = runtime.get(game.id);
@@ -333,7 +323,7 @@ function createWatcher({ games, send, storePath = STORE_PATH, now = Date.now, lo
           if (rt.fails >= failLogAfter) logFail(game, err, rt.fails); // 한 번 실패는 남기지 않는다(FAIL_LOG_AFTER 참고)
         }
         // 연속 실패하면 1배 → 2배 → 4배 → 최대 6배까지 간격을 늘린다
-        rt.nextAt = now() + (rt.fails ? POLL_MS * Math.min(MAX_BACKOFF, 2 ** (rt.fails - 1)) : POLL_MS);
+        rt.nextAt = startedAt + (game.pollMs ?? POLL_MS) * (rt.fails ? Math.min(MAX_BACKOFF, 2 ** (rt.fails - 1)) : 1);
       }
     } finally {
       running = false;
@@ -356,7 +346,7 @@ function createWatcher({ games, send, storePath = STORE_PATH, now = Date.now, lo
       today,
       games: games.map(g => {
         const rt = runtime.get(g.id);
-        return { id: g.id, name: g.name, kind: g.kind, emojiId: g.emojiId, lastAt: rt.lastAt, ok: rt.lastOk, fails: rt.fails, error: rt.lastError, nextAt: rt.nextAt };
+        return { id: g.id, name: g.statusName ?? g.name, kind: g.kind, emojiId: g.emojiId, lastAt: rt.lastAt, ok: rt.lastOk, fails: rt.fails, error: rt.lastError, nextAt: rt.nextAt };
       }),
     };
   }
@@ -378,8 +368,8 @@ function startPatchNoteWatcher(client) {
   const send = async (_game, entry) => {
     const channel = await client.channels.fetch(PATCHNOTE_CHANNEL_ID);
     if (!channel?.isTextBased()) throw new Error(`패치노트 채널을 찾을 수 없음(${PATCHNOTE_CHANNEL_ID})`);
-    await channel.send(buildPatchNotePayload(_game, entry));
-    logSystem({ 유형: '패치노트', 내용: `${_game.name} 새 패치노트 공지 — ${entry.title}` });
+    await channel.send(cardFor(_game, entry));
+    logSystem({ 유형: '패치노트', 내용: `${gameLabel(_game)} 알림 — ${entry.code ? `${entry.code} · ` : ''}${entry.title}` });
   };
   const watcher = createWatcher({
     games: GAMES,
@@ -418,6 +408,6 @@ async function sendPatchNoteTest() {
 
 module.exports = {
   getPatchNoteStatus, setPatchNotePaused, checkPatchNotesNow, sendPatchNoteTest,
-  startPatchNoteWatcher, createWatcher, buildPatchNotePayload,
+  startPatchNoteWatcher, createWatcher, buildPatchNotePayload, cardFor,
   parseRiotPatches, parseOverwatchPatches, parsePubgPatches, parseRiotMaintenances, GAMES, POLL_MS, MAX_BACKOFF, describeFetchError,
 };

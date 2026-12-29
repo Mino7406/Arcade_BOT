@@ -62,9 +62,11 @@ function thumbStatus() {
 }
 
 // 게임 이모지 ID 로 썸네일 주소. 여백 넣은 그림이 준비됐으면 그 주소, 아니면 원래 이모지 그림.
+// 서버 이모지가 없는 게임(이터널 리턴)은 ID 대신 이름을 쓰므로, 준비 전에는 보여 줄 그림이 없다(undefined).
 function thumbUrlFor(emojiId) {
   if (!emojiId) return undefined;
   const id = padded.get(String(emojiId));
+  if (!id && !/^\d+$/.test(emojiId)) return undefined;
   return emojiUrl(id || emojiId);
 }
 

@@ -34,7 +34,7 @@ function buildPatchBlocks(status) {
     : new ButtonBuilder().setCustomId('admin:patch:toggle').setLabel('일시정지').setStyle(ButtonStyle.Danger);
   return [
     {
-      text: `### 📣 소식 알림\n${status.paused ? '⏸️ 일시정지됨' : '▶️ 작동 중'} · 오늘 ${status.today}개 알림\n-# 롤 · 발로란트 · 오버워치 · 배그 공식 홈페이지의 패치노트와 점검 공지`,
+      text: `### 📣 소식 알림\n${status.paused ? '⏸️ 일시정지됨' : '▶️ 작동 중'} · 오늘 ${status.today}개 알림\n-# 롤 · 발로란트 · 오버워치 · 배그 · 이터널 리턴 공식 홈페이지의 패치노트와 점검 공지\n-# 이터널 리턴은 새 쿠폰과 갤러리 제보(공식 확인 전)도 알려요`,
       button: pauseButton,
     },
     {
@@ -196,4 +196,5 @@ module.exports = {
   buildAdminHome,
   backRow,
   handleAdminButton,
+  patchSourceLines,
 };

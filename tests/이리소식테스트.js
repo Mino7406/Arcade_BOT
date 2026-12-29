@@ -6,6 +6,7 @@ const path = require('path');
 const {
   parseErPosts, parseErArticle, parseErCoupons, isMaintenanceTitle, createErSources, buildCouponPayload,
 } = require('../handlers/관리/이리소식');
+const { parseGalleryRows, parseGalleryPost, extractGalleryCodes } = require('../handlers/관리/이리갤러리');
 
 const read = name => fs.readFileSync(path.join(__dirname, '이리자료', name), 'utf8');
 const HOUR = 3600_000;
@@ -14,6 +15,23 @@ let passed = 0;
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 const textOf = p => JSON.stringify(p.components.map(c => c.toJSON()));
+
+// 만든 갤러리: rows = [{ no, title, notice, when, body }] (본문이 null 이면 삭제된 글)
+const galleryList = rows => `<table>${rows.map(r => `<tr class="ub-content us-post" data-no="${r.no}" data-type="${r.notice ? 'icon_notice' : 'icon_txt'}"><td class="gall_tit ub-word"><a href="x"><em class="icon"></em><b>${r.title}</b></a></td><td class="gall_date" title="${r.when ?? '2026-12-04 20:00:00'}">12.04</td></tr>`).join('')}</table>`;
+const galleryPost = body => `<div class="top">쿠폰 코드 : NOTTHIS1</div><div class="write_div" style="x"><div>${body}</div></div><div class="other">쿠폰 코드 : NOTTHIS9</div>`;
+function gallery(rows) {
+  const g = { rows, reads: [], blocked: false };
+  g.fetchText = async url => {
+    if (!url.startsWith('https://gall.dcinside.com/')) throw new Error('다른 주소');
+    if (g.blocked) return '<html><title>Just a moment...</title></html>';
+    const no = Number(/[?&]no=(\d+)/.exec(url)?.[1]);
+    g.reads.push(no || 'list');
+    if (!no) return galleryList(g.rows);
+    const row = g.rows.find(r => r.no === no);
+    return row.body == null ? '<html>삭제된 글</html>' : galleryPost(row.body);
+  };
+  return g;
+}
 
 // 만든 게시판: posts = [{ id, title, summary, at, body }], fail 에 든 글 번호·분류는 읽기에 실패한다.
 function board({ event = [], news = [], patchnote = [], fail = new Set() }) {
@@ -193,6 +211,80 @@ test('쿠폰 카드: 코드 블록·보상·기간·그림·원문 버튼', () =
   assert.deepStrictEqual(p.allowedMentions, { parse: [] });
   const bare = textOf(buildCouponPayload(s, { key: 'k', title: 't', url: 'https://x/', at: null, code: 'ABCD', reward: null, expires: null, image: null }));
   assert.ok(!bare.includes('null') && !bare.includes('보상'), '모르는 값은 줄을 빼고 그린다');
+});
+
+// ── 갤러리 제보 ──
+test('갤러리 목록·본문: 번호·제목·공지 여부·시각, 본문은 글 자리 안쪽만', () => {
+  const rows = parseGalleryRows(galleryList([{ no: 9, title: '쿠폰 모음집', notice: true }, { no: 10, title: '지금 쿠폰 &amp; 떴다', when: '2026-12-04 20:30:00' }]));
+  assert.deepStrictEqual(rows.map(r => [r.no, r.title, r.notice]), [[9, '쿠폰 모음집', true], [10, '지금 쿠폰 & 떴다', false]]);
+  assert.strictEqual(rows[1].at, Date.parse('2026-12-04T11:30:00Z'), '한국 시각으로 읽는다');
+  const text = parseGalleryPost(galleryPost('지금 쿠폰 코드 : <b>ER2026HOT</b> 입력하셈<div>안쪽</div>끝'));
+  assert.strictEqual(text, '지금 쿠폰 코드 : ER2026HOT 입력하셈\n안쪽\n끝');
+  assert.strictEqual(parseGalleryPost('<html>막힘</html>'), null);
+});
+
+test('갤러리 코드: 쿠폰 말 바로 뒤이거나, 보상 줄이 따라오는 홀로 선 줄만', () => {
+  const codes = t => extractGalleryCodes(t).map(c => c.code);
+  assert.deepStrictEqual(codes('쿠번 FRESH2026 ㄱㄱ'), ['FRESH2026']);
+  assert.deepStrictEqual(extractGalleryCodes('newplayerboost\n구성품 - 5000 A-COIN\n기한 : 12월 31일'), [{ code: 'newplayerboost', reward: '5000 A-COIN', expires: '12월 31일' }]);
+  assert.deepStrictEqual(extractGalleryCodes('- 쿠폰 번호: ER2026END\n- 쿠폰 리워드: NP 200\n- 쿠폰 유효 기간: 12월 7일'), [{ code: 'ER2026END', reward: 'NP 200', expires: '12월 7일' }]);
+  for (const no of ['쿠폰 어디서 받음?\n코드 있음?', '쿠폰 떴음?\n디스코드 abcdef123 들어오셈', '쿠폰 코드 https://youtube.com/abcdef123', '쿠폰 번호 20261229', 'justaword1\n그냥 글']) assert.deepStrictEqual(codes(no), [], no);
+});
+
+const tipOf = (g, clock) => createErSources({ fetchText: g.fetchText, now: () => clock.t }).find(s => s.id === 'er-tip');
+test('갤러리 대상: 쿠폰 제목 글과 고정 글만 읽고, 읽은 글은 다시 읽지 않는다(고정 글은 5분마다)', async () => {
+  const g = gallery([{ no: 5, title: '쿠폰 모음집', notice: true, body: '쿠폰 코드 : KNOWN111' }, { no: 101, title: '쿠폰 떴다', body: '코드: FRESH2026 개꿀' }, { no: 100, title: '점심 뭐먹음', body: '쿠폰 코드 : HIDDEN11' }]);
+  const clock = { t: NOW };
+  const src = tipOf(g, clock);
+  assert.strictEqual(src.pollMs, 60_000);
+  const list = await src.load({ seeded: true });
+  assert.deepStrictEqual(list.map(e => e.key).sort(), ['er-code-FRESH2026', 'er-code-KNOWN111']);
+  const tip = list.find(e => e.code === 'FRESH2026');
+  assert.strictEqual(tip.url, 'https://gall.dcinside.com/mgallery/board/view/?id=bser&no=101');
+  g.reads.length = 0; clock.t += 60_000;
+  await src.load({ seeded: true });
+  assert.deepStrictEqual(g.reads, ['list']);
+  g.reads.length = 0; clock.t += 5 * 60_000;
+  await src.load({ seeded: true });
+  assert.deepStrictEqual(g.reads, ['list', 5]);
+});
+
+test('갤러리 대상: 제목에 적힌 코드도 읽는다', async () => {
+  const g = gallery([{ no: 101, title: '쿠폰 ER2026HOT 떴다', body: 'ㄱㄱ' }]);
+  assert.deepStrictEqual((await tipOf(g, { t: NOW }).load({ seeded: true })).map(e => e.code), ['ER2026HOT']);
+});
+
+test('갤러리 대상: 막힌 화면이면 오류, 첫 기억 때 글을 못 읽어도 오류, 그 뒤 삭제된 글은 세 번까지만 다시 읽는다', async () => {
+  const g = gallery([{ no: 101, title: '쿠폰 떴다', body: null }]);
+  const clock = { t: NOW };
+  await assert.rejects(tipOf(g, clock).load({ seeded: false }), /본문/);
+  const src = tipOf(g, clock);
+  for (let i = 0; i < 6; i++) { assert.deepStrictEqual(await src.load({ seeded: true }), []); clock.t += 60_000; }
+  assert.strictEqual(g.reads.filter(r => r === 101).length, 1 + 3);
+  g.blocked = true;
+  await assert.rejects(src.load({ seeded: true }), /갤러리/);
+});
+
+test('갤러리 대상: 쿠폰 제목 글이 쏟아져도 한 번에 6개까지만 읽고 나머지는 다음 차례에', async () => {
+  const g = gallery(Array.from({ length: 9 }, (_, i) => ({ no: 200 + i, title: '쿠폰', body: `쿠폰 코드 : SPAMCODE${i}` })));
+  const clock = { t: NOW };
+  const src = tipOf(g, clock);
+  assert.strictEqual((await src.load({ seeded: true })).length, 6);
+  clock.t += 60_000;
+  assert.strictEqual((await src.load({ seeded: true })).length, 9);
+});
+
+test('제보 카드: 항상 "공식 확인 전", 회색, 그림 없음, 글쓴이가 넣은 링크·서식은 풀지 않는다', async () => {
+  const g = gallery([{ no: 101, title: '**쿠폰** [여기](https://evil.example) 떴다', body: '쿠폰 코드 : FRESH2026<br>보상 : [선물](https://evil.example/x) &lt;@123&gt;' }]);
+  const src = tipOf(g, { t: NOW });
+  const [tip] = await src.load({ seeded: true });
+  const p = src.buildCard(src, tip);
+  assert.strictEqual(p.components[0].toJSON().accent_color, 0x868e96);
+  const t = textOf(p);
+  assert.ok(t.includes('👀 **이터널 리턴** · 갤러리 쿠폰 제보 (공식 확인 전)'));
+  assert.ok(t.includes('```\\nFRESH2026\\n```'));
+  assert.ok(!t.includes('evil.example') && !t.includes(' <@123>') && !t.includes('새 쿠폰'));
+  assert.ok(!p.components[0].toJSON().components.some(c => c.type === 12), '그림 없음');
 });
 
 (async () => {
