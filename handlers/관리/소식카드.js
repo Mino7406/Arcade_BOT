@@ -22,7 +22,7 @@ function newsCard({ game, color = game.color, head, title, sub, url, extend }) {
   const lines = [text(`-# ${head}`), text(`### ${cutTitle(title)}`)];
   if (sub) lines.push(text(`-# ${sub}`));
   const container = new ContainerBuilder().setAccentColor(color);
-  // 내전/모집과 같은 여백 넣은 썸네일(공통/썸네일.js) — 준비 전이면 원래 이모지 그림, 원래 이모지도 없는 게임이면 썸네일 없이
+  // 내전/모집과 같은 여백 넣은 썸네일(공통/썸네일.js) — 준비 전이면 원래 이모지 그림
   const thumb = thumbUrlFor(game.emojiId);
   if (thumb) {
     container.addSectionComponents(new SectionBuilder().addTextDisplayComponents(...lines)

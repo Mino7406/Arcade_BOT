@@ -10,8 +10,8 @@ const DIR = path.join(__dirname, '..', '..', 'assets', '이모지');
 // val_tdm 팀 데스매치 · val_dm 데스매치
 // lol_arena 아레나
 // lol_solo 솔랭(랭크 엠블럼 하나) · lol_flex 자랭(엠블럼 둘이 겹침)
-// er_logo 이터널 리턴 로고(공식 홈페이지 아이콘)
-const EMOJI_FILES = ['er_logo', 'val_rank', 'val_standard', 'val_swift', 'val_spike', 'lol_rift', 'lol_aram', 'val_tdm', 'val_dm', 'lol_arena', 'lol_solo', 'lol_flex'];
+// er 이터널 리턴 로고(윤수봇 앱 이모지와 같은 그림)
+const EMOJI_FILES = ['er', 'val_rank', 'val_standard', 'val_swift', 'val_spike', 'lol_rift', 'lol_aram', 'val_tdm', 'val_dm', 'lol_arena', 'lol_solo', 'lol_flex'];
 
 // 앱 이모지 이름. 그림을 바꾸면 PREFIX 를 올려서(rec2_ → rec3_ …) 이미 등록된 옛 그림과 따로 새로 등록되게 한다.
 const EMOJI_PREFIX = 'rec2_'; // rec2: 발로란트 모드 아이콘을 흰색 → 빨강으로 바꾼 버전

@@ -372,11 +372,11 @@ test('이터널 리턴: 갤러리가 막혀도 관리 화면의 "이터널 리�
   assert.ok(lines[1].startsWith('⚠️ **이터널 리턴 갤러리** —'), lines[1]);
 });
 
-test('알림 카드 고르기: 대상이 자기 카드를 가지면 그것을, 아니면 패치노트·점검 카드를 쓴다. 썸네일이 준비 전이면 썸네일 없이', () => {
+test('알림 카드 고르기: 대상이 자기 카드를 가지면 그것을, 아니면 패치노트·점검 카드를 쓴다. 이터널 리턴 썸네일은 윤수봇과 같은 이모지', () => {
   const [er, , coupon] = GAMES.filter(g => g.id.startsWith('er'));
   const json = cardFor(er, { key: 'k', title: '13.4 패치노트', url: 'https://x/', at: null }).components[0].toJSON();
   assert.ok(JSON.stringify(json).includes('📢 **이터널 리턴** · 새 패치노트'));
-  assert.ok(!json.components.some(c => c.type === 9), '썸네일 섹션 없이 글만');
+  assert.ok(json.components.find(c => c.type === 9)?.accessory.media.url.includes('/emojis/1569940070784569354.'), JSON.stringify(json));
   assert.ok(JSON.stringify(cardFor(coupon, { key: 'k', title: 't', url: 'https://x/', at: null, code: 'ABCD1' }).components[0].toJSON()).includes('새 쿠폰'));
 });
 
