@@ -6,6 +6,7 @@ const { MessageFlags } = require('discord.js');
 const { createRecordHandlers } = require(path.join(root, 'handlers', '전적', 'index.js'));
 const { ensureRecordEmojis } = require(path.join(root, 'handlers', '전적', '이모지.js'));
 const { RiotError } = require(path.join(root, 'handlers', '전적', '리오트.js'));
+const { ErError } = require(path.join(root, 'handlers', '전적', '이리API.js'));
 const { TEST_GUILD_IDS } = require(path.join(root, 'config.js'));
 const command = require(path.join(root, 'commands', '전적', '전적.js'));
 
@@ -22,8 +23,8 @@ const idsOf = p => {
   return ids;
 };
 
-function setup({ linked = {}, lolResult, valResult, verifyLol, verifyVal } = {}) {
-  const lookups = { lol: [], val: [], valTabs: [] };
+function setup({ linked = {}, lolResult, valResult, erResult, verifyLol, verifyVal, verifyEr } = {}) {
+  const lookups = { lol: [], val: [], valTabs: [], er: [] };
   const saved = { links: [], saves: 0 };
   const ownerMap = new Map();
   const handlers = createRecordHandlers({
@@ -35,8 +36,10 @@ function setup({ linked = {}, lolResult, valResult, verifyLol, verifyVal } = {})
     save: () => { saved.saves++; },
     lol: { lookup: async (t, q) => { lookups.lol.push([t, q]); return lolResult ?? { ok: true, png: Buffer.from('png'), text: 't', puuid: t.puuid ?? 'PUUID-X', label: 'A bc#KR1' }; } },
     valorant: { lookup: async (t, tab) => { lookups.val.push(t); lookups.valTabs.push(tab); return valResult ?? { ok: true, png: Buffer.from('png'), text: 't', label: 'V#KR1', id: `${t.name}#${t.tag}` }; } },
+    er: { lookup: async (t, tab) => { lookups.er.push([t, tab]); return erResult ?? { ok: true, png: Buffer.from('png'), text: 't', label: t.name, id: t.name, tab }; } },
     verifyLol: verifyLol ?? (async (name, tag) => ({ puuid: 'PUUID-' + name, name, tag })),
     verifyValorant: verifyVal ?? (async (name, tag) => ({ name, tag, region: 'kr' })),
+    verifyEr: verifyEr ?? (async name => ({ name: name.toUpperCase() })),
   });
   return { handlers, lookups, saved, owners: ownerMap };
 }
@@ -105,14 +108,14 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   for (const ch of ['MAIN', 'TTS', 'TEMPVC']) {
     i = fakeInteraction({ guildId: 'PUB', channelId: ch });
     await handlers.startRecordCommand(i);
-    assert.deepStrictEqual(idsOf(first(i, 'reply')[1]).slice(0, 3), ['record:lol:me', 'record:val:me', 'record:link'], `${ch} 에서는 선택 카드`);
+    assert.deepStrictEqual(idsOf(first(i, 'reply')[1]).slice(0, 4), ['record:lol:me', 'record:val:me', 'record:er:me', 'record:link'], `${ch} 에서는 선택 카드`);
   }
 
   // (b) 선택 카드: 내 전적 / 다른 사람 전적 구역, 나에게만 보임
   const startCard = async () => { const x = fakeInteraction(); await handlers.startRecordCommand(x); return first(x, 'reply')[1]; };
   p = await startCard();
   assert.ok(isEph(p), '선택창은 나에게만');
-  assert.deepStrictEqual(idsOf(p), ['record:lol:me', 'record:val:me', 'record:link', 'record:pick', 'record:lol:none', 'record:val:none', 'record:find']);
+  assert.deepStrictEqual(idsOf(p), ['record:lol:me', 'record:val:me', 'record:er:me', 'record:link', 'record:pick', 'record:lol:none', 'record:val:none', 'record:er:none', 'record:find']);
   const text = textOf(p);
   assert.ok(text.includes('내 전적') && text.includes('다른 사람 전적'), '두 구역 제목');
   const comps = [];
@@ -123,6 +126,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.strictEqual(by('record:val:me').emoji.id, '1510933698349109268', '발로란트 로고 이모지');
   assert.strictEqual(by('record:lol:none').disabled, true, '멤버를 고르기 전에는 회색');
   assert.strictEqual(by('record:val:none').disabled, true);
+  assert.ok(by('record:er:none').disabled === true && by('record:er:me').emoji, '이터널 리턴도 고르기 전에는 회색');
   assert.ok(!by('record:lol:me').disabled);
   // customId 는 100자를 넘지 않는다(가장 긴 큐 탭)
   assert.ok(`record:q:lol:solo:${'x'.repeat(78)}`.length <= 100);
@@ -131,7 +135,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   i = fakeInteraction({ customId: 'record:pick', values: ['U9'] });
   await handlers.handleRecordSelect(i);
   const [, upd] = first(i, 'update');
-  assert.deepStrictEqual(idsOf(upd), ['record:lol:me', 'record:val:me', 'record:link', 'record:pick', 'record:lol:u:U9', 'record:val:u:U9', 'record:find']);
+  assert.deepStrictEqual(idsOf(upd), ['record:lol:me', 'record:val:me', 'record:er:me', 'record:link', 'record:pick', 'record:lol:u:U9', 'record:val:u:U9', 'record:er:u:U9', 'record:find']);
   const comps2 = []; (function walk(x) { comps2.push(x); (x?.components ?? []).forEach(walk); })({ components: upd.components.map(json) });
   assert.ok(!comps2.find(c => c.custom_id === 'record:lol:u:U9').disabled, '고른 뒤엔 켜짐');
   assert.deepStrictEqual(comps2.find(c => c.custom_id === 'record:pick').default_values, [{ id: 'U9', type: 'user' }], '고른 멤버가 메뉴에 표시됨');
@@ -264,12 +268,12 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.strictEqual(lookups.lol.at(-1)[1], 'solo');
   assert.strictEqual(lookups.lol.at(-1)[0].puuid, 'PUUID-1');
 
-  // [닉네임으로 검색] → 모달(입력칸 2개, 둘 다 선택)
+  // [닉네임으로 검색] → 모달(입력칸 3개, 모두 선택)
   i = fakeInteraction({ customId: 'record:find' });
   await handlers.handleRecordButton(i);
   const fmodal = first(i, 'showModal')[1].toJSON();
   assert.strictEqual(fmodal.custom_id, 'record:find_modal');
-  assert.deepStrictEqual(fmodal.components.map(r => r.components[0].custom_id), ['lol', 'valorant']);
+  assert.deepStrictEqual(fmodal.components.map(r => r.components[0].custom_id), ['lol', 'valorant', 'er']);
   assert.ok(fmodal.components.every(r => r.components[0].required === false));
   // 제출: 채운 게임만 puuid 없이 이름으로 조회해 채널에 올린다
   ({ handlers, lookups } = setup({ linked }));
@@ -394,15 +398,14 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.strictEqual(ownFind.owners.get('MSG'), 'U3', '닉네임 검색으로 올린 결과도 요청한 사람 것');
   ({ handlers, lookups } = setup({ linked }));
 
-  // [계정 연결] → 모달(입력칸 2개, 둘 다 선택)
+  // [계정 연결] → 모달(입력칸 3개, 모두 선택)
   i = fakeInteraction({ customId: 'record:link' });
   await handlers.handleRecordButton(i);
   const modal = first(i, 'showModal')[1].toJSON();
   assert.strictEqual(modal.custom_id, 'record:link_modal');
   const inputs = modal.components.map(r => r.components[0]);
-  assert.strictEqual(inputs.length, 2);
   assert.ok(inputs.every(x => x.required === false));
-  assert.deepStrictEqual(inputs.map(x => x.custom_id), ['lol', 'valorant']);
+  assert.deepStrictEqual(inputs.map(x => x.custom_id), ['lol', 'valorant', 'er']);
 
   // 모달 제출: 롤만 유효 → 저장
   let ctx = setup();
@@ -430,5 +433,66 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   await ctx.handlers.handleRecordModal(i);
   assert.ok(textOf(first(i, 'editReply')[1]).includes('이름#태그'));
   assert.deepStrictEqual(ctx.saved.links, []);
+
+  // ── 이터널 리턴: 닉네임만으로(#태그 없음) 연결·조회·검색, 탭 5개 ──
+  const erLinked = { U1: { er: { name: '윤 수:팬' } } };
+  ctx = setup({ linked: erLinked });
+  i = fakeInteraction({ customId: 'record:er:me' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.deepStrictEqual(i.calls.map(c => c[0]), ['update', 'send', 'deleteReply']);
+  assert.ok(textOf(first(i, 'update')[1]).includes('이터널 리턴') && textOf(first(i, 'update')[1]).includes('검색 중'));
+  assert.deepStrictEqual(ctx.lookups.er, [[{ name: '윤 수:팬' }, 'recent']]);
+  const erSent = first(i, 'send')[1];
+  assert.deepStrictEqual(rowSizes(erSent), [['recent', 'season', 'chars'], ['duo', 'time']]);
+  assert.deepStrictEqual(idsOf(erSent), ['recent', 'season', 'chars', 'duo', 'time'].map(t => `record:q:er:${t}:윤 수:팬`));
+  assert.ok(json(erSent.components[0]).components[0].accessory.custom_id === 'record:lock', '잠금 버튼도 같다');
+  assert.ok(`record:q:er:season:${'가'.repeat(20)}`.length <= 100);
+  // 탭: 같은 메시지를 바꾼다. 닉네임에 : 가 있어도 그대로 읽고, 남은 잠금에 막힌다
+  i = fakeInteraction({ customId: 'record:q:er:duo:윤 수:팬' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.deepStrictEqual(ctx.lookups.er.at(-1), [{ name: '윤 수:팬' }, 'duo']);
+  assert.ok(tabButtons(first(i, 'update')[1], 'er').every(([, , locked]) => locked) && tabButtons(first(i, 'editReply')[1], 'er').every(([, , locked]) => !locked));
+  assert.strictEqual(tabButtons(first(i, 'editReply')[1], 'er').find(([t]) => t === 'duo')[1], 1);
+  i = fakeInteraction({ customId: 'record:q:er:duo:윤 수:팬', user: { id: 'U2' } });
+  await ctx.handlers.handleRecordButton(i);
+  assert.ok(textOf(first(i, 'reply')[1]).includes('요청자만') && ctx.lookups.er.length === 2);
+  // 탭 조회 실패: 버튼을 풀고 이터널 리턴 안내
+  ctx = setup({ erResult: { ok: false, message: '이터널 리턴 서버가 응답하지 않아요.' } });
+  i = fakeInteraction({ customId: 'record:q:er:season:윤수' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.ok(tabButtons(first(i, 'editReply')[1], 'er').every(([, , locked]) => !locked));
+  assert.ok(textOf(first(i, 'followUp')[1]).includes('이터널 리턴 전적') && textOf(first(i, 'followUp')[1]).includes('응답하지 않아요'));
+  // 연결이 없으면 안내
+  i = fakeInteraction({ customId: 'record:er:me' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.ok(textOf(first(i, 'reply')[1]).includes('**이터널 리턴** 계정이 연결되지 않았어요') && idsOf(first(i, 'reply')[1])[0] === 'record:link');
+  i = fakeInteraction({ customId: 'record:er:u:U9' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.ok(textOf(first(i, 'reply')[1]).includes('<@U9>'));
+  // 계정 연결: 게임에 적힌 닉네임으로 저장하고 다른 게임 연결은 건드리지 않는다
+  ctx = setup();
+  i = fakeInteraction({ customId: 'record:link_modal', fieldValues: { er: ' mino ' } });
+  await ctx.handlers.handleRecordModal(i);
+  assert.deepStrictEqual(ctx.saved.links, [['U1', { er: { name: 'MINO' } }]]);
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('**이터널 리턴** · MINO'));
+  // 없는 닉네임이면 같이 적은 롤도 저장하지 않는다. #태그를 붙이면 형식 안내
+  ctx = setup({ verifyEr: async () => { throw new ErError('not_found', 404); } });
+  i = fakeInteraction({ customId: 'record:link_modal', fieldValues: { lol: 'Mino#KR1', er: 'ghost' } });
+  await ctx.handlers.handleRecordModal(i);
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('그 닉네임을 찾을 수 없어요') && !ctx.saved.links.length);
+  for (const customId of ['record:link_modal', 'record:find_modal']) {
+    ctx = setup();
+    i = fakeInteraction({ customId, fieldValues: { er: 'Mino#KR1' } });
+    await ctx.handlers.handleRecordModal(i);
+    assert.ok(textOf(first(i, 'editReply')[1]).includes('#태그 없이') && !ctx.saved.links.length && !ctx.lookups.er.length, customId);
+  }
+  // 닉네임으로 검색: 세 게임을 한 번에
+  ctx = setup();
+  i = fakeInteraction({ customId: 'record:find_modal', fieldValues: { lol: 'Mino#KR1', valorant: 'Mino#KR1', er: '윤수' } });
+  await ctx.handlers.handleRecordModal(i);
+  assert.strictEqual(i.calls.filter(c => c[0] === 'send').length, 3);
+  assert.deepStrictEqual(ctx.lookups.er, [[{ name: '윤수' }, 'recent']]);
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('이터널 리턴 윤수'));
+  assert.ok(command.data.toJSON().description.includes('이터널 리턴'));
   console.log('/전적 흐름 테스트 통과');
-})();
+})().catch(err => { console.error(err); process.exit(1); });
