@@ -385,6 +385,7 @@ function rowsIn(list, acc = []) {
     assert.strictEqual(th.thumbUrlFor('1510933567646203964'), th.thumbUrlFor('1343826502604554281'), '배그: 내전/모집도 패치노트와 같은 주황 헬멧 그림');
     assert.ok(th.thumbUrlFor(lolId).includes(`N_${th.PREFIX}lol`), '준비되면 여백 넣은 그림');
     assert.ok(th.thumbUrlFor('1510933698349109268').includes('E_VAL'));
+    assert.ok(th.thumbUrlFor('eternalreturn')?.includes(`N_${th.PREFIX}eternalreturn`), '서버 이모지가 없는 이터널 리턴도 준비되면 로고');
     assert.strictEqual(th.upgradeThumbUrl(`https://cdn.discordapp.com/emojis/${lolId}.png?size=128`), th.thumbUrlFor(lolId), '옛 썸네일 주소 → 새 주소');
     assert.strictEqual(th.upgradeThumbUrl('https://cdn.discordapp.com/emojis/999.png'), null, '모르는 그림은 그대로');
   });

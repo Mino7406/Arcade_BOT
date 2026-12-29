@@ -36,12 +36,12 @@ function setup({ pages = [[1000, 999, 998].map(id => game(id))], fail = {}, tabl
 }
 
 (async () => {
-  assert.deepStrictEqual(ER_TABS.map(([k]) => k), ['recent', 'season', 'chars', 'duo', 'time']);
+  assert.deepStrictEqual(ER_TABS.map(([k]) => k), ['all', 'rank', 'normal', 'cobalt', 'season', 'chars', 'duo', 'time']);
 
   // 최근: 닉네임은 게임에 적힌 대로, 실험체 이름·아이콘·장비·티어 그림
   let s = setup();
-  let r = await s.service.lookup({ name: 'mino' }, 'recent');
-  assert.deepStrictEqual([r.ok, r.id, r.label, r.tab], [true, 'MINO', 'MINO', 'recent']);
+  let r = await s.service.lookup({ name: 'mino' }, 'all');
+  assert.deepStrictEqual([r.ok, r.id, r.label, r.tab], [true, 'MINO', 'MINO', 'all']);
   assert.ok(Buffer.isBuffer(r.png));
   const v = s.views[0];
   assert.strictEqual(v.player.name, 'MINO'); assert.strictEqual(v.player.level, 77);
@@ -56,25 +56,39 @@ function setup({ pages = [[1000, 999, 998].map(id => game(id))], fail = {}, tabl
 
   // 코발트는 등수가 없는 모드라 글자에도 등수를 적지 않는다
   s = setup({ pages: [[game(1000, { mode: 6, rank: 1, win: true })]] });
-  r = await s.service.lookup({ name: 'a' }, 'recent');
+  r = await s.service.lookup({ name: 'a' }, 'all');
   assert.ok(r.text.includes('승 코발트 재키') && !r.text.includes('등 '), r.text);
 
   // 탭을 바꿔도 받은 것은 다시 부르지 않고, 5분이 지나면 새로 받는다
   s = setup();
-  await s.service.lookup({ name: 'mino' }, 'recent');
-  await s.service.lookup({ name: 'MINO' }, 'season'); await s.service.lookup({ name: 'Mino' }, 'chars'); await s.service.lookup({ name: 'mino' }, 'recent');
+  await s.service.lookup({ name: 'mino' }, 'all');
+  await s.service.lookup({ name: 'MINO' }, 'season'); await s.service.lookup({ name: 'Mino' }, 'chars'); await s.service.lookup({ name: 'mino' }, 'all');
   assert.deepStrictEqual([...s.calls].sort(), ['games0', 'rank', 'season', 'user'], '한 번씩만');
   s.tick(5 * 60_000 + 1);
-  await s.service.lookup({ name: 'mino' }, 'recent');
+  await s.service.lookup({ name: 'mino' }, 'all');
   assert.strictEqual(s.calls.filter(c => c === 'games0').length, 2);
 
   // 같은 조회가 동시에 들어와도 한 번만
   s = setup();
-  await Promise.all(['recent', 'recent', 'season', 'time'].map(tab => s.service.lookup({ name: 'a' }, tab)));
+  await Promise.all(['all', 'all', 'season', 'time'].map(tab => s.service.lookup({ name: 'a' }, tab)));
   assert.strictEqual(s.calls.length, 4, String(s.calls));
 
+  // 모드 탭: 롤·발로란트처럼 그 모드의 최근 20판으로 통계를 내고 목록은 5판. 모자라면 다음 쪽을 더 받는다.
+  const page = (from, n = 10, over) => Array.from({ length: n }, (_, i) => game(from - i, over?.(i)));
+  const mixed = Array.from({ length: 9 }, (_, k) => page(1000 - k * 10, 10, i => ({ mode: i % 2 ? 3 : i % 4 ? 2 : 13 })));
+  s = setup({ pages: mixed });
+  await s.service.lookup({ name: 'a' }, 'all');
+  assert.deepStrictEqual([s.views[0].summary.games, s.views[0].games.length, s.calls.filter(c => c.startsWith('games')).length], [20, 5, 2]);
+  await s.service.lookup({ name: 'a' }, 'rank');
+  assert.deepStrictEqual([s.views[1].summary.games, s.calls.filter(c => c.startsWith('games')).length], [20, 4]);
+  assert.ok(s.views[1].games.every(g => g.mode === 3));
+  await s.service.lookup({ name: 'a' }, 'normal');
+  assert.ok(s.views[2].games.every(g => g.mode === 2)); assert.strictEqual(s.calls.filter(c => c.startsWith('games')).length, 9, '끝까지 찾아본다');
+  await s.service.lookup({ name: 'a' }, 'cobalt');
+  assert.deepStrictEqual([s.views[3].summary.games, s.views[3].searched, s.calls.filter(c => c.startsWith('games')).length], [0, 90, 9], '없는 모드는 0판, 찾아본 판수');
+  assert.deepStrictEqual(s.views.map(x => x.tab), ['all', 'rank', 'normal', 'cobalt']);
+
   // 시즌: 시즌 시작보다 오래된 판이 나오면 그만 받는다. 여러 쪽을 합친다.
-  const page = (from, n = 10) => Array.from({ length: n }, (_, i) => game(from - i));
   s = setup({ pages: [page(1000), page(990), [...page(980, 5), ...page(90, 5).map(g => ({ ...g, seasonId: 42 }))], page(50)] });
   r = await s.service.lookup({ name: 'a' }, 'season');
   assert.deepStrictEqual(s.calls.filter(c => c.startsWith('games')), ['games0', 'games1', 'games2']);
@@ -94,10 +108,10 @@ function setup({ pages = [[1000, 999, 998].map(id => game(id))], fail = {}, tabl
 
   // 랭크·시즌 확인만 실패하면 최근 전적은 그대로 나온다. 시즌 탭은 안내로 끝난다.
   s = setup({ fail: { rank: 'unavailable' } });
-  assert.strictEqual((await s.service.lookup({ name: 'a' }, 'recent')).ok, true);
+  assert.strictEqual((await s.service.lookup({ name: 'a' }, 'all')).ok, true);
   assert.strictEqual(s.views[0].tier.text, '랭크 확인 실패');
   s = setup({ fail: { season: 'unavailable' } });
-  assert.strictEqual((await s.service.lookup({ name: 'a' }, 'recent')).ok, true);
+  assert.strictEqual((await s.service.lookup({ name: 'a' }, 'all')).ok, true);
   r = await s.service.lookup({ name: 'a' }, 'season');
   assert.strictEqual(r.ok, false); assert.ok(r.message.includes('응답하지 않아요'));
 
@@ -130,17 +144,17 @@ function setup({ pages = [[1000, 999, 998].map(id => game(id))], fail = {}, tabl
 
   // 오류 안내와 이름표 실패
   s = setup({ fail: { user: 'not_found' } });
-  r = await s.service.lookup({ name: 'ghost' }, 'recent');
+  r = await s.service.lookup({ name: 'ghost' }, 'all');
   assert.deepStrictEqual([r.ok, r.message.includes('찾을 수 없')], [false, true]);
   delete s.fail.user;
-  assert.strictEqual((await s.service.lookup({ name: 'ghost' }, 'recent')).ok, true, '실패는 기억하지 않는다');
+  assert.strictEqual((await s.service.lookup({ name: 'ghost' }, 'all')).ok, true, '실패는 기억하지 않는다');
   s = setup({ tables: null });
   const { error } = console;
   console.error = () => {}; // 일부러 낸 실패의 기록은 감춘다
-  r = await s.service.lookup({ name: 'a' }, 'recent');
+  r = await s.service.lookup({ name: 'a' }, 'all');
   console.error = error;
   assert.strictEqual(r.ok, true); assert.ok(r.text.includes('실험체 1'));
-  assert.strictEqual((await setup().service.lookup({ name: 'a' }, '없는탭')).tab, 'recent');
+  assert.strictEqual((await setup().service.lookup({ name: 'a' }, '없는탭')).tab, 'all');
 
   // 계정 연결용 확인: 게임에 적힌 닉네임을 돌려주고, 없으면 오류
   assert.deepStrictEqual(await setup().service.verify('mino'), { name: 'MINO' });

@@ -1,10 +1,10 @@
-// 이리그림.js — 이터널 리턴 전적 다섯 화면(최근 · 시즌 · 실험체 · 듀오 · 플레이타임)을 PNG 한 장으로 그린다. 롤·발로란트 그림과 같은 그림판·같은 규칙.
+// 이리그림.js — 이터널 리턴 전적 화면(모드별 최근 20판 · 시즌 · 실험체 · 듀오 · 플레이타임)을 PNG 한 장으로 그린다. 롤·발로란트 그림과 같은 그림판·같은 규칙.
 // 글자는 20px 이상(디스코드가 900px 그림을 채팅 폭으로 줄여 보여준다). 폰트·그림판을 못 쓰면 render 는 null.
 const path = require('path');
 const { loadFont, sharedPainter } = require('../레이드/그림판');
 const { drawIconFile } = require('./아이콘');
 const { timeAgo, ringContours } = require('./표시');
-const { summarizeEr, characterRows, modeName, COBALT } = require('./이리집계');
+const { summarizeEr, characterRows, modeName, RANKED, COBALT } = require('./이리집계');
 
 const W = 900;
 const H = 900;
@@ -15,7 +15,7 @@ const C = {
   win: '#16363a', winBar: '#2dd4bf', winText: '#6ee7d8', lose: '#44222a', loseBar: '#ff4655', loseText: '#ff8a7a', cell: '#272b36',
 };
 const GRADE = { 1: '#6b7280', 2: '#4d9e5b', 3: '#3f7fd6', 4: '#9259d9', 5: '#d9a520', 6: '#e04b4b' }; // 장비 등급: 일반 · 고급 · 희귀 · 영웅 · 전설 · 초월
-const RANKED = 3;
+const MODE_LABEL = { all: '전체', rank: '랭크', normal: '일반', cobalt: '코발트' };
 
 const num = n => Math.round(n).toLocaleString('en-US');
 const pct = r => (r === null ? '-' : `${Math.round(100 * r)}%`);
@@ -67,11 +67,11 @@ function createErRenderer({ fontDir = FONT_DIR } = {}) {
       muted(details.join(' · ') || '이터널 리턴', 150, 124, { maxWidth: 700 });
     }
 
-    // ── 최근 ──
+    // ── 모드별 최근 20판 ── 롤·발로란트와 같은 배치(통계 세 칸 + 최근 5경기)
     function recent() {
       const sum = v.summary;
-      muted(`최근 ${sum.games}판 · 모든 모드`, 28, 174);
-      if (!sum.games) return empty('최근 경기 기록이 없어요');
+      muted(`최근 ${sum.games}판 · ${MODE_LABEL[v.tab]}`, 28, 174);
+      if (!sum.games) return empty(v.searched ? `최근 ${v.searched}판 안에 ${MODE_LABEL[v.tab]} 기록이 없어요` : '최근 경기 기록이 없어요');
       p.roundRect(24, 194, 280, 170, 10, C.panel);
       p.roundRect(314, 194, 300, 170, 10, C.panel);
       p.roundRect(624, 194, 252, 170, 10, C.panel);
@@ -79,15 +79,17 @@ function createErRenderer({ fontDir = FONT_DIR } = {}) {
       if (sum.wins) p.fill(ringContours(98, 279, 52, 36, start, start + turn * sum.winRate), C.winBar);
       if (sum.losses) p.fill(ringContours(98, 279, 52, 36, start + turn * sum.winRate, start + turn), C.loseBar);
       T(pct(sum.winRate), 98, 279, { align: 'center', bold: true });
-      T(`${sum.games}전 ${sum.wins}승 ${sum.losses}패`, 164, 252, { maxWidth: 134 });
-      T(`KDA ${sum.kda.toFixed(2)}`, 164, 300, { size: 26, bold: true, maxWidth: 134 });
+      T(`${sum.games}전 ${sum.wins}승 ${sum.losses}패`, 164, 238, { maxWidth: 134 });
+      T(`KDA ${sum.kda.toFixed(2)}`, 164, 280, { size: 26, bold: true, maxWidth: 134 });
+      muted(`평균 TK ${sum.avgTk.toFixed(1)}`, 164, 322, { maxWidth: 134 });
       v.chars.forEach((c, i) => {
         const cy = 234 + i * 47;
         face(c.char, 350, cy, 42);
         T(nameOf(c.char), 382, cy - 11, { bold: true, maxWidth: 222 });
         muted(`${c.games}판 ${pct(c.winRate)} · KDA ${c.kda.toFixed(2)}`, 382, cy + 12, { maxWidth: 222 });
       });
-      [['TOP 3', pct(sum.top3)], ['평균 순위', place(sum.avgRank)], ['평균 딜량', num(sum.avgDmg)]].forEach(([label, value], i) => {
+      const placed = sum.top3 !== null; // 코발트만 있으면 등수가 없어 킬·어시를 보여 준다
+      [placed ? ['TOP 3', pct(sum.top3)] : ['평균 킬', sum.avgK.toFixed(1)], placed ? ['평균 순위', place(sum.avgRank)] : ['평균 어시', sum.avgA.toFixed(1)], ['평균 딜량', num(sum.avgDmg)]].forEach(([label, value], i) => {
         const cy = 235 + i * 44;
         muted(label, 644, cy);
         T(value, 856, cy, { align: 'right', size: 24, bold: true, maxWidth: 120 });
@@ -100,7 +102,7 @@ function createErRenderer({ fontDir = FONT_DIR } = {}) {
       p.rect(24, y + 8, 6, 74, g.win ? C.winBar : C.loseBar);
       // 코발트는 팀 대 팀이라 등수 대신 승패를 쓴다
       T(g.mode === COBALT ? (g.win ? '승리' : '패배') : `${g.rank}등`, 44, cy - 25, { size: 26, bold: true, color, maxWidth: 140 });
-      T(modeName(g.mode), 44, cy + 3, { maxWidth: 140 });
+      T(`${modeName(g.mode)} · ${Math.round(g.sec / 60)}분`, 44, cy + 3, { maxWidth: 140 });
       muted(g.at === null ? '' : timeAgo(g.at, v.now), 44, cy + 27, { maxWidth: 140 });
       face(g.char, 222, cy, 64);
       T(nameOf(g.char), 268, cy - 13, { size: 22, bold: true, maxWidth: 150 });
@@ -228,7 +230,7 @@ function createErRenderer({ fontDir = FONT_DIR } = {}) {
 
     p.clear(C.bg);
     header();
-    ({ recent, season, chars, duo, time })[v.tab]();
+    ({ season, chars, duo, time }[v.tab] ?? recent)();
     muted('Nimble Neuron이 보증하지 않음 · 데이터: 이터널 리턴 공식 API · 그림: dak.gg', 450, 884, { align: 'center', maxWidth: 840 });
   }
 
@@ -251,7 +253,7 @@ function createErRenderer({ fontDir = FONT_DIR } = {}) {
 function sampleView() {
   const now = Date.now();
   const games = [0, 1, 2, 3, 4].map(i => ({ id: i, mode: 3, char: i, rank: i + 1, win: i === 0, tk: 9, k: 4, a: 5, d: 2, dmg: 15234, rpGain: 12 - i * 6, rpAfter: 0, at: now - (i + 1) * 3600000, sec: 1200, items: [], seasonId: 0, level: 67, team: 1 }));
-  return { tab: 'recent', player: { name: '미리 데우기', level: 189 }, rank: { rp: 4312, rank: 2210 }, tier: { text: '플래티넘 2 · 12 RP', emblem: null }, season: '시즌 13', summary: summarizeEr(games), chars: characterRows(games).slice(0, 3), games, names: {}, icons: {}, now };
+  return { tab: 'all', searched: 5, player: { name: '미리 데우기', level: 189 }, rank: { rp: 4312, rank: 2210 }, tier: { text: '플래티넘 2 · 12 RP', emblem: null }, season: '시즌 13', summary: summarizeEr(games), chars: characterRows(games).slice(0, 3), games, names: {}, icons: {}, now };
 }
 
 const defaultRenderer = createErRenderer();

@@ -36,12 +36,13 @@ assert.strictEqual(s.games, 4); assert.strictEqual(s.wins, 2); assert.strictEqua
 assert.strictEqual(s.top3, 2 / 3, '코발트(팀 대 팀)는 등수가 없어 TOP3·평균 순위에서 뺀다');
 assert.strictEqual(s.avgRank, 4);
 assert.strictEqual(s.kda, (10 + 2 + 4 + 4) / 10);
+assert.deepStrictEqual([s.avgTk, s.avgK, s.avgA], [4.25, 2.5, 2.5]);
 assert.strictEqual(s.avgDmg, 8500); assert.strictEqual(s.sec, 4800);
 assert.strictEqual(summarizeEr([G({ k: 3, a: 4, d: 0 })]).kda, 7, '0데스면 1로 나눈다');
 const none = summarizeEr([]);
 assert.deepStrictEqual([none.games, none.winRate, none.top3, none.avgRank, none.kda], [0, 0, null, null, 0]);
 assert.strictEqual(summarizeEr([G({ mode: 6 })]).avgRank, null);
-assert.strictEqual(modeName(3), '랭크'); assert.strictEqual(modeName(99), '모드 99');
+assert.strictEqual(modeName(3), '랭크'); assert.strictEqual(modeName(13), '럼블 아웃'); assert.strictEqual(modeName(99), '모드 99');
 
 // ── 시즌: 일반·코발트 판은 시즌 번호가 0으로 와서 시작 시각으로 가른다 ──
 const season = { id: 43, startAt: 1000 };

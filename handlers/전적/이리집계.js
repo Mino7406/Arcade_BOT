@@ -1,7 +1,7 @@
 // 이리집계.js — 이터널 리턴 경기 목록(이리API.js 가 줄인 모양)을 티어·요약·실험체·듀오·플레이타임 숫자로 바꾼다(순수 함수).
 // 규칙은 윤수봇 bot/er/stats.py 를 옮긴 것. 다른 점: 코발트는 등수가 없는 모드라 TOP3·평균 순위에서 뺀다.
-const MODES = { 2: '일반', 3: '랭크', 6: '코발트', 8: '유니온', 11: '특별전' };
-const RANKED = 3, COBALT = 6;
+const MODES = { 2: '일반', 3: '랭크', 6: '코발트', 8: '유니온', 11: '특별전', 13: '럼블 아웃' };
+const NORMAL = 2, RANKED = 3, COBALT = 6;
 const modeName = mode => MODES[mode] ?? `모드 ${mode}`;
 
 // 티어가 시작하는 RP 와 dak.gg 티어 그림 번호. API 는 티어 이름을 주지 않는다. 다이아몬드까지는 4단계로 똑같이 나뉜다.
@@ -38,7 +38,8 @@ function summarizeEr(games) {
     games: n, wins, losses: n - wins, winRate: n ? wins / n : 0,
     top3: placed.length ? placed.filter(g => g.rank <= 3).length / placed.length : null,
     avgRank: placed.length ? sum(placed, g => g.rank) / placed.length : null,
-    kda: kdaOf(games), avgDmg: n ? sum(games, g => g.dmg) / n : 0, avgTk: n ? sum(games, g => g.tk) / n : 0, sec: sum(games, g => g.sec),
+    kda: kdaOf(games), avgDmg: n ? sum(games, g => g.dmg) / n : 0, avgTk: n ? sum(games, g => g.tk) / n : 0,
+    avgK: n ? sum(games, g => g.k) / n : 0, avgA: n ? sum(games, g => g.a) / n : 0, sec: sum(games, g => g.sec),
   };
 }
 
@@ -104,4 +105,4 @@ function playtime(games, now) {
   return { days, total, prevTotal, games: inWindow.length, perDay: total / PLAY_DAYS, perGame: inWindow.length ? total / inWindow.length : 0, longest };
 }
 
-module.exports = { tierOf, summarizeEr, seasonOf, characterRows, modeRows, rpSeries, duoRows, playtime, playtimeSince, modeName, COBALT };
+module.exports = { tierOf, summarizeEr, seasonOf, characterRows, modeRows, rpSeries, duoRows, playtime, playtimeSince, modeName, NORMAL, RANKED, COBALT };

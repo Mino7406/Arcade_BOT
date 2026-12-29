@@ -1,11 +1,12 @@
 // 이리.js — 이터널 리턴 전적 조회 한 번의 흐름: 공식 API(닉네임 → 랭크·경기) → 탭별 집계 → 실험체 이름·그림(dak.gg) → 그림.
 // 롤·발로란트 서비스와 같은 결과 모양을 돌려준다.
-// 한 사람의 경기 목록은 5분 동안 한 벌만 두고 다섯 탭이 나눠 쓴다. 더 필요한 탭만 다음 쪽(10판)을 이어 받는다.
+// 탭은 두 종류다. 전체·랭크·일반·코발트는 롤·발로란트처럼 그 모드의 최근 20판을 같은 화면으로 보여 주고, 시즌·실험체·듀오·플레이타임은 이터널 리턴만의 화면이다.
+// 한 사람의 경기 목록은 5분 동안 한 벌만 두고 모든 탭이 나눠 쓴다. 더 필요한 탭만 다음 쪽(10판)을 이어 받는다.
 const { ErError, erErrorMessage } = require('./이리API');
-const { tierOf, summarizeEr, seasonOf, characterRows, modeRows, rpSeries, duoRows, playtime, playtimeSince, modeName, COBALT } = require('./이리집계');
+const { tierOf, summarizeEr, seasonOf, characterRows, modeRows, rpSeries, duoRows, playtime, playtimeSince, modeName, NORMAL, RANKED, COBALT } = require('./이리집계');
 const { renderEr } = require('./이리그림');
 
-const ER_TABS = [['recent', '최근'], ['season', '시즌'], ['chars', '실험체'], ['duo', '듀오'], ['time', '플레이타임']];
+const ER_TABS = [['all', '전체'], ['rank', '랭크'], ['normal', '일반'], ['cobalt', '코발트'], ['season', '시즌'], ['chars', '실험체'], ['duo', '듀오'], ['time', '플레이타임']];
 const DAK_API = 'https://er.dakgg.io/api/v1/data';
 const TIER_ICON = n => `https://cdn.dak.gg/assets/er/images/rank/full/${n}.png`;
 const TABLE_TTL_MS = 12 * 3600 * 1000;
@@ -13,8 +14,8 @@ const SEASON_TTL_MS = 3600 * 1000;
 const CACHE_MS = 5 * 60 * 1000;
 const CACHE_PLAYERS = 20;
 const CACHE_ENTRIES = 15;  // 완성된 그림을 둘 최대 개수
-const MAX_PAGES = 12;      // 시즌 탭이 받는 최대 쪽수(120판)
-const RECENT_GAMES = 10, LIST_GAMES = 5, DUO_GAMES = 8;
+const MAX_PAGES = 12;      // 한 사람에게서 받는 최대 쪽수(120판)
+const STATS_GAMES = 20, LIST_GAMES = 5, DUO_GAMES = 8;
 const CHAR_ROWS = 7, SEASON_CHARS = 3, DUO_ROWS = 8;
 const ITEM_ICON_SIZE = 64, TIER_ICON_SIZE = 128;
 const LAST_RESORT_MESSAGE = '전적을 불러오지 못했어요. 잠시 후 다시 해 주세요.';
@@ -103,16 +104,19 @@ function createErService({ client, statics, fetchJson = async u => (await fetch(
     const whole = await fill(p, reached(season.startAt ?? 0));
     return { games: seasonOf(p.games, season), partial: !whole };
   }
+  // 모드 하나(null = 전체)의 최근 20판. 그 모드가 20판이 될 때까지 다음 쪽을 더 받는다.
+  const modeTab = mode => async (p, t) => {
+    const pick = all => all.filter(g => mode === null || g.mode === mode);
+    const whole = await fill(p, all => pick(all).length >= STATS_GAMES);
+    const games = pick(p.games).slice(0, STATS_GAMES), list = games.slice(0, LIST_GAMES);
+    const summary = summarizeEr(games), chars = characterRows(games).slice(0, SEASON_CHARS);
+    return {
+      view: { summary, chars, games: list, searched: p.games.length }, partial: !whole, chars: [...list, ...chars].map(g => g.char), items: list.flatMap(g => g.items.map(i => i.id)),
+      lines: [`최근 ${summary.games}판: ${summary.wins}승 ${summary.losses}패`, ...list.map(g => gameLine(t, g))],
+    };
+  };
   const TABS = {
-    async recent(p, t) {
-      await fill(p, () => true);
-      const games = p.games.slice(0, RECENT_GAMES), list = games.slice(0, LIST_GAMES);
-      const summary = summarizeEr(games), chars = characterRows(games).slice(0, SEASON_CHARS);
-      return {
-        view: { summary, chars, games: list }, chars: [...list, ...chars].map(g => g.char), items: list.flatMap(g => g.items.map(i => i.id)),
-        lines: [`최근 ${summary.games}판: ${summary.wins}승 ${summary.losses}패`, ...list.map(g => gameLine(t, g))],
-      };
-    },
+    all: modeTab(null), rank: modeTab(RANKED), normal: modeTab(NORMAL), cobalt: modeTab(COBALT),
     async season(p, t) {
       const { games, partial } = await seasonGames(p);
       const summary = summarizeEr(games), chars = characterRows(games).slice(0, SEASON_CHARS);
@@ -181,8 +185,8 @@ function createErService({ client, statics, fetchJson = async u => (await fetch(
     for (const [k, p] of players) if (now() - p.at > CACHE_MS) players.delete(k);
     for (const [k, e] of results) if (now() - e.at >= CACHE_MS) results.delete(k);
   }, 60 * 1000).unref?.();
-  function lookup({ name }, tab = 'recent') {
-    if (!TABS[tab]) tab = 'recent';
+  function lookup({ name }, tab = 'all') {
+    if (!TABS[tab]) tab = 'all';
     const id = `${name.toLowerCase()}|${tab}`;
     const done = results.get(id);
     if (done && now() - done.at < CACHE_MS) return Promise.resolve(done.value);

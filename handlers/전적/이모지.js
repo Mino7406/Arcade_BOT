@@ -1,4 +1,4 @@
-// 이모지.js — 전적 이미지 아래 탭 버튼에 붙는 앱 이모지(발로란트 모드 로고).
+// 이모지.js — 전적 버튼·탭에 붙는 앱 이모지(발로란트·롤 모드 로고, 이터널 리턴 로고).
 // 그림은 assets/이모지/rec_*.png (valorant-api.com 의 게임 모드·티어 아이콘을 128px 로 줄인 것).
 // 봇이 켜질 때 ensureRecordEmojis 로 없는 것만 앱 이모지로 등록하고, 준비되기 전이나 실패하면 호출부가 기본 이모지를 쓴다.
 const path = require('path');
@@ -10,7 +10,8 @@ const DIR = path.join(__dirname, '..', '..', 'assets', '이모지');
 // val_tdm 팀 데스매치 · val_dm 데스매치
 // lol_arena 아레나
 // lol_solo 솔랭(랭크 엠블럼 하나) · lol_flex 자랭(엠블럼 둘이 겹침)
-const EMOJI_FILES = ['val_rank', 'val_standard', 'val_swift', 'val_spike', 'lol_rift', 'lol_aram', 'val_tdm', 'val_dm', 'lol_arena', 'lol_solo', 'lol_flex'];
+// er_logo 이터널 리턴 로고(공식 홈페이지 아이콘)
+const EMOJI_FILES = ['er_logo', 'val_rank', 'val_standard', 'val_swift', 'val_spike', 'lol_rift', 'lol_aram', 'val_tdm', 'val_dm', 'lol_arena', 'lol_solo', 'lol_flex'];
 
 // 앱 이모지 이름. 그림을 바꾸면 PREFIX 를 올려서(rec2_ → rec3_ …) 이미 등록된 옛 그림과 따로 새로 등록되게 한다.
 const EMOJI_PREFIX = 'rec2_'; // rec2: 발로란트 모드 아이콘을 흰색 → 빨강으로 바꾼 버전

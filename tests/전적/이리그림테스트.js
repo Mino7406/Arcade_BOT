@@ -20,7 +20,10 @@ const NO_ICONS = { tier: null, chars: {}, items: {} };
 const names = { 1: '재키', 2: '아야', 3: '피오라', 4: '매그너스', 5: '자히르', 6: '나딘', 7: '현우', 8: '데비&마를렌', 9: '리 다이린' };
 // 탭마다 이리.js 가 만들어 주는 것과 같은 모양
 const views = games => ({
-  recent: { summary: summarizeEr(games.slice(0, 10)), chars: characterRows(games.slice(0, 10)).slice(0, 3), games: games.slice(0, 5) },
+  ...Object.fromEntries(Object.entries({ all: null, rank: 3, normal: 2, cobalt: 6 }).map(([tab, mode]) => {
+    const picked = games.filter(g => mode === null || g.mode === mode).slice(0, 20);
+    return [tab, { summary: summarizeEr(picked), chars: characterRows(picked).slice(0, 3), games: picked.slice(0, 5), searched: games.length }];
+  })),
   season: { summary: summarizeEr(games), chars: characterRows(games).slice(0, 3), modes: modeRows(games), series: rpSeries(games) },
   chars: { summary: summarizeEr(games), chars: characterRows(games).slice(0, 7), charCount: characterRows(games).length },
   duo: { checked: Math.min(8, games.length), duos: games.length ? [duo('같이하는친구', 6, 3, 2.5), duo('WWWWWWWWWWWWWWWW', 2, 0, 5), duo('코발트만', 1, 1, null)] : [] },
@@ -57,7 +60,7 @@ function check(name, v) {
 }
 const small = () => drawn.filter(t => t.size < 19.9).map(t => `${t.s}(${t.size.toFixed(1)})`);
 
-for (const tab of ['recent', 'season', 'chars', 'duo', 'time']) {
+for (const tab of ['all', 'rank', 'normal', 'cobalt', 'season', 'chars', 'duo', 'time']) {
   const full = check(`${tab}-full`, view(tab));
   assert.ok(full.includes('아케이드러너') && full.includes('플래티넘 2 · 12 RP') && full.includes('Lv.120'), `${tab}: 머리 정보`);
   assert.deepStrictEqual(small().filter(s => !s.startsWith('WWWW')), [], `${tab}: 글자는 20px 이상`);
@@ -68,9 +71,15 @@ for (const tab of ['recent', 'season', 'chars', 'duo', 'time']) {
 }
 
 // 최근: 코발트는 등수 대신 승패, 랭크는 RP 변화
-let s = check('recent-modes', view('recent', [game(0, { mode: 3, rank: 1, win: true, rpGain: 42 }), game(1, { mode: 6, rank: 2, win: false, rpGain: 0 }), game(2, { mode: 3, rank: 5, rpGain: -18, d: 0, k: 0, a: 0 })]));
+let s = check('all-modes', view('all', [game(0, { mode: 3, rank: 1, win: true, rpGain: 42 }), game(1, { mode: 6, rank: 2, win: false, rpGain: 0 }), game(2, { mode: 3, rank: 5, rpGain: -18, d: 0, k: 0, a: 0 })]));
 assert.ok(s.includes('1등') && s.includes('5등') && !s.includes('2등') && s.includes('패배'), s);
+assert.ok(s.includes('랭크 · 18분'), '모드와 경기 시간');
 assert.ok(s.includes('+42 RP') && s.includes('-18 RP') && !s.includes('0 RP\n0'), s);
+// 머리줄은 롤·발로란트처럼 "최근 N판 · 탭 이름". 코발트 탭은 TOP3·평균 순위 대신 킬·어시. 없는 모드는 어디까지 찾아봤는지 적는다
+assert.ok(check('label', view('rank')).includes('최근 16판 · 랭크'));
+s = check('cobalt-stats', view('cobalt'));
+assert.ok(s.includes('평균 킬') && s.includes('평균 어시') && !s.includes('TOP 3'));
+assert.ok(check('cobalt-none', view('cobalt', many.filter(g => g.mode === 3))).includes('최근 16판 안에 코발트 기록이 없어요'));
 // 코발트만 한 사람: 평균 순위·TOP3 는 - 로
 s = check('season-cobalt', view('season', many.map(g => ({ ...g, mode: 6, rpAfter: 0 }))));
 assert.ok(s.split('\n').filter(x => x === '-').length >= 2, 'TOP3·평균 순위 없음');

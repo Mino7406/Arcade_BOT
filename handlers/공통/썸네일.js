@@ -17,6 +17,7 @@ const SOURCES = {
   '1510933567646203964': 'pubg_round',
   '1343826502604554281': 'pubg_round',
   '1562830370368528384': 'cobblemon',
+  eternalreturn: 'eternalreturn', // 서버 이모지가 없어 이름으로 찾는다(config.js PATCHNOTE_EMOJIS)
 };
 const DIR = path.join(__dirname, '..', '..', 'assets', '썸네일');
 

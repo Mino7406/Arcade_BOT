@@ -434,17 +434,17 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.ok(textOf(first(i, 'editReply')[1]).includes('이름#태그'));
   assert.deepStrictEqual(ctx.saved.links, []);
 
-  // ── 이터널 리턴: 닉네임만으로(#태그 없음) 연결·조회·검색, 탭 5개 ──
+  // ── 이터널 리턴: 닉네임만으로(#태그 없음) 연결·조회·검색, 탭 8개(모드 4 + 이터널 리턴 화면 4) ──
   const erLinked = { U1: { er: { name: '윤 수:팬' } } };
   ctx = setup({ linked: erLinked });
   i = fakeInteraction({ customId: 'record:er:me' });
   await ctx.handlers.handleRecordButton(i);
   assert.deepStrictEqual(i.calls.map(c => c[0]), ['update', 'send', 'deleteReply']);
   assert.ok(textOf(first(i, 'update')[1]).includes('이터널 리턴') && textOf(first(i, 'update')[1]).includes('검색 중'));
-  assert.deepStrictEqual(ctx.lookups.er, [[{ name: '윤 수:팬' }, 'recent']]);
+  assert.deepStrictEqual(ctx.lookups.er, [[{ name: '윤 수:팬' }, 'all']]);
   const erSent = first(i, 'send')[1];
-  assert.deepStrictEqual(rowSizes(erSent), [['recent', 'season', 'chars'], ['duo', 'time']]);
-  assert.deepStrictEqual(idsOf(erSent), ['recent', 'season', 'chars', 'duo', 'time'].map(t => `record:q:er:${t}:윤 수:팬`));
+  assert.deepStrictEqual(rowSizes(erSent), [['all', 'rank', 'normal', 'cobalt'], ['season', 'chars', 'duo', 'time']]);
+  assert.deepStrictEqual(idsOf(erSent), ['all', 'rank', 'normal', 'cobalt', 'season', 'chars', 'duo', 'time'].map(t => `record:q:er:${t}:윤 수:팬`));
   assert.ok(json(erSent.components[0]).components[0].accessory.custom_id === 'record:lock', '잠금 버튼도 같다');
   assert.ok(`record:q:er:season:${'가'.repeat(20)}`.length <= 100);
   // 탭: 같은 메시지를 바꾼다. 닉네임에 : 가 있어도 그대로 읽고, 남은 잠금에 막힌다
@@ -491,7 +491,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   i = fakeInteraction({ customId: 'record:find_modal', fieldValues: { lol: 'Mino#KR1', valorant: 'Mino#KR1', er: '윤수' } });
   await ctx.handlers.handleRecordModal(i);
   assert.strictEqual(i.calls.filter(c => c[0] === 'send').length, 3);
-  assert.deepStrictEqual(ctx.lookups.er, [[{ name: '윤수' }, 'recent']]);
+  assert.deepStrictEqual(ctx.lookups.er, [[{ name: '윤수' }, 'all']]);
   assert.ok(textOf(first(i, 'editReply')[1]).includes('이터널 리턴 윤수'));
   assert.ok(command.data.toJSON().description.includes('이터널 리턴'));
   console.log('/전적 흐름 테스트 통과');
