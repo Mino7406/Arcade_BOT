@@ -20,11 +20,11 @@ function kindOf(status) {
 }
 
 const MESSAGES = {
-  not_found: '그 닉네임의 계정을 찾을 수 없어요. 이름#태그를 다시 확인해 주세요.',
-  denied: 'Riot API 키가 만료됐거나 거부됐어요. 관리자에게 알려 주세요.',
+  not_found: '그 닉네임의 계정을 찾을 수 없어요.\n이름#태그를 다시 확인해 주세요.',
+  denied: 'Riot API 키가 만료됐거나 거부됐어요.\n관리자에게 알려 주세요.',
   rate: '요청이 몰려 있어요. 잠시 후 다시 해 주세요.',
   unavailable: 'Riot 서버가 응답하지 않아요. 잠시 후 다시 해 주세요.',
-  no_key: '발로란트 전적 키가 설정되지 않았어요. 관리자에게 알려 주세요.',
+  no_key: '발로란트 전적 키가 설정되지 않았어요.\n관리자에게 알려 주세요.',
 };
 
 function riotErrorMessage(err) {

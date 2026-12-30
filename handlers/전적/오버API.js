@@ -22,9 +22,9 @@ class OwError extends Error {
 }
 
 const MESSAGES = {
-  hidden: '프로필이 비공개이거나 배틀태그가 달라요.\n게임의 **옵션 → 소셜**에서 프로필을 **공개**로 바꿔 주세요(반영에 시간이 걸릴 수 있어요). 배틀태그는 대소문자까지 똑같이 적어 주세요.',
+  hidden: '프로필이 비공개이거나 배틀태그가 달라요.\n게임의 **옵션 → 소셜**에서 프로필을 **공개**로 바꿔 주세요.\n바꾼 뒤 반영까지 시간이 걸릴 수 있어요.\n배틀태그는 대소문자까지 똑같이 적어 주세요.',
   rate: '요청이 몰려 있어요. 잠시 후 다시 해 주세요.',
-  unavailable: '오버워치 전적 서버가 응답하지 않아요. 잠시 후 다시 해 주세요.',
+  unavailable: '오버워치 전적 서버가 응답하지 않아요.\n잠시 후 다시 해 주세요.',
 };
 const owErrorMessage = err => MESSAGES[err?.kind] ?? MESSAGES.unavailable;
 

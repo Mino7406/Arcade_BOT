@@ -284,6 +284,10 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.strictEqual(fmodal.custom_id, 'record:find_modal');
   assert.deepStrictEqual(fmodal.components.map(r => r.components[0].custom_id), ['lol', 'valorant', 'ow', 'er']);
   assert.ok(fmodal.components.every(r => r.components[0].required === false));
+  // 입력칸 이름에는 로고(커스텀 이모지)를 못 써서 일반 이모지를 붙인다
+  const labelsOf = m => m.components.map(r => r.components[0].label);
+  assert.deepStrictEqual(labelsOf(fmodal).map(l => l.split(' (')[0]), ['⚔️ 롤 Riot ID', '🎯 발로란트 Riot ID', '🛡️ 오버워치 배틀태그', '🏝️ 이터널 리턴 닉네임']);
+  assert.ok(labelsOf(fmodal).every(l => l.length <= 45), '디스코드 한도 45자');
   // 제출: 채운 게임만 puuid 없이 이름으로 조회해 채널에 올린다
   ({ handlers, lookups } = setup({ linked }));
   i = fakeInteraction({ customId: 'record:find_modal', fieldValues: { lol: 'Mino#KR1' } });
@@ -415,6 +419,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   const inputs = modal.components.map(r => r.components[0]);
   assert.ok(inputs.every(x => x.required === false));
   assert.deepStrictEqual(inputs.map(x => x.custom_id), ['lol', 'valorant', 'ow', 'er']);
+  assert.ok(inputs[0].label.startsWith('⚔️ 롤') && inputs.every(x => x.label.length <= 45), '계정 연결 창도 같은 아이콘');
 
   // 모달 제출: 롤만 유효 → 저장
   let ctx = setup();
@@ -548,5 +553,15 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   await new Promise(done => { console.warn = done; require(path.join(root, 'handlers', '전적', 'index.js')).warmUpRecordSearch(); });
   Object.assign(console, { error, warn }); global.fetch = realFetch;
   assert.ok(signals.length === 2 && signals.every(x => x instanceof AbortSignal), `${signals.length}번 중 시간 제한 없음 ${signals.filter(x => !x).length}번`);
+  // 안내 문구는 한 줄이 카드 폭을 넘지 않게 문장마다 줄을 나눈다(넘치면 단어 중간에서 끊긴다). 한글 1, 영문·공백·기호 0.5
+  const lineWidth = l => [...l.replace(/\*\*|`/g, '')].reduce((n, c) => n + (/[ㄱ-힣]/.test(c) ? 1 : 0.5), 0);
+  const { riotErrorMessage } = require(path.join(root, 'handlers', '전적', '리오트.js'));
+  const { erErrorMessage } = require(path.join(root, 'handlers', '전적', '이리API.js'));
+  const notices = ['not_found', 'denied', 'rate', 'unavailable', 'no_key', 'no_roster', 'hidden'].flatMap(kind => [riotErrorMessage, erErrorMessage, owErrorMessage].map(f => f({ kind })));
+  const source = require('fs').readFileSync(path.join(root, 'handlers', '전적', 'index.js'), 'utf8');
+  for (const m of source.matchAll(/'([^'\n]*[가-힣][^'\n]*요\.)'/g)) notices.push(m[1].replace(/\\n/g, '\n'));
+  assert.ok(notices.length > 30);
+  for (const line of notices.flatMap(t => t.split('\n'))) assert.ok(lineWidth(line) <= 30, `한 줄이 너무 김(${lineWidth(line)}): ${line}`);
+
   console.log('/전적 흐름 테스트 통과');
 })().catch(err => { console.error(err); process.exit(1); });

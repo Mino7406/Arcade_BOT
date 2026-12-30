@@ -92,16 +92,17 @@ const riotIdText = a => `${a.name}#${a.tag}`;
 const riotInput = { nameLabel: 'Riot ID', placeholder: '이름#태그 (예: Mino#KR1)', max: 30, parse: parseRiotId, hint: '이름#태그 형식으로 적어 주세요. (예: Mino#KR1)', show: riotIdText };
 
 // 게임 표. id: 연결 정보·입력칸 이름, code: customId 에 쓰는 이름, tabs[0] 이 처음 보여 줄 탭.
+// mark: 입력창 칸 이름 앞에 붙이는 이모지(칸 이름은 글자만 돼서 게임 로고를 못 쓴다)
 // tabKey: 탭 버튼에 담을 조회 키(결과 → 글자), fromKey: 그 글자로 다시 조회할 대상, linked: 확인된 계정에서 저장할 값.
 const GAMES = [
-  { id: 'lol', code: 'lol', name: '롤', color: 0x3b82f6, style: ButtonStyle.Primary, emoji: () => EMOJI.lol, tabs: QUEUE_TABS, rows: QUEUE_ROWS, tabEmoji: QUEUE_TAB_EMOJI,
+  { id: 'lol', code: 'lol', name: '롤', mark: '⚔️', color: 0x3b82f6, style: ButtonStyle.Primary, emoji: () => EMOJI.lol, tabs: QUEUE_TABS, rows: QUEUE_ROWS, tabEmoji: QUEUE_TAB_EMOJI,
     ...riotInput, target: a => ({ name: a.name, tag: a.tag, puuid: a.puuid }), tabKey: res => res.puuid, fromKey: puuid => ({ puuid }), linked: a => ({ puuid: a.puuid, name: a.name, tag: a.tag }) },
-  { id: 'valorant', code: 'val', name: '발로란트', color: 0xff4655, style: ButtonStyle.Danger, emoji: () => EMOJI.valorant, tabs: VAL_TABS, rows: VAL_ROWS, tabEmoji: VAL_TAB_EMOJI,
+  { id: 'valorant', code: 'val', name: '발로란트', mark: '🎯', color: 0xff4655, style: ButtonStyle.Danger, emoji: () => EMOJI.valorant, tabs: VAL_TABS, rows: VAL_ROWS, tabEmoji: VAL_TAB_EMOJI,
     ...riotInput, target: a => ({ name: a.name, tag: a.tag }), tabKey: res => res.id, fromKey: parseRiotId, linked: a => a },
-  { id: 'ow', code: 'ow', name: '오버워치', color: 0xf99e1a, style: ButtonStyle.Success, emoji: () => EMOJI.overwatch, tabs: OW_TABS, rows: OW_ROWS, tabEmoji: OW_TAB_EMOJI,
+  { id: 'ow', code: 'ow', name: '오버워치', mark: '🛡️', color: 0xf99e1a, style: ButtonStyle.Success, emoji: () => EMOJI.overwatch, tabs: OW_TABS, rows: OW_ROWS, tabEmoji: OW_TAB_EMOJI,
     nameLabel: '배틀태그', placeholder: '이름#숫자 (예: Mino#31234)', max: 24, parse: parseBattleTag, hint: '배틀태그를 이름#숫자 형식으로 적어 주세요. (예: Mino#31234)', show: riotIdText,
     target: a => ({ name: a.name, tag: a.tag }), tabKey: res => res.id, fromKey: parseBattleTag, linked: a => ({ name: a.name, tag: a.tag }) },
-  { id: 'er', code: 'er', name: '이터널 리턴', color: 0x2ea6e0, style: ButtonStyle.Secondary, emoji: () => recordEmoji('er') ?? { name: '🏝️' }, tabs: ER_TABS, rows: ER_ROWS, tabEmoji: ER_TAB_EMOJI,
+  { id: 'er', code: 'er', name: '이터널 리턴', mark: '🏝️', color: 0x2ea6e0, style: ButtonStyle.Secondary, emoji: () => recordEmoji('er') ?? { name: '🏝️' }, tabs: ER_TABS, rows: ER_ROWS, tabEmoji: ER_TAB_EMOJI,
     nameLabel: '닉네임', placeholder: '게임 안 닉네임 (#태그 없이)', max: ER_NAME_MAX, parse: parseErName, hint: '게임 안 닉네임만 #태그 없이 적어 주세요.', show: a => a.name,
     target: a => ({ name: a.name }), tabKey: res => res.id, fromKey: name => (name ? { name } : null), linked: a => ({ name: a.name }) },
 ];
@@ -204,12 +205,12 @@ function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked
       return null;
     } catch (err) {
       console.error('전적 이미지를 올리지 못함:', err);
-      return '이미지를 올리지 못했어요. 봇이 이 채널에 파일을 올릴 수 있는지 확인해 주세요.';
+      return '이미지를 올리지 못했어요.\n봇이 이 채널에 파일을 올릴 수 있는지 확인해 주세요.';
     }
   }
 
   // 닉네임만 저장하는 게임은 닉네임을 바꾸면 연결이 끊긴다. "다시 확인해 주세요"만으로는 알 수 없어 할 일을 알려 준다.
-  const renamedMessage = own => (own ? '연결해 둔 닉네임을 찾을 수 없어요. 닉네임을 바꿨다면 **계정 연결**로 다시 연결해 주세요.' : '이 멤버가 연결해 둔 닉네임을 찾을 수 없어요. 닉네임을 바꿨을 수 있어요.');
+  const renamedMessage = own => (own ? '연결해 둔 닉네임을 찾을 수 없어요.\n닉네임을 바꿨다면 **계정 연결**로 다시 연결해 주세요.' : '이 멤버가 연결해 둔 닉네임을 찾을 수 없어요.\n닉네임을 바꿨을 수 있어요.');
 
   async function handleRecordButton(interaction) {
     const blocked = blockedCard(interaction);
@@ -220,7 +221,7 @@ function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked
     if (action === 'link' || action === 'find') {
       const [title, skip] = action === 'link' ? ['게임 계정 연결', '연결 안 함'] : ['닉네임으로 전적 검색', '조회 안 함'];
       return interaction.showModal(new ModalBuilder().setCustomId(`record:${action}_modal`).setTitle(title).addComponents(GAMES.map(g => new ActionRowBuilder().addComponents(
-        new TextInputBuilder().setCustomId(g.id).setLabel(`${g.name} ${g.nameLabel} (비워두면 ${skip})`).setStyle(TextInputStyle.Short).setPlaceholder(g.placeholder).setRequired(false).setMaxLength(g.max)))));
+        new TextInputBuilder().setCustomId(g.id).setLabel(`${g.mark} ${g.name} ${g.nameLabel} (비워두면 ${skip})`).setStyle(TextInputStyle.Short).setPlaceholder(g.placeholder).setRequired(false).setMaxLength(g.max)))));
     }
 
     // 🔒 잠금 버튼: 요청자와 관리자만 켜고 끌 수 있다(주인을 모르는 옛 메시지는 관리자만). 같은 카드의 버튼 모양만 바꾼다.

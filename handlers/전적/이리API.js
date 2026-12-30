@@ -15,12 +15,12 @@ class ErError extends Error {
 }
 
 const MESSAGES = {
-  not_found: '그 닉네임을 찾을 수 없어요. 게임 안 닉네임을 다시 확인해 주세요.',
-  denied: '이터널 리턴 API 키가 만료됐거나 거부됐어요. 관리자에게 알려 주세요.',
+  not_found: '그 닉네임을 찾을 수 없어요.\n게임 안 닉네임을 다시 확인해 주세요.',
+  denied: '이터널 리턴 API 키가 만료됐거나 거부됐어요.\n관리자에게 알려 주세요.',
   rate: '요청이 몰려 있어요. 잠시 후 다시 해 주세요.',
-  unavailable: '이터널 리턴 서버가 응답하지 않아요. 잠시 후 다시 해 주세요.',
-  no_roster: '최근 경기의 참가자 정보를 받지 못했어요. 잠시 후 다시 해 주세요.',
-  no_key: '이터널 리턴 전적 키가 설정되지 않았어요. 관리자에게 알려 주세요.',
+  unavailable: '이터널 리턴 서버가 응답하지 않아요.\n잠시 후 다시 해 주세요.',
+  no_roster: '최근 경기의 참가자 정보를 받지 못했어요.\n잠시 후 다시 해 주세요.',
+  no_key: '이터널 리턴 전적 키가 설정되지 않았어요.\n관리자에게 알려 주세요.',
 };
 const erErrorMessage = err => MESSAGES[err?.kind] ?? MESSAGES.unavailable;
 
