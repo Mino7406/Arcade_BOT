@@ -282,11 +282,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   await handlers.handleRecordButton(i);
   const fmodal = first(i, 'showModal')[1].toJSON();
   assert.strictEqual(fmodal.custom_id, 'record:find_modal');
-  // 맨 위 글 줄에 진짜 게임 로고(칸 이름에는 커스텀 이모지를 못 쓴다), 그 아래 칸 4개. 디스코드 한도는 합쳐서 5개
-  const [logos, ...fields] = fmodal.components;
-  assert.strictEqual(fmodal.components.length, 5);
-  assert.strictEqual(logos.type, 10);
-  assert.strictEqual(logos.content, '<:Lol:1510933684750913626>\u00a0롤\u2003<:Val:1510933698349109268>\u00a0발로란트\u2003<:Over:1510933569554612324>\u00a0오버워치\u2003<:rec2_er:ID_rec2_er>\u00a0이터널\u00a0리턴');
+  const fields = fmodal.components; // 칸 4개만(로고 줄 없음)
   assert.deepStrictEqual(fields.map(f => f.component.custom_id), ['lol', 'valorant', 'ow', 'er']);
   assert.ok(fields.every(f => f.type === 18 && f.component.required === false && !f.component.label));
   assert.deepStrictEqual(fields.map(f => f.label.split(' (')[0]), ['롤 Riot ID', '발로란트 Riot ID', '오버워치 배틀태그', '이터널 리턴 닉네임']);
@@ -419,10 +415,9 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   await handlers.handleRecordButton(i);
   const modal = first(i, 'showModal')[1].toJSON();
   assert.strictEqual(modal.custom_id, 'record:link_modal');
-  const inputs = modal.components.slice(1).map(f => f.component);
+  const inputs = modal.components.map(f => f.component);
   assert.ok(inputs.every(x => x.required === false));
   assert.deepStrictEqual(inputs.map(x => x.custom_id), ['lol', 'valorant', 'ow', 'er']);
-  assert.deepStrictEqual(modal.components[0], logos, '계정 연결 창도 같은 로고 줄');
 
   // 모달 제출: 롤만 유효 → 저장
   let ctx = setup();

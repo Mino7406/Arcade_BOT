@@ -11,7 +11,7 @@
 //   record:q:<lol|val|er|ow>:<탭>:<조회 키> — 이미지의 탭. 조회 키는 롤 puuid, 발로란트·오버워치 이름#태그, 이터널 리턴 닉네임
 const path = require('path');
 const {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, UserSelectMenuBuilder, ModalBuilder, LabelBuilder, TextDisplayBuilder, TextInputBuilder, TextInputStyle, AttachmentBuilder, MessageFlags,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, UserSelectMenuBuilder, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, AttachmentBuilder, MessageFlags,
 } = require('discord.js');
 const accounts = require('./계정');
 const { parseRiotId } = accounts;
@@ -107,9 +107,6 @@ const GAMES = [
 ];
 const GAME_NAMES = GAMES.map(g => g.name).join(' · ');
 const gameTag = game => { const e = game.emoji(); return e.id ? `<:${e.name}:${e.id}>` : e.name; }; // 게임 로고 이모지 글자
-// 입력창 맨 위의 게임 로고 줄. 칸 이름은 글자만 돼서 로고를 못 붙이고, 입력창은 5개까지라 칸 4개 위에 한 줄만 둔다.
-// \u00a0: 로고와 이름이 다른 줄로 갈라지지 않게 · \u2003: 게임 사이 넓은 공백
-const logoLine = () => GAMES.map(g => `${gameTag(g)}\u00a0${g.name.replaceAll(' ', '\u00a0')}`).join('\u2003');
 const verifyErrorText = err => (err instanceof RiotError ? riotErrorMessage(err) : err instanceof ErError ? erErrorMessage(err) : err instanceof OwError ? owErrorMessage(err) : '확인하지 못했어요. 잠시 후 다시 해 주세요.');
 
 // 탭을 바꿀 때 요청자 이름: 눌러서 바꾸는 사람(관리자 등)이 아니라 처음 요청한 사람이다.
@@ -223,7 +220,6 @@ function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked
     if (action === 'link' || action === 'find') {
       const [title, skip] = action === 'link' ? ['게임 계정 연결', '연결 안 함'] : ['닉네임으로 전적 검색', '조회 안 함'];
       return interaction.showModal(new ModalBuilder().setCustomId(`record:${action}_modal`).setTitle(title)
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(logoLine()))
         .addLabelComponents(GAMES.map(g => new LabelBuilder().setLabel(`${g.name} ${g.nameLabel} (비워두면 ${skip})`).setTextInputComponent(
           new TextInputBuilder().setCustomId(g.id).setStyle(TextInputStyle.Short).setPlaceholder(g.placeholder).setRequired(false).setMaxLength(g.max)))));
     }
