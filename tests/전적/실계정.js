@@ -1,6 +1,7 @@
-// 실제 Riot API·HenrikDev 로 한 번 조회해 보는 수동 스크립트(기본 테스트에 포함 안 됨).
+// 실제 Riot API·HenrikDev·넥슨/OverFast(오버워치) 로 한 번 조회해 보는 수동 스크립트(기본 테스트에 포함 안 됨).
 //   node tests/전적/실계정.js lol Mino#KR1       → tests/전적/out/real-lol.png
 //   node tests/전적/실계정.js val Mino#KR1       → tests/전적/out/real-val.png
+//   node tests/전적/실계정.js ow Mino#31234 quick → tests/전적/out/real-ow.png (탭: comp · quick · season, 키 필요 없음)
 // env 파일의 RIOT_API_KEY / HENRIK_API_KEY 를 쓴다. 키 값은 출력하지 않는다.
 const fs = require('fs');
 const path = require('path');
@@ -12,14 +13,16 @@ const { createMatchStore } = require(path.join(root, 'handlers', '전적', '경�
 const { createStatic } = require(path.join(root, 'handlers', '전적', '정적데이터.js'));
 const { createLolService } = require(path.join(root, 'handlers', '전적', '롤.js'));
 const { createValorantService } = require(path.join(root, 'handlers', '전적', '발로.js'));
+const { createOwService } = require(path.join(root, 'handlers', '전적', '오버.js'));
+const { createOwClient, parseBattleTag } = require(path.join(root, 'handlers', '전적', '오버API.js'));
 const { parseRiotId } = require(path.join(root, 'handlers', '전적', '계정.js'));
 
 (async () => {
-  const [game, riotId] = process.argv.slice(2);
-  const id = parseRiotId(riotId ?? '');
-  if (!['lol', 'val'].includes(game) || !id) return console.log('사용법: node tests/전적/실계정.js <lol|val> <이름#태그>');
+  const [game, riotId, tab] = process.argv.slice(2);
+  const id = game === 'ow' ? parseBattleTag(riotId) : parseRiotId(riotId ?? '');
+  if (!['lol', 'val', 'ow'].includes(game) || !id) return console.log('사용법: node tests/전적/실계정.js <lol|val|ow> <이름#태그> [오버워치 탭]');
   const key = game === 'lol' ? process.env.RIOT_API_KEY : process.env.HENRIK_API_KEY;
-  if (!key) return console.log(`env 파일에 ${game === 'lol' ? 'RIOT_API_KEY' : 'HENRIK_API_KEY'} 가 없어서 건너뜁니다.`);
+  if (game !== 'ow' && !key) return console.log(`env 파일에 ${game === 'lol' ? 'RIOT_API_KEY' : 'HENRIK_API_KEY'} 가 없어서 건너뜁니다.`);
   const statics = createStatic({
     fetchJson: async u => (await fetch(u)).json(),
     fetchBuffer: async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ' ' + r.status); return Buffer.from(await r.arrayBuffer()); },
@@ -41,6 +44,9 @@ const { parseRiotId } = require(path.join(root, 'handlers', '전적', '계정.js
       console.log(`${round}번째 조회: ${res.ok ? '성공' : '실패 — ' + res.message} · Riot 호출 ${calls}번 · ${Date.now() - t0}ms · RSS ${Math.round(process.memoryUsage().rss / 1048576)}MB`);
       if (!res.ok) break;
     }
+  } else if (game === 'ow') {
+    res = await createOwService({ client: createOwClient({ limiter: createLimiter() }), statics }).lookup(id, tab);
+    console.log(`${res.ok ? '성공' : '실패 — ' + res.message} · ${Date.now() - t0}ms · RSS ${Math.round(process.memoryUsage().rss / 1048576)}MB`);
   } else {
     res = await createValorantService({ key, statics }).lookup(id);
     console.log(res.ok ? `성공 · ${Date.now() - t0}ms` : '실패 — ' + res.message);

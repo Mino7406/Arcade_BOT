@@ -7,6 +7,7 @@ const { createRecordHandlers } = require(path.join(root, 'handlers', '전적', '
 const { ensureRecordEmojis } = require(path.join(root, 'handlers', '전적', '이모지.js'));
 const { RiotError } = require(path.join(root, 'handlers', '전적', '리오트.js'));
 const { ErError } = require(path.join(root, 'handlers', '전적', '이리API.js'));
+const { OwError, owErrorMessage } = require(path.join(root, 'handlers', '전적', '오버API.js'));
 const { TEST_GUILD_IDS } = require(path.join(root, 'config.js'));
 const command = require(path.join(root, 'commands', '전적', '전적.js'));
 
@@ -23,8 +24,8 @@ const idsOf = p => {
   return ids;
 };
 
-function setup({ linked = {}, lolResult, valResult, erResult, verifyLol, verifyVal, verifyEr } = {}) {
-  const lookups = { lol: [], val: [], valTabs: [], er: [] };
+function setup({ linked = {}, lolResult, valResult, erResult, owResult, verifyLol, verifyVal, verifyEr, verifyOw } = {}) {
+  const lookups = { lol: [], val: [], valTabs: [], er: [], ow: [] };
   const saved = { links: [], saves: 0 };
   const ownerMap = new Map();
   const handlers = createRecordHandlers({
@@ -37,9 +38,11 @@ function setup({ linked = {}, lolResult, valResult, erResult, verifyLol, verifyV
     lol: { lookup: async (t, q) => { lookups.lol.push([t, q]); return lolResult ?? { ok: true, png: Buffer.from('png'), text: 't', puuid: t.puuid ?? 'PUUID-X', label: 'A bc#KR1' }; } },
     valorant: { lookup: async (t, tab) => { lookups.val.push(t); lookups.valTabs.push(tab); return valResult ?? { ok: true, png: Buffer.from('png'), text: 't', label: 'V#KR1', id: `${t.name}#${t.tag}` }; } },
     er: { lookup: async (t, tab) => { lookups.er.push([t, tab]); return erResult ?? { ok: true, png: Buffer.from('png'), text: 't', label: t.name, id: t.name, tab }; } },
+    ow: { lookup: async (t, tab) => { lookups.ow.push([t, tab]); return owResult ?? { ok: true, png: Buffer.from('png'), text: 't', label: `${t.name}#${t.tag}`, id: `${t.name}#${t.tag}`, tab }; } },
     verifyLol: verifyLol ?? (async (name, tag) => ({ puuid: 'PUUID-' + name, name, tag })),
     verifyValorant: verifyVal ?? (async (name, tag) => ({ name, tag, region: 'kr' })),
     verifyEr: verifyEr ?? (async name => ({ name: name.toUpperCase() })),
+    verifyOw: verifyOw ?? (async (name, tag) => ({ name: name.toUpperCase(), tag })),
   });
   return { handlers, lookups, saved, owners: ownerMap };
 }
@@ -108,14 +111,14 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   for (const ch of ['MAIN', 'TTS', 'TEMPVC']) {
     i = fakeInteraction({ guildId: 'PUB', channelId: ch });
     await handlers.startRecordCommand(i);
-    assert.deepStrictEqual(idsOf(first(i, 'reply')[1]).slice(0, 4), ['record:lol:me', 'record:val:me', 'record:er:me', 'record:link'], `${ch} 에서는 선택 카드`);
+    assert.deepStrictEqual(idsOf(first(i, 'reply')[1]).slice(0, 5), ['record:lol:me', 'record:val:me', 'record:er:me', 'record:ow:me', 'record:link'], `${ch} 에서는 선택 카드`);
   }
 
   // (b) 선택 카드: 내 전적 / 다른 사람 전적 구역, 나에게만 보임
   const startCard = async () => { const x = fakeInteraction(); await handlers.startRecordCommand(x); return first(x, 'reply')[1]; };
   p = await startCard();
   assert.ok(isEph(p), '선택창은 나에게만');
-  assert.deepStrictEqual(idsOf(p), ['record:lol:me', 'record:val:me', 'record:er:me', 'record:link', 'record:pick', 'record:lol:none', 'record:val:none', 'record:er:none', 'record:find']);
+  assert.deepStrictEqual(idsOf(p), ['record:lol:me', 'record:val:me', 'record:er:me', 'record:ow:me', 'record:link', 'record:pick', 'record:lol:none', 'record:val:none', 'record:er:none', 'record:ow:none', 'record:find']);
   const text = textOf(p);
   assert.ok(text.includes('내 전적') && text.includes('다른 사람 전적'), '두 구역 제목');
   const comps = [];
@@ -135,7 +138,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   i = fakeInteraction({ customId: 'record:pick', values: ['U9'] });
   await handlers.handleRecordSelect(i);
   const [, upd] = first(i, 'update');
-  assert.deepStrictEqual(idsOf(upd), ['record:lol:me', 'record:val:me', 'record:er:me', 'record:link', 'record:pick', 'record:lol:u:U9', 'record:val:u:U9', 'record:er:u:U9', 'record:find']);
+  assert.deepStrictEqual(idsOf(upd), ['record:lol:me', 'record:val:me', 'record:er:me', 'record:ow:me', 'record:link', 'record:pick', 'record:lol:u:U9', 'record:val:u:U9', 'record:er:u:U9', 'record:ow:u:U9', 'record:find']);
   const comps2 = []; (function walk(x) { comps2.push(x); (x?.components ?? []).forEach(walk); })({ components: upd.components.map(json) });
   assert.ok(!comps2.find(c => c.custom_id === 'record:lol:u:U9').disabled, '고른 뒤엔 켜짐');
   assert.deepStrictEqual(comps2.find(c => c.custom_id === 'record:pick').default_values, [{ id: 'U9', type: 'user' }], '고른 멤버가 메뉴에 표시됨');
@@ -268,12 +271,12 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.strictEqual(lookups.lol.at(-1)[1], 'solo');
   assert.strictEqual(lookups.lol.at(-1)[0].puuid, 'PUUID-1');
 
-  // [닉네임으로 검색] → 모달(입력칸 3개, 모두 선택)
+  // [닉네임으로 검색] → 모달(입력칸 4개, 모두 선택)
   i = fakeInteraction({ customId: 'record:find' });
   await handlers.handleRecordButton(i);
   const fmodal = first(i, 'showModal')[1].toJSON();
   assert.strictEqual(fmodal.custom_id, 'record:find_modal');
-  assert.deepStrictEqual(fmodal.components.map(r => r.components[0].custom_id), ['lol', 'valorant', 'er']);
+  assert.deepStrictEqual(fmodal.components.map(r => r.components[0].custom_id), ['lol', 'valorant', 'er', 'ow']);
   assert.ok(fmodal.components.every(r => r.components[0].required === false));
   // 제출: 채운 게임만 puuid 없이 이름으로 조회해 채널에 올린다
   ({ handlers, lookups } = setup({ linked }));
@@ -398,14 +401,14 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.strictEqual(ownFind.owners.get('MSG'), 'U3', '닉네임 검색으로 올린 결과도 요청한 사람 것');
   ({ handlers, lookups } = setup({ linked }));
 
-  // [계정 연결] → 모달(입력칸 3개, 모두 선택)
+  // [계정 연결] → 모달(입력칸 4개, 모두 선택)
   i = fakeInteraction({ customId: 'record:link' });
   await handlers.handleRecordButton(i);
   const modal = first(i, 'showModal')[1].toJSON();
   assert.strictEqual(modal.custom_id, 'record:link_modal');
   const inputs = modal.components.map(r => r.components[0]);
   assert.ok(inputs.every(x => x.required === false));
-  assert.deepStrictEqual(inputs.map(x => x.custom_id), ['lol', 'valorant', 'er']);
+  assert.deepStrictEqual(inputs.map(x => x.custom_id), ['lol', 'valorant', 'er', 'ow']);
 
   // 모달 제출: 롤만 유효 → 저장
   let ctx = setup();
@@ -433,6 +436,37 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   await ctx.handlers.handleRecordModal(i);
   assert.ok(textOf(first(i, 'editReply')[1]).includes('이름#태그'));
   assert.deepStrictEqual(ctx.saved.links, []);
+
+  // ── 오버워치: 배틀태그로 연결·조회·검색, 탭 3개 ──
+  ctx = setup({ linked: { U1: { ow: { name: '아케이드', tag: '31618' } } } });
+  i = fakeInteraction({ customId: 'record:ow:me' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.deepStrictEqual(i.calls.map(c => c[0]), ['update', 'send', 'deleteReply']);
+  assert.ok(textOf(first(i, 'update')[1]).includes('<:Over:1510933569554612324>') && textOf(first(i, 'update')[1]).includes('검색 중'), '오버워치 로고');
+  assert.deepStrictEqual(ctx.lookups.ow, [[{ name: '아케이드', tag: '31618' }, 'comp']]);
+  assert.deepStrictEqual(rowSizes(first(i, 'send')[1]), [['comp', 'quick', 'season']]);
+  assert.deepStrictEqual(idsOf(first(i, 'send')[1]), ['comp', 'quick', 'season'].map(t => `record:q:ow:${t}:아케이드#31618`));
+  i = fakeInteraction({ customId: 'record:q:ow:season:아케이드#31618' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.deepStrictEqual(ctx.lookups.ow.at(-1), [{ name: '아케이드', tag: '31618' }, 'season']);
+  // 못 찾은 계정은 "닉네임을 바꿨다면" 이 아니라 공개 설정 안내를 그대로 보여 준다
+  ctx = setup({ linked: { U1: { ow: { name: 'Hide', tag: '1234' } } }, owResult: { ok: false, kind: 'hidden', message: owErrorMessage(new OwError('hidden')) } });
+  i = fakeInteraction({ customId: 'record:ow:me' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('비공개') && textOf(first(i, 'editReply')[1]).includes('소셜'));
+  // 계정 연결: 실제로 적힌 배틀태그로 저장, 비공개면 저장하지 않고 이유를 알린다. 형식이 틀리면 배틀태그 안내
+  ctx = setup();
+  i = fakeInteraction({ customId: 'record:link_modal', fieldValues: { ow: 'runner#1234' } });
+  await ctx.handlers.handleRecordModal(i);
+  assert.deepStrictEqual(ctx.saved.links, [['U1', { ow: { name: 'RUNNER', tag: '1234' } }]]);
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('RUNNER#1234'));
+  ctx = setup({ verifyOw: async () => { throw new OwError('hidden'); } });
+  i = fakeInteraction({ customId: 'record:link_modal', fieldValues: { ow: 'runner#1234' } });
+  await ctx.handlers.handleRecordModal(i);
+  assert.deepStrictEqual(ctx.saved.links, []); assert.ok(textOf(first(i, 'editReply')[1]).includes('비공개'));
+  i = fakeInteraction({ customId: 'record:find_modal', fieldValues: { ow: 'runner#KR1' } });
+  await ctx.handlers.handleRecordModal(i);
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('배틀태그') && ctx.lookups.ow.length === 0);
 
   // ── 이터널 리턴: 닉네임만으로(#태그 없음) 연결·조회·검색, 탭 8개(모드 4 + 이터널 리턴 화면 4) ──
   const erLinked = { U1: { er: { name: '윤 수:팬' } } };

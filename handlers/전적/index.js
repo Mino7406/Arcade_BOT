@@ -1,14 +1,14 @@
-// 전적/index.js — /전적 명령의 상호작용: 나에게만 보이는 선택창([롤] [발로란트] [이터널 리턴] [계정 연결]) → 채널에 공개되는 전적 이미지.
+// 전적/index.js — /전적 명령의 상호작용: 나에게만 보이는 선택창([롤] [발로란트] [이터널 리턴] [오버워치] [계정 연결]) → 채널에 공개되는 전적 이미지.
 // 본서버 공개 여부·쓸 수 있는 채널은 config.js 의 RECORD_SEARCH_TEST_ONLY · RECORD_SEARCH_CHANNEL_IDS 가 정한다. 외부 서비스는 createRecordHandlers 로 주입해서 테스트한다.
 //
 // 게임마다 다른 것(이름·색·탭·닉네임 형식)은 아래 GAMES 표에 모아 두고, 흐름은 한 벌만 둔다. 게임을 더할 때는 표에 한 칸을 더한다.
 //
 // customId 규칙(100자 이하):
-//   record:lol:<대상>   record:val:<대상>   record:er:<대상>   — 대상: me | u:<디스코드 유저 id> (none 은 멤버를 고르기 전의 회색 버튼)
+//   record:lol:<대상>   record:val:<대상>   record:er:<대상>   record:ow:<대상>   — 대상: me | u:<디스코드 유저 id> (none 은 멤버를 고르기 전의 회색 버튼)
 //   record:pick         — 다른 사람 전적의 멤버 선택 메뉴
 //   record:link / record:link_modal — 계정 연결 모달 열기 / 제출
 //   record:find / record:find_modal — 닉네임으로 검색 모달 열기 / 제출
-//   record:q:<lol|val|er>:<탭>:<조회 키> — 이미지의 탭. 조회 키는 롤 puuid, 발로란트 이름#태그, 이터널 리턴 닉네임
+//   record:q:<lol|val|er|ow>:<탭>:<조회 키> — 이미지의 탭. 조회 키는 롤 puuid, 발로란트·오버워치 이름#태그, 이터널 리턴 닉네임
 const path = require('path');
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, UserSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, AttachmentBuilder, MessageFlags,
@@ -23,26 +23,31 @@ const { createLolService } = require('./롤');
 const { createValorantService } = require('./발로');
 const { createErService, ER_TABS } = require('./이리');
 const { createErClient, ErError, erErrorMessage } = require('./이리API');
+const { createOwService, OW_TABS } = require('./오버');
+const { createOwClient, parseBattleTag, OwError, owErrorMessage } = require('./오버API');
 const { fetchValorant } = require('./헨릭');
 const { recordEmoji } = require('./이모지');
 const { createOwnerStore } = require('./소유자');
 const { warmLolRender } = require('./롤그림');
 const { warmValorantRender } = require('./발로그림');
 const { warmErRender } = require('./이리그림');
+const { warmOwRender } = require('./오버그림');
 const { card, payload, menu } = require('../공통/카드');
 const { RECORD_SEARCH_CHANNEL_IDS, ADMIN_IDS } = require('../../config');
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const QUEUE_TABS = [['all', '전체'], ['solo', '솔랭'], ['flex', '자랭'], ['normal', '일반'], ['aram', '칼바람'], ['arena', '아레나']];
-// 탭 버튼 줄 배치(한 줄 최대 5개): 롤은 랭크 / 모드 3+3, 발로란트는 4+3, 이터널 리턴은 모드 4 + 전용 화면 4
+// 탭 버튼 줄 배치(한 줄 최대 5개): 롤은 랭크 / 모드 3+3, 발로란트는 4+3, 이터널 리턴은 모드 4 + 전용 화면 4, 오버워치는 한 줄
 const QUEUE_ROWS = [['all', 'solo', 'flex'], ['normal', 'aram', 'arena']];
 const VAL_ROWS = [['all', 'comp', 'unrated', 'swift'], ['spike', 'tdm', 'dm']];
 const ER_ROWS = [['all', 'rank', 'normal', 'cobalt'], ['season', 'chars', 'duo', 'time']];
+const OW_ROWS = [['comp', 'quick', 'season']];
 const VAL_TABS = [['all', '전체'], ['comp', '경쟁전'], ['unrated', '일반전'], ['swift', '신속 플레이'], ['spike', '스파이크 돌격'], ['tdm', '팀 데스매치'], ['dm', '데스매치']];
 // 탭 버튼 이모지: 발로란트는 게임 모드 로고(앱 이모지, 아직 준비 전이면 기본 이모지). 롤은 큐별 로고가 따로 없어 기본 이모지.
 const VAL_TAB_EMOJI = { all: () => EMOJI.valorant, comp: () => recordEmoji('val_rank') ?? '🏆', unrated: () => recordEmoji('val_standard') ?? '🎮', swift: () => recordEmoji('val_swift') ?? '⚡', spike: () => recordEmoji('val_spike') ?? '💣', tdm: () => recordEmoji('val_tdm') ?? '🔫', dm: () => recordEmoji('val_dm') ?? '🎯' };
 const QUEUE_TAB_EMOJI = { all: () => EMOJI.lol, solo: () => recordEmoji('lol_solo') ?? '👤', flex: () => recordEmoji('lol_flex') ?? '👥', arena: () => recordEmoji('lol_arena') ?? '⚔️', normal: () => recordEmoji('lol_rift') ?? '🎮', aram: () => recordEmoji('lol_aram') ?? '❄️' };
 const ER_TAB_EMOJI = { all: () => recordEmoji('er') ?? '🏝️', rank: () => '🏆', normal: () => '🎮', cobalt: () => '⚔️', season: () => '📈', chars: () => '🧪', duo: () => '🤝', time: () => '⏱️' };
+const OW_TAB_EMOJI = { comp: () => '🏆', quick: () => '🎮', season: () => '📈' };
 // 안내 메시지는 전부 카드(제목·부제·본문·버튼)로 보낸다. ephemeral 이면 나에게만 보이고, 모달 응답처럼 이미 대기 중인 메시지를 고칠 때는 false.
 const info = ({ color = 'warn', header, sub, lines = [], rows, footer }, ephemeral = true) => payload(card({ color, header, sub, blocks: lines, rows, footer }), { ephemeral });
 const notReadyCard = () => info({ color: 'muted', header: '🚧 준비 중이에요', sub: '전적 검색', lines: ['전적 검색은 지금 테스트 서버에서만 쓸 수 있어요.'] });
@@ -74,8 +79,8 @@ function withLockButton(node, button) {
   for (const [k, v] of Object.entries(node)) out[k] = withLockButton(v, button);
   return out;
 }
-// 앱 이모지(개발자 포털에 올려 둔 롤·발로란트 로고)
-const EMOJI = { lol: { id: '1510933684750913626', name: 'Lol' }, valorant: { id: '1510933698349109268', name: 'Val' } };
+// 앱 이모지(개발자 포털에 올려 둔 롤·발로란트·오버워치 로고)
+const EMOJI = { lol: { id: '1510933684750913626', name: 'Lol' }, valorant: { id: '1510933698349109268', name: 'Val' }, overwatch: { id: '1510933569554612324', name: 'Over' } };
 
 const ER_NAME_MAX = 20;
 // 이터널 리턴 닉네임: #태그가 없다. 틀리면 null.
@@ -96,10 +101,13 @@ const GAMES = [
   { id: 'er', code: 'er', name: '이터널 리턴', color: 0x2ea6e0, style: ButtonStyle.Success, emoji: () => recordEmoji('er') ?? { name: '🏝️' }, tabs: ER_TABS, rows: ER_ROWS, tabEmoji: ER_TAB_EMOJI,
     nameLabel: '닉네임', placeholder: '게임 안 닉네임 (#태그 없이)', max: ER_NAME_MAX, parse: parseErName, hint: '게임 안 닉네임만 #태그 없이 적어 주세요.', show: a => a.name,
     target: a => ({ name: a.name }), tabKey: res => res.id, fromKey: name => (name ? { name } : null), linked: a => ({ name: a.name }) },
+  { id: 'ow', code: 'ow', name: '오버워치', color: 0xf99e1a, style: ButtonStyle.Secondary, emoji: () => EMOJI.overwatch, tabs: OW_TABS, rows: OW_ROWS, tabEmoji: OW_TAB_EMOJI,
+    nameLabel: '배틀태그', placeholder: '이름#숫자 (예: Mino#31234)', max: 24, parse: parseBattleTag, hint: '배틀태그를 이름#숫자 형식으로 적어 주세요. (예: Mino#31234)', show: riotIdText,
+    target: a => ({ name: a.name, tag: a.tag }), tabKey: res => res.id, fromKey: parseBattleTag, linked: a => ({ name: a.name, tag: a.tag }) },
 ];
 const GAME_NAMES = GAMES.map(g => g.name).join(' · ');
 const gameTag = game => { const e = game.emoji(); return e.id ? `<:${e.name}:${e.id}>` : e.name; }; // 게임 로고 이모지 글자
-const verifyErrorText = err => (err instanceof RiotError ? riotErrorMessage(err) : err instanceof ErError ? erErrorMessage(err) : '확인하지 못했어요. 잠시 후 다시 해 주세요.');
+const verifyErrorText = err => (err instanceof RiotError ? riotErrorMessage(err) : err instanceof ErError ? erErrorMessage(err) : err instanceof OwError ? owErrorMessage(err) : '확인하지 못했어요. 잠시 후 다시 해 주세요.');
 
 // 탭을 바꿀 때 요청자 이름: 눌러서 바꾸는 사람(관리자 등)이 아니라 처음 요청한 사람이다.
 // 요청자를 기록해 뒀으면 그 사람의 현재 서버 별명(이미 다른 이름으로 바뀐 카드도 이때 바로잡힌다), 아니면 카드에 적힌 이름, 그것도 못 읽으면 누른 사람.
@@ -121,9 +129,9 @@ function resultPayload(res, game, row, requester, locked = true) {
   return { ...payload(card({ color: game.color, top: requesterLine(requester), topButton: lockButton(locked), blocks: [{ image: 'attachment://record.png', divider: true }], footer: ZOOM_FOOTER, rows })), files: [new AttachmentBuilder(res.png, { name: 'record.png' })] };
 }
 
-function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked, save, lol, valorant, er, verifyLol, verifyValorant, verifyEr }) {
-  const services = { lol, valorant, er };
-  const verifiers = { lol: verifyLol, valorant: verifyValorant, er: verifyEr }; // 입력한 계정 → 확인된 계정(없으면 오류)
+function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked, save, lol, valorant, er, ow, verifyLol, verifyValorant, verifyEr, verifyOw }) {
+  const services = { lol, valorant, er, ow };
+  const verifiers = { lol: verifyLol, valorant: verifyValorant, er: verifyEr, ow: verifyOw }; // 입력한 계정 → 확인된 계정(없으면 오류)
   // 쓸 수 없는 곳이면 안내 카드, 쓸 수 있으면 null(서버 한정 → 채널 제한 순서)
   const blockedCard = i => (!canUse(i.guildId) ? notReadyCard() : !canUseHere(i.guildId, i.channelId) ? wrongChannelCard() : null);
   async function requesterOfCard(i) {
@@ -342,14 +350,17 @@ function getLive() {
   // 이터널 리턴 공식 API 는 롤과 한도가 따로라 대기열도 따로 둔다(1초 5회).
   const erApi = createErClient({ key: process.env.ER_API_KEY ?? '', limiter: createLimiter({ perSecond: 5, perWindow: 600 }) });
   const er = createErService({ client: erApi, statics, fetchJson });
+  // 오버워치는 약속된 한도가 없는 주소라 넉넉히 띄워 부른다(1초 4회).
+  const ow = createOwService({ client: createOwClient({ limiter: createLimiter({ perSecond: 4, perWindow: 120 }) }), statics, fetchJson });
   live = {
-    store, owners, lol, valorant, er,
+    store, owners, lol, valorant, er, ow,
     handlers: createRecordHandlers({
       owners,
       canUse: accounts.canUseRecordSearch, canUseHere: accounts.canUseRecordChannel, getLinked: accounts.getLinked, setLinked: accounts.setLinked, save: accounts.saveRecordAccounts,
-      lol, valorant, er,
+      lol, valorant, er, ow,
       verifyLol: lol.verify,
       verifyEr: er.verify,
+      verifyOw: ow.verify,
       verifyValorant: async (name, tag) => { await fetchValorant({ name, tag, key: henrikKey }); return { name, tag }; },
     }),
   };
@@ -371,11 +382,11 @@ function saveRecordSearch() {
 // 첫 /전적이 느리지 않게 하는 것이 목적이라 실패해도 조용히 넘어간다.
 function warmUpRecordSearch() {
   const startedAt = Date.now();
-  const steps = [() => warmLolRender(), () => warmValorantRender(), () => warmErRender()];
+  const steps = [() => warmLolRender(), () => warmValorantRender(), () => warmErRender(), () => warmOwRender()];
   const next = () => {
     const step = steps.shift();
     if (!step) {
-      Promise.allSettled([getLive().lol.warm(), getLive().valorant.warm(), getLive().er.warm()]).then(() => console.warn(`🎨 전적 그림·정적 데이터 미리 데우기 완료 — ${Date.now() - startedAt}ms`));
+      Promise.allSettled([getLive().lol.warm(), getLive().valorant.warm(), getLive().er.warm(), getLive().ow.warm()]).then(() => console.warn(`🎨 전적 그림·정적 데이터 미리 데우기 완료 — ${Date.now() - startedAt}ms`));
       return;
     }
     try { step(); } catch (err) { console.error('전적 그림 미리 데우기 실패(첫 조회가 조금 느릴 수 있음):', err); }

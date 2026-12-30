@@ -1,5 +1,5 @@
 // 계정.js — /전적에서 쓰는 게임 계정 연결 저장소와 "테스트 서버 한정" 판정.
-// 저장 모양: { [discordUserId]: { lol?: { puuid, name, tag }, valorant?: { name, tag, region }, er?: { name } } }
+// 저장 모양: { [discordUserId]: { lol?: { puuid, name, tag }, valorant?: { name, tag, region }, er?: { name }, ow?: { name, tag } } }
 const fs = require('fs');
 const path = require('path');
 const { writeJsonIfChanged } = require('../공통/저장');

@@ -432,6 +432,22 @@ async function buildScreens() {
       add('전적 검색', '이터널 리턴 전적 이미지 (공식 Open API)', '유저 정보 · 최근 20판 통계 · 최근 5경기 · 윗줄 버튼으로 모드(전체·랭크·일반·코발트), 아랫줄로 시즌·실험체·듀오·플레이타임 화면을 봐요', sentEr[0], { files: png(sentEr[0].files) });
     }
 
+    // 오버워치: 탭 3개. 실제 그림(tests/전적/out/real-ow.png)이 있으면 그걸 쓴다
+    {
+      const { renderOw } = req('handlers/전적/오버그림.js');
+      const owTotal = (games, wins, sec) => ({ games, wins, draws: 0, sec, elims: games * 18, deaths: games * 6, assists: games * 8, dmg: games * 7000, heal: games * 4300 });
+      const owReal = require('path').join(__dirname, '전적', 'out', 'real-ow.png');
+      const owPng = fs2.existsSync(owReal) ? fs2.readFileSync(owReal) : renderOw({
+        tab: 'comp', player: { name: 'Mino', tag: '31234', endorsement: 4 }, at: Date.now(), now: Date.now(), note: '', rankSeason: 26, seasons: null, names: { ana: '아나', kiriko: '키리코' }, icons: { avatar: null, heroes: {} },
+        ranks: { tank: { tier: 'platinum', div: 2, text: '플래티넘 2' }, damage: { tier: 'gold', div: 1, text: '골드 1' } },
+        mode: { season: 26, all: owTotal(49, 26, 32513), heroes: [{ hero: 'ana', ...owTotal(30, 17, 20000) }, { hero: 'kiriko', ...owTotal(19, 9, 12513) }] },
+      });
+      const sentOw = [];
+      const owHandlers = createRecordHandlers({ owners: { get: () => undefined, set() {} }, canUse: () => true, canUseHere: () => true, setLinked() {}, save() {}, getLinked: () => ({ ow: { name: 'Mino', tag: '31234' } }), ow: { lookup: async () => ({ ok: true, png: owPng, text: 'x', id: 'Mino#31234' }) } });
+      await owHandlers.handleRecordButton({ ...shotBase, customId: 'record:ow:me', channel: { send: async p => sentOw.push(p) } });
+      add('전적 검색', '오버워치 전적 이미지', '역할별 티어 · 이번 시즌 통계 · 많이 한 영웅 · 아래 버튼으로 경쟁전/빠른 대전/시즌을 바꿔요', sentOw[0], { files: png(sentOw[0].files) });
+    }
+
     // ── 전적 검색의 나머지 모든 안내·경고 카드(작은 것까지) — 실제 핸들러에 가짜 상호작용을 넣어 그대로 만든다 ──
     {
       const { RiotError, riotErrorMessage } = req('handlers/전적/리오트.js');
