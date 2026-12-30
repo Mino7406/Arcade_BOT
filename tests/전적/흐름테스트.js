@@ -282,12 +282,15 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   await handlers.handleRecordButton(i);
   const fmodal = first(i, 'showModal')[1].toJSON();
   assert.strictEqual(fmodal.custom_id, 'record:find_modal');
-  assert.deepStrictEqual(fmodal.components.map(r => r.components[0].custom_id), ['lol', 'valorant', 'ow', 'er']);
-  assert.ok(fmodal.components.every(r => r.components[0].required === false));
-  // 입력칸 이름에는 로고(커스텀 이모지)를 못 써서 일반 이모지를 붙인다
-  const labelsOf = m => m.components.map(r => r.components[0].label);
-  assert.deepStrictEqual(labelsOf(fmodal).map(l => l.split(' (')[0]), ['⚔️ 롤 Riot ID', '🎯 발로란트 Riot ID', '🛡️ 오버워치 배틀태그', '🏝️ 이터널 리턴 닉네임']);
-  assert.ok(labelsOf(fmodal).every(l => l.length <= 45), '디스코드 한도 45자');
+  // 맨 위 글 줄에 진짜 게임 로고(칸 이름에는 커스텀 이모지를 못 쓴다), 그 아래 칸 4개. 디스코드 한도는 합쳐서 5개
+  const [logos, ...fields] = fmodal.components;
+  assert.strictEqual(fmodal.components.length, 5);
+  assert.strictEqual(logos.type, 10);
+  assert.strictEqual(logos.content, '<:Lol:1510933684750913626>\u00a0롤\u2003<:Val:1510933698349109268>\u00a0발로란트\u2003<:Over:1510933569554612324>\u00a0오버워치\u2003<:rec2_er:ID_rec2_er>\u00a0이터널\u00a0리턴');
+  assert.deepStrictEqual(fields.map(f => f.component.custom_id), ['lol', 'valorant', 'ow', 'er']);
+  assert.ok(fields.every(f => f.type === 18 && f.component.required === false && !f.component.label));
+  assert.deepStrictEqual(fields.map(f => f.label.split(' (')[0]), ['롤 Riot ID', '발로란트 Riot ID', '오버워치 배틀태그', '이터널 리턴 닉네임']);
+  assert.ok(fields.every(f => f.label.length <= 45), '디스코드 한도 45자');
   // 제출: 채운 게임만 puuid 없이 이름으로 조회해 채널에 올린다
   ({ handlers, lookups } = setup({ linked }));
   i = fakeInteraction({ customId: 'record:find_modal', fieldValues: { lol: 'Mino#KR1' } });
@@ -416,10 +419,10 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   await handlers.handleRecordButton(i);
   const modal = first(i, 'showModal')[1].toJSON();
   assert.strictEqual(modal.custom_id, 'record:link_modal');
-  const inputs = modal.components.map(r => r.components[0]);
+  const inputs = modal.components.slice(1).map(f => f.component);
   assert.ok(inputs.every(x => x.required === false));
   assert.deepStrictEqual(inputs.map(x => x.custom_id), ['lol', 'valorant', 'ow', 'er']);
-  assert.ok(inputs[0].label.startsWith('⚔️ 롤') && inputs.every(x => x.label.length <= 45), '계정 연결 창도 같은 아이콘');
+  assert.deepStrictEqual(modal.components[0], logos, '계정 연결 창도 같은 로고 줄');
 
   // 모달 제출: 롤만 유효 → 저장
   let ctx = setup();
