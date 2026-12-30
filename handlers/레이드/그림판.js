@@ -9,6 +9,7 @@
 // 가로 구간 겹침 비율을 누적하는 방식으로 안티앨리어싱한다(non-zero 감기 규칙 — 글자 구멍도 처리).
 
 const fs = require('fs');
+const path = require('path');
 const zlib = require('zlib');
 const { pngChunk } = require('../공통/png');
 
@@ -26,6 +27,8 @@ function rgb(hex) {
 
 // ── 폰트 ───────────────────────────────────────────────────────
 // lowMemory: 글자 모양을 전부 미리 읽지 않고 쓸 때 읽는다(전체 파싱이면 폰트 하나에 힙 +28MB).
+// 나눔고딕 파일에서 처져 있는 영문과 올려 줄 높이(글자 크기 1000 기준). 옆 글자와 같은 줄에 놓이게 한다.
+const RAISE = { 'NanumGothic-Regular.ttf': ['IJYij', 44], 'NanumGothic-Bold.ttf': ['i', 52] };
 const fontCache = new Map(); // 파일 경로 → 읽은 폰트(같은 파일을 여러 그림이 써도 메모리는 한 벌)
 function loadFont(filePath) {
   const cached = fontCache.get(filePath);
@@ -33,6 +36,10 @@ function loadFont(filePath) {
   const opentype = require('opentype.js');
   const buf = fs.readFileSync(filePath);
   const font = opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), { lowMemory: true });
+  const [letters, up] = RAISE[path.basename(filePath)] ?? ['', 0];
+  for (const ch of letters) {
+    for (const cmd of font.charToGlyph(ch).path.commands) for (const k of ['y', 'y1', 'y2']) if (k in cmd) cmd[k] += up;
+  }
   fontCache.set(filePath, font);
   return font;
 }
