@@ -12,6 +12,7 @@ const hero = (name, sec) => ({ hero: name, ...total({ sec }) });
 const profile = (over = {}) => ({
   source: 'nexon', name: 'Runner', tag: '1234', avatar: 'https://cdn.example/a/ABC123.png', card: 'https://cdn.example/a/CARD9.png', endorsement: 4, at: NOW - 3600_000, rankSeason: 26,
   ranks: { damage: { tier: 'gold', div: 1 } },
+  all: { all: total({ games: 900 }), quick: total({ games: 800 }), comp: total({ games: 100 }), season: null, heroes: Array.from({ length: 9 }, (_, i) => hero(i ? `영웅${i}` : '아나', 9000 - i)) },
   quick: { all: total({ games: 800 }), heroes: Array.from({ length: 9 }, (_, i) => hero(i ? `영웅${i}` : '아나', 9000 - i)) },
   comp: { season: 26, all: total(), heroes: [hero('아나', 5000), hero('새영웅', 1000)] },
   seasons: Array.from({ length: 12 }, (_, i) => ({ season: 26 - i, ...total(), heroes: i % 3 ? ['ana', '새영웅'] : ['새영웅'] })), ...over,
@@ -35,7 +36,7 @@ function setup({ nexon = profile(), blizzard = null, heroes = HEROES } = {}) {
 const ID = { name: 'runner', tag: '1234' };
 
 (async () => {
-  assert.deepStrictEqual(OW_TABS.map(([k]) => k), ['comp', 'quick', 'season']);
+  assert.deepStrictEqual(OW_TABS.map(([k]) => k), ['all', 'comp', 'quick', 'season'], '다른 게임처럼 전체가 처음');
 
   // 넥슨에 있으면 블리자드는 부르지 않는다
   let s = setup();
@@ -68,13 +69,17 @@ const ID = { name: 'runner', tag: '1234' };
   s.tick(5 * 60_000 + 1);
   await s.service.lookup(ID, 'comp');
   assert.strictEqual(s.calls.length, 2);
+  // 전체: 영웅 5명과 모드별 합계
+  s = setup(); r = await s.service.lookup(ID, 'all');
+  assert.deepStrictEqual([r.tab, s.views[0].mode.all.games, s.views[0].mode.quick.games, s.views[0].mode.comp.games, s.views[0].mode.heroes.length], ['all', 900, 800, 100, 5]);
+  assert.ok(r.text.includes('(전체)') && r.text.includes('골드 1'));
   // 동시에 눌러도 한 번만, 모르는 탭은 첫 탭
   s = setup();
-  await Promise.all(['comp', 'comp', 'quick', 'nope'].map(t => s.service.lookup(ID, t)));
+  await Promise.all(['all', 'all', 'quick', 'nope'].map(t => s.service.lookup(ID, t)));
   assert.deepStrictEqual([s.calls.length, s.views.length], [1, 2]);
 
   // 넥슨에 없으면 블리자드(스팀·해외). 영문 키를 한국어 이름으로 바꾼다
-  const steam = profile({ source: 'blizzard', seasons: null, comp: null, quick: { all: total(), heroes: [hero('ana', 5000), hero('new-hero', 100)] } });
+  const steam = profile({ source: 'blizzard', seasons: null, comp: null, all: null, quick: { all: total(), heroes: [hero('ana', 5000), hero('new-hero', 100)] } });
   s = setup({ nexon: null, blizzard: steam });
   r = await s.service.lookup(ID, 'quick');
   assert.deepStrictEqual(s.calls, ['nexon', 'blizzard']);

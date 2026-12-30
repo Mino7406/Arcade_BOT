@@ -23,8 +23,9 @@ assert.deepStrictEqual([1, 20, 21, 26, 27].map(seasonText), ['시즌 1', '시즌
 
 // 경쟁전: 배틀태그·갱신일(어느 쪽 기록인지는 적지 않는다), 역할별 티어, 시즌 통계, 영웅 표
 let out = check('comp', view());
-has(out, '아케이드러너', '#31618', '12월 30일 갱신', '추천 레벨 4', '2026 시즌 6', '경쟁전', '돌격', '공격', '지원', '플래티넘 2', '골드 1', '그랜드마스터 5', '26승 22패', '49판', '플레이 9시간 2분', '54%', '10분 평균', '아나', '제트팩 캣');
+has(out, '아케이드러너', '#31618', '12월 30일 갱신', '2026 시즌 6', '경쟁전', '돌격', '공격', '지원', '플래티넘 2', '골드 1', '그랜드마스터 5', '26승 22패', '49판', '플레이 9시간 2분', '54%', '10분 평균', '아나', '제트팩 캣');
 assert.ok(!out.includes('자유'), '자유 티어가 없으면 칸을 만들지 않는다');
+assert.ok(!out.includes('추천 레벨'), '추천 레벨은 글자 대신 게임 아이콘');
 assert.ok(!/넥슨 기록|블리자드/.test(out), '어느 쪽 기록인지는 보여 주지 않는다');
 // 10분당 값: 처치 900 ÷ (32,513초 ÷ 600), KDA (900+420)/310
 has(out, '16.6', '4.26');
@@ -37,6 +38,16 @@ has(check('comp-old', view({ mode: { season: 25, all: total(), heroes: heroes(2)
 has(check('comp-unranked', view({ ranks: {}, rankSeason: null })), '배치 전');
 has(check('comp-none', view({ mode: null })), '경쟁전 기록이 없어요', '플래티넘 2');
 has(check('comp-zero', view({ mode: { season: 26, all: EMPTY, heroes: [] } })), '경쟁전 기록이 없어요');
+
+// 전체: 빠른 대전과 경쟁전을 더한 기록, 모드별 칸, 역할별 티어, 영웅 5명
+const ALL = { all: total({ games: 3911, wins: 1981, sec: 2300000 }), quick: total({ games: 819, wins: 425, draws: 0, sec: 389178 }), comp: total({ games: 3092, wins: 1556, draws: 9, sec: 1910822 }), season: null, heroes: heroes(5) };
+out = check('all', view({ tab: 'all', mode: ALL }));
+has(out, '전체', '3,911판', '빠른 대전', '819판', '425승 394패', '경쟁전', '3,092판', '1,556승 1,527패', '돌격', '플래티넘 2', '그랜드마스터 5', '라이프위버');
+// 이번 시즌 경쟁전만 있는 계정(스팀·해외)은 시즌을 적는다. 한쪽만 한 사람, 티어가 없는 사람, 자유 티어만 있는 사람
+has(check('all-season', view({ tab: 'all', mode: { ...ALL, season: 23 } })), '2026 시즌 3');
+has(check('all-quick', view({ tab: 'all', ranks: {}, mode: { ...ALL, comp: null } })), '기록이 없어요', '10분 평균');
+has(check('all-open', view({ tab: 'all', mode: ALL, ranks: { open: { tier: 'champion', div: 1, text: '챔피언 1' }, damage: RANKS.damage } })), '자유', '챔피언 1', '골드 1');
+has(check('all-none', view({ tab: 'all', mode: null })), '아직 기록이 없어요');
 
 // 빠른 대전: 티어 칸 대신 영웅을 더 보여 준다
 out = check('quick', view({ tab: 'quick', mode: { all: total({ games: 13947, wins: 7354, sec: 6998257, dmg: 74551264, elims: 177841, deaths: 69968, assists: 40182, heal: 31697217 }), heroes: heroes(7) } }));
@@ -58,6 +69,12 @@ has(check('note', view({ note: '최신 기록이 아닐 수 있어요', player: 
 const CARD = { avatar: null, heroes: {}, card: path.join(root, 'assets', '티어', 'ow_gold.png') }; // 아무 그림이나 카드 자리에
 check('card-long', view({ icons: CARD, note: '최신 기록이 아닐 수 있어요', player: { name: 'WWWWWWWWWWWW', tag: '12345678', endorsement: 4 } }));
 check('card-none', view({ icons: CARD, mode: null }));
+
+// 추천 레벨 아이콘: 1~5 는 서로 다른 그림이 들어가고, 모르는 값이면 넣지 않는다
+const { decodePng } = require(path.join(root, 'handlers', '공통', 'png.js'));
+const levels = [0, 1, 2, 3, 4, 5, 6].map(endorsement => renderOw(view({ player: { name: '아케이드러너', tag: '31618', endorsement } })).toString('base64'));
+assert.strictEqual(new Set(levels).size, 6); assert.strictEqual(levels[0], levels[6]);
+for (const n of [1, 2, 3, 4, 5]) assert.strictEqual(decodePng(require('fs').readFileSync(path.join(root, 'assets', '추천레벨', `${n}.png`))).w, 128);
 
 has(check('last-year', view({ at: Date.parse('2025-12-31T23:59:00+09:00') })), '2025년 12월 31일 갱신');
 

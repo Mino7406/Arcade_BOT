@@ -5,14 +5,14 @@ const { OwError, owErrorMessage } = require('./오버API');
 const { renderOw, seasonText } = require('./오버그림');
 const { LADDERS } = require('../매치/티어');
 
-const OW_TABS = [['comp', '경쟁전'], ['quick', '빠른 대전'], ['season', '시즌']];
+const OW_TABS = [['all', '전체'], ['comp', '경쟁전'], ['quick', '빠른 대전'], ['season', '시즌']];
 const HEROES_URL = 'https://overfast-api.tekrop.fr/heroes?locale=ko-kr';
 const NEXON_SINCE = Date.parse('2026-08-12T03:00:00+09:00'); // 이때부터 넥슨 계정의 기록은 블리자드 쪽에 쌓이지 않는다
 const TABLE_TTL_MS = 12 * 3600 * 1000;
 const CACHE_MS = 5 * 60 * 1000;
 const CACHE_PLAYERS = 20;
 const CACHE_ENTRIES = 8; // 완성된 그림(200~450KB)을 둘 최대 개수
-const HERO_ROWS = { comp: 5, quick: 7 }, SEASON_ROWS = 8;
+const HERO_ROWS = { all: 5, comp: 5, quick: 7 }, SEASON_ROWS = 8;
 const AVATAR_SIZE = 128, CARD_SIZE = 640, HERO_SIZE = 256; // 영웅 초상화는 줄 바탕에도 크게 쓴다
 const LAST_RESORT_MESSAGE = '전적을 불러오지 못했어요. 잠시 후 다시 해 주세요.';
 const ROLE_NAMES = { tank: '돌격', damage: '공격', support: '지원', open: '자유' };

@@ -13,6 +13,7 @@ const MAX_W = 1120, MAX_H = 712, RENDER_SCALE = 0.8;
 const X = 16, GAP = 8;                 // 가장자리 여백, 판 사이 간격
 const BODY = 146, BOTTOM = 676;        // 머리 판 아래 본문이 놓이는 위·아래 끝
 const SIDE = 306, RX = X + SIDE + GAP; // 왼쪽 통계 칸의 폭, 오른쪽 목록이 시작하는 x
+const BADGE = 80;                      // 머리 판의 배지(오버워치 추천 레벨) 크기
 const FONT_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
 
 const BASE = { text: '#ffffff', muted: '#a7b0c0', hole: '#333c4d', vacant: '#0d1420', gold: '#ffd166', win: '#1fb5a3', lose: '#ff4655', winText: '#6ee7d8', loseText: '#ff9a90', even: '#7c8596' };
@@ -183,7 +184,7 @@ function createKit(p, fonts, C) {
   // ── 네 게임이 똑같이 쓰는 칸 ──
   // 머리 판(높이 120): 왼쪽에 얼굴·티어와 이름, 오른쪽에 가장 많이 한 캐릭터가 크게 스며든다
   // card: 플레이어 카드처럼 가로로 긴 그림(정사각형 가운데에 담아 둔 파일). 높이를 판에 맞춰 통째로 넣고 왼쪽만 흐린다. 있으면 art 대신 쓴다.
-  function header({ name, line, detail, corner, note, emblem, circle, tint, art: file, artOpt, card, cardWidth = 600, w = W - 2 * X, aw = 360 }) {
+  function header({ name, line, detail, corner, note, badge, emblem, circle, tint, art: file, artOpt, card, cardWidth = 600, w = W - 2 * X, aw = 360 }) {
     if (card) { file = card; aw = Math.min(cardWidth, w - 330); artOpt = { size: cardWidth, focus: [1 - aw / cardWidth / 2, 0.5], fade: [0.55, 0] }; }
     const box = [X, X, w, 120], cy = X + 60, right = X + w, tx = X + 128;
     panel(...box, { tint: tint ?? tintOf(file) ?? C.accent, strength: 0.5, reach: 0.95, from: 'right', edge: C.accent });
@@ -191,12 +192,13 @@ function createKit(p, fonts, C) {
     if (circle) { p.circle(X + 66, cy, 49, C.accent); face(emblem, X + 66, cy, 92); }
     else if (emblem) icon(emblem, X + 66, cy, 106);
     else p.circle(X + 66, cy, 44, C.hole);
-    const wide = w - 128 - (card ? aw * 0.68 : file ? Math.min(240, w * 0.25) : 20);
+    const wide = w - 128 - (card ? aw * 0.68 : file ? Math.min(240, w * 0.25) : 20) - (badge ? BADGE + 12 : 0);
     const head = corner ? wide - width(corner, 24) - 14 : wide, shown = Math.min(head, width(name, 40, true));
     T(name, tx, cy - (line ? 31 : 18), { size: 40, bold: true, maxWidth: head });
     if (corner) muted(corner, tx + shown + 14, cy - (line ? 27 : 14), { size: 24 });
     if (line) T(line, tx, cy + 11, { size: 28, bold: true, color: (!circle && bright(tintOf(emblem))) || C.accent, maxWidth: wide }); // 티어 이름은 엠블럼 색으로
     if (detail) muted(detail, tx, cy + (line ? 43 : 26), { maxWidth: wide });
+    if (badge) icon(badge, tx + Math.min(wide, Math.max(shown + (corner ? 14 + width(corner, 24) : 0), detail ? width(detail, 22) : 0)) + 12 + BADGE / 2, cy, BADGE); // 이름과 설명 글자 바로 오른쪽
     if (note) {
       const nw = width(note, 22, true) + 28;
       p.roundRect(right - nw - 12, cy + 18, nw, 34, C.cut ? 2 : 8, '#05080e', 0.8);

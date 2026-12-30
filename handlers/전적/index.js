@@ -41,13 +41,13 @@ const QUEUE_TABS = [['all', '전체'], ['solo', '솔랭'], ['flex', '자랭'], [
 const QUEUE_ROWS = [['all', 'solo', 'flex'], ['normal', 'aram', 'arena']];
 const VAL_ROWS = [['all', 'comp', 'unrated', 'swift'], ['spike', 'tdm', 'dm']];
 const ER_ROWS = [['all', 'rank', 'normal', 'cobalt'], ['season', 'chars', 'duo', 'time']];
-const OW_ROWS = [['comp', 'quick', 'season']];
+const OW_ROWS = [['all', 'comp', 'quick', 'season']];
 const VAL_TABS = [['all', '전체'], ['comp', '경쟁전'], ['unrated', '일반전'], ['swift', '신속 플레이'], ['spike', '스파이크 돌격'], ['tdm', '팀 데스매치'], ['dm', '데스매치']];
 // 탭 버튼 이모지: 발로란트는 게임 모드 로고(앱 이모지, 아직 준비 전이면 기본 이모지). 롤은 큐별 로고가 따로 없어 기본 이모지.
 const VAL_TAB_EMOJI = { all: () => EMOJI.valorant, comp: () => recordEmoji('val_rank') ?? '🏆', unrated: () => recordEmoji('val_standard') ?? '🎮', swift: () => recordEmoji('val_swift') ?? '⚡', spike: () => recordEmoji('val_spike') ?? '💣', tdm: () => recordEmoji('val_tdm') ?? '🔫', dm: () => recordEmoji('val_dm') ?? '🎯' };
 const QUEUE_TAB_EMOJI = { all: () => EMOJI.lol, solo: () => recordEmoji('lol_solo') ?? '👤', flex: () => recordEmoji('lol_flex') ?? '👥', arena: () => recordEmoji('lol_arena') ?? '⚔️', normal: () => recordEmoji('lol_rift') ?? '🎮', aram: () => recordEmoji('lol_aram') ?? '❄️' };
 const ER_TAB_EMOJI = { all: () => recordEmoji('er') ?? '🏝️', rank: () => '🏆', normal: () => '🎮', cobalt: () => '⚔️', season: () => '📈', chars: () => '🧪', duo: () => '🤝', time: () => '⏱️' };
-const OW_TAB_EMOJI = { comp: () => '🏆', quick: () => '🎮', season: () => '📈' };
+const OW_TAB_EMOJI = { all: () => EMOJI.overwatch, comp: () => '🏆', quick: () => '🎮', season: () => '📈' };
 // 안내 메시지는 전부 카드(제목·부제·본문·버튼)로 보낸다. ephemeral 이면 나에게만 보이고, 모달 응답처럼 이미 대기 중인 메시지를 고칠 때는 false.
 const info = ({ color = 'warn', header, sub, lines = [], rows, footer }, ephemeral = true) => payload(card({ color, header, sub, blocks: lines, rows, footer }), { ephemeral });
 const notReadyCard = () => info({ color: 'muted', header: '🚧 준비 중이에요', sub: '전적 검색', lines: ['전적 검색은 지금 테스트 서버에서만 쓸 수 있어요.'] });
@@ -59,6 +59,7 @@ const wrongChannelCard = () => info({
 const problemLine = (label, message) => `**${label}**
 ${message}`;
 const ZOOM_FOOTER = '🔍 사진을 눌러 확대해서 볼 수 있어요';
+const waitFooter = (game, tab) => `⏳ ${game.tabs.find(([k]) => k === tab)?.[1] ?? game.name} 전적을 찾는 중이에요...`; // 탭을 누르고 새 그림을 기다리는 동안
 const { escapeMarkdown } = require('discord.js');
 // 결과 카드 맨 위 줄: 요청자(작은 글씨). 이 줄 밑에 구분선을 긋고 이미지를 둔다(이미지 블록의 divider: true).
 const requesterLine = requester => `-# 요청자 : ${requester}`;
@@ -149,7 +150,7 @@ function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked
   const tabRow = (game, key, current, locked = false) => game.rows.map(keys => new ActionRowBuilder().addComponents(keys.map(t =>
     button(`record:q:${game.code}:${t}:${key}`, game.tabs.find(([k]) => k === t)[1], t === current ? ButtonStyle.Primary : ButtonStyle.Secondary).setEmoji(game.tabEmoji[t]()).setDisabled(locked))));
   // 탭을 누른 직후 곧바로 보여 주는 카드: 옛 그림은 그대로(attachments 를 건드리지 않음) 두고 눌린 탭만 파랗게, 버튼은 잠근다. 새 그림이 오면 교체된다.
-  const pendingCard = (game, rows, requester, locked = true) => payload(card({ color: game.color, top: requesterLine(requester), topButton: lockButton(locked), blocks: [{ image: 'attachment://record.png', divider: true }], footer: ZOOM_FOOTER, rows }), { keepAttachments: true });
+  const pendingCard = (game, rows, requester, locked = true, footer = ZOOM_FOOTER) => payload(card({ color: game.color, top: requesterLine(requester), topButton: lockButton(locked), blocks: [{ image: 'attachment://record.png', divider: true }], footer, rows }), { keepAttachments: true });
   const firstTab = game => game.tabs[0][0];
   const tabsFor = (game, res) => (!res.ok || !res.png ? null : tabRow(game, game.tabKey(res), firstTab(game)));
 
@@ -250,7 +251,7 @@ function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked
       const target = game?.fromKey(key);
       const failed = message => info({ color: 'err', header: '❌ 전적을 불러오지 못했어요', sub: `${game?.name ?? ''} 전적`.trim(), lines: [message] });
       if (!target) return interaction.reply(failed('닉네임을 읽지 못했어요.'));
-      await interaction.update(pendingCard(game, tabRow(game, key, tab, true), requester, locked));
+      await interaction.update(pendingCard(game, tabRow(game, key, tab, true), requester, locked, waitFooter(game, tab)));
       const res = await services[game.id].lookup(target, tab);
       if (!res.ok) { // 실패하면 잠근 버튼을 풀고 오류를 안내한다
         await interaction.editReply(pendingCard(game, tabRow(game, key, null), requester, locked));

@@ -5,7 +5,7 @@
 // 넥슨 응답은 한 사람이 2~4MB 라 받자마자 전적에 쓰는 값만 남긴다.
 //
 // 돌려주는 모양: { source, name, tag, avatar, card(플레이어 카드 그림), endorsement, at, rankSeason, ranks: { tank|damage|support|open: { tier, div } },
-//   quick: { all, heroes } | null, comp: { season, all, heroes } | null, seasons: [{ season, ...합계, heroes: [오래 한 영웅 이름 셋] }] | null(지난 시즌을 알 수 없음) }
+//   all: { all, heroes, quick: 합계|null, comp: 합계|null, season: 경쟁전이 한 시즌 것뿐이면 그 시즌 } | null, quick: { all, heroes } | null, comp: { season, all, heroes } | null, seasons: [{ season, ...합계, heroes: [오래 한 영웅 이름 셋] }] | null(지난 시즌을 알 수 없음) }
 // 합계 한 벌: { games, wins, draws, sec, elims, deaths, assists, dmg, heal } — 영웅은 여기에 hero(넥슨은 한국어 이름, 블리자드는 영문 키)가 붙는다.
 const NEXON = 'https://overwatch-api.nexon.com';
 const OVERFAST = 'https://overfast-api.tekrop.fr';
@@ -44,11 +44,18 @@ function mergeHeroes(list) {
   for (const { hero, ...t } of list) map.set(hero, add(map.get(hero) ?? EMPTY, t));
   return [...map].map(([hero, t]) => ({ hero, ...t })).filter(h => h.sec > 0).sort(byTime);
 }
+// 전체 = 빠른 대전 + 경쟁전
+function together(quick, comp, season = null) {
+  if (!quick && !comp) return null;
+  return { all: add(quick?.all ?? EMPTY, comp?.all ?? EMPTY), heroes: mergeHeroes([...(quick?.heroes ?? []), ...(comp?.heroes ?? [])]), quick: quick?.all ?? null, comp: comp?.all ?? null, season };
+}
 
 // ── 넥슨 응답 ──
 const NEXON_ROLES = { 돌격: 'tank', 공격: 'damage', 지원: 'support', '역할 없음': 'open' };
 const NEXON_ALL = '모든 영웅';
 const SEASON_GROUP = /^Stats - OW2 Ranked - Season (\d+)(?: |$)/; // 뒤에 RoleQueue · OpenQueue 가 붙기도 한다
+// 모든 시즌의 경쟁전(오버워치 1 시절 포함). 아케이드 경쟁전·수수께끼 영웅·스타디움은 아니다
+const isRanked = g => g.gameMode === 'RankedStatGameMode' || /^Stats - (?:(?:OW2 )?Ranked - Season \d|Competitive Open Queue )/.test(g.rulesetGroup ?? '');
 const toNumber = s => Number(String(s ?? '').replace(/,/g, '')) || 0;
 const toSeconds = s => String(s ?? '').split(':').reduce((sum, x) => sum * 60 + (Number(x) || 0), 0);
 
@@ -73,7 +80,8 @@ function fromNexon(d) {
   if (d.visibility !== 'PublicVisibility') throw new OwError('hidden');
   const [name, tag] = d.battleTag.split('#');
   const groups = (d.heroStatsByGameMode ?? []).filter(g => g.inputPool === POOL);
-  const quick = groups.filter(g => g.gameMode === 'UnrankedStatGameMode');
+  const mode = list => (list.length ? nexonMode(list) : null);
+  const quick = mode(groups.filter(g => g.gameMode === 'UnrankedStatGameMode'));
   const bySeason = new Map();
   for (const g of groups) {
     const season = Number(SEASON_GROUP.exec(g.rulesetGroup ?? '')?.[1]);
@@ -90,7 +98,8 @@ function fromNexon(d) {
   return {
     source: 'nexon', name, tag, avatar: d.alwaysPublicData?.avatarPortraitUrl ?? null, card: d.alwaysPublicData?.nameplateUrl ?? null, endorsement: d.alwaysPublicData?.endorsementInfo?.endorsementLevel ?? 0,
     at: Date.parse(`${String(d.lastUpdatedDate ?? '').replace(' ', 'T')}+09:00`) || null, rankSeason, ranks,
-    quick: quick.length ? nexonMode(quick) : null,
+    all: together(quick, mode(groups.filter(isRanked))),
+    quick,
     comp: order.length ? { season: order[0], ...nexonMode(bySeason.get(order[0])) } : null,
     seasons: order.map(season => { const m = nexonMode(bySeason.get(season)); return { season, ...m.all, heroes: m.heroes.slice(0, 3).map(h => h.hero) }; }),
   };
@@ -121,13 +130,13 @@ function fromBlizzard({ summary, stats }, { tag }) {
   const platform = stats?.pc ? 'pc' : stats?.console ? 'console' : null;
   if (!platform) throw new OwError('hidden'); // 비공개면 이름만 나오고 통계가 없다
   const ranked = summary.competitive?.[platform];
-  const comp = blizzardMode(stats[platform].competitive);
+  const quick = blizzardMode(stats[platform].quickplay), comp = blizzardMode(stats[platform].competitive); // 경쟁전은 이번 시즌 것만 온다
   const ranks = {};
   for (const role of ['tank', 'damage', 'support', 'open']) if (ranked?.[role]) ranks[role] = { tier: tierKey(ranked[role].division), div: ranked[role].tier || 0 };
   return {
     source: 'blizzard', name: summary.username, tag, avatar: summary.avatar ?? null, card: summary.namecard ?? null, endorsement: summary.endorsement?.level ?? 0,
     at: summary.last_updated_at ? summary.last_updated_at * 1000 : null, rankSeason: ranked?.season ?? null, ranks,
-    quick: blizzardMode(stats[platform].quickplay), comp: comp && { season: ranked?.season ?? null, ...comp }, seasons: null,
+    all: together(quick, comp, comp && (ranked?.season ?? null)), quick, comp: comp && { season: ranked?.season ?? null, ...comp }, seasons: null,
   };
 }
 

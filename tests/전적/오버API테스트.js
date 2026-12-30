@@ -30,6 +30,11 @@ const NEXON = {
     ranked('Season 9', { '모든 영웅': stats({ '치른 게임': '43', '승리한 게임': '22', '패배한 게임': '21', '플레이 시간': '06:54:06' }) }),
     ranked('Season 25 RoleQueue', { '모든 영웅': stats({ '치른 게임': '50', '승리한 게임': '30', '패배한 게임': '20', '플레이 시간': '09:00:00' }) }, { inputPool: 'Controller' }),
     group('RulesetGameMode', { '모든 영웅': stats({ '치른 게임': '9' }) }, { rulesetGroup: 'Stats - OW2 Ranked Mystery Heroes - Season 30' }),
+    group('RulesetGameMode', { '모든 영웅': stats({ '치른 게임': '9' }) }, { rulesetGroup: 'Stats - CTF - Ranked Season 2' }),
+    // 오버워치 1 시절 경쟁전: 시즌 탭에는 없고 전체에만 들어간다
+    group('RankedStatGameMode', { '모든 영웅': stats({ '치른 게임': '100', '승리한 게임': '60', '플레이 시간': '10:00:00' }), 리퍼: stats({ '치른 게임': '100', '승리한 게임': '60', '플레이 시간': '10:00:00' }) }),
+    group('RulesetGameMode', { '모든 영웅': stats({ '치른 게임': '10', '승리한 게임': '4', '플레이 시간': '01:00:00' }) }, { rulesetGroup: 'Stats - Ranked - Season 23 - JulAug 2020 OpenQueue' }),
+    group('RulesetGameMode', { '모든 영웅': stats({ '치른 게임': '20', '승리한 게임': '9', '플레이 시간': '02:00:00' }) }, { rulesetGroup: 'Stats - Competitive Open Queue - Ranked Season 1' }),
     group('RulesetGameMode', { '모든 영웅': stats({ '치른 게임': '9' }) }, { rulesetGroup: 'Stats - Stadium - OW2 Ranked - Season 30' }),
   ],
 };
@@ -92,6 +97,10 @@ const kind = async p => { try { await p; } catch (err) { assert.ok(err instanceo
   assert.deepStrictEqual(p.comp.heroes.map(h => [h.hero, h.games, h.wins]), [['아나', 3, 2]]);
   assert.deepStrictEqual(p.seasons.map(x => [x.season, x.games]), [[26, 5], [9, 43]], '최신 시즌부터. 수수께끼 영웅·스타디움·컨트롤러는 뺀다');
 
+  // 전체: 빠른 대전 + 모든 시즌의 경쟁전(1,819 + 5 + 43 + 100 + 10 + 20). 아케이드 경쟁전은 뺀다
+  assert.deepStrictEqual([p.all.all.games, p.all.all.wins, p.all.quick.games, p.all.comp.games, p.all.season], [1997, 925 + 2 + 22 + 60 + 4 + 9, 1819, 178, null]);
+  assert.deepStrictEqual(p.all.heroes.map(h => [h.hero, h.games]), [['리퍼', 100], ['아나', 43], ['트레이서', 21]], '같은 영웅은 더해서 오래 한 순서');
+
   // 대소문자가 달라도 찾고, 실제로 적힌 배틀태그를 돌려준다
   s = setup({ '/Profile/search': found([{ bnetAccountId: 77, battleTag: 'Runner#1234' }]), '/Profile/77': { status: 'success', data: { ...NEXON, battleTag: 'Runner#1234' } } });
   p = await s.client.nexon({ name: 'runner', tag: '1234' });
@@ -107,6 +116,10 @@ const kind = async p => { try { await p; } catch (err) { assert.ok(err instanceo
   s = setup({ '/Profile/search': found(), '/Profile/77': { status: 'success', data: { ...NEXON, rankedProgression: null, heroStatsByGameMode: [NEXON.heroStatsByGameMode[0]] } } });
   p = await s.client.nexon({ name: '아케이드', tag: '31618' });
   assert.deepStrictEqual([p.comp, p.seasons, p.ranks, p.rankSeason], [null, [], {}, null]);
+  assert.deepStrictEqual([p.all.all.games, p.all.comp], [1819, null]);
+  // 아무 기록도 없는 사람
+  s = setup({ '/Profile/search': found(), '/Profile/77': { status: 'success', data: { ...NEXON, rankedProgression: null, heroStatsByGameMode: [] } } });
+  assert.strictEqual((await s.client.nexon({ name: '아케이드', tag: '31618' })).all, null);
 
   // ── 블리자드(OverFast) ──
   s = setup({ '/players/Runner-1234': BLIZZARD });
@@ -118,6 +131,7 @@ const kind = async p => { try { await p; } catch (err) { assert.ok(err instanceo
   assert.deepStrictEqual(p.quick.heroes.map(h => [h.hero, h.games, h.wins]), [['ana', 1548, 799]], '영웅별 승수는 비교표 값을 쓴다');
   assert.deepStrictEqual([p.comp.season, p.comp.all.games, p.comp.all.wins], [23, 1, 0]);
   assert.strictEqual(p.seasons, null, '지난 시즌 기록은 없다');
+  assert.deepStrictEqual([p.all.all.games, p.all.comp.games, p.all.season], [13948, 1, 23], '경쟁전은 이번 시즌 것뿐이라 시즌을 적어 둔다');
   // 비공개(통계 없음)·없는 계정
   s = setup({ '/players/Runner-1234': { ...BLIZZARD, stats: null } });
   assert.strictEqual(await kind(s.client.blizzard({ name: 'Runner', tag: '1234' })), 'hidden');

@@ -270,9 +270,11 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.strictEqual(i.calls[0][0], 'update', '맨 먼저 화면을 바꾼다');
   assert.ok(textOf(pendingLol).includes('attachment://record.png') && pendingLol.attachments === undefined, '옛 그림은 그대로 둔다');
   assert.ok(tabButtons(pendingLol, 'lol').every(([, , locked]) => locked), '기다리는 동안 버튼은 잠김');
+  assert.ok(textOf(pendingLol).includes('솔랭 전적을 찾는 중이에요') && !textOf(pendingLol).includes('사진을 눌러'), '기다리는 동안에는 확대 안내 대신 찾는 중');
   assert.strictEqual(tabButtons(pendingLol, 'lol').find(([t]) => t === 'solo')[1], 1, '누른 탭이 파랗게');
   assert.ok(tabButtons(first(i, 'editReply')[1], 'lol').every(([, , locked]) => !locked), '새 그림이 오면 버튼이 다시 켜짐');
   const [, edited] = first(i, 'editReply');
+  assert.ok(textOf(edited).includes('사진을 눌러 확대') && !textOf(edited).includes('찾는 중'), '새 그림이 오면 확대 안내로 돌아옴');
   assert.strictEqual(edited.files.length, 1);
   assert.strictEqual(lookups.lol.at(-1)[1], 'solo');
   assert.strictEqual(lookups.lol.at(-1)[0].puuid, 'PUUID-1');
@@ -347,6 +349,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   i = fakeInteraction({ customId: 'record:q:val:comp:Mino#KR1' });
   await handlers.handleRecordButton(i);
   assert.ok(tabButtons(first(i, 'editReply')[1], 'val').every(([, , locked]) => !locked), '실패하면 버튼이 다시 켜진다');
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('사진을 눌러') && !textOf(first(i, 'editReply')[1]).includes('찾는 중'), '실패해도 확대 안내로 돌아온다');
   assert.ok(textOf(first(i, 'followUp')[1]).includes('요청이 몰려'));
   ({ handlers, lookups } = setup({ linked }));
   // 이름에 : 가 들어 있어도 이름#태그를 그대로 읽는다
@@ -446,15 +449,15 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.ok(textOf(first(i, 'editReply')[1]).includes('이름#태그'));
   assert.deepStrictEqual(ctx.saved.links, []);
 
-  // ── 오버워치: 배틀태그로 연결·조회·검색, 탭 3개 ──
+  // ── 오버워치: 배틀태그로 연결·조회·검색, 탭 4개 ──
   ctx = setup({ linked: { U1: { ow: { name: '아케이드', tag: '31618' } } } });
   i = fakeInteraction({ customId: 'record:ow:me' });
   await ctx.handlers.handleRecordButton(i);
   assert.deepStrictEqual(i.calls.map(c => c[0]), ['update', 'send', 'deleteReply']);
   assert.ok(textOf(first(i, 'update')[1]).includes('<:Over:1510933569554612324>') && textOf(first(i, 'update')[1]).includes('검색 중'), '오버워치 로고');
-  assert.deepStrictEqual(ctx.lookups.ow, [[{ name: '아케이드', tag: '31618' }, 'comp']]);
-  assert.deepStrictEqual(rowSizes(first(i, 'send')[1]), [['comp', 'quick', 'season']]);
-  assert.deepStrictEqual(idsOf(first(i, 'send')[1]), ['comp', 'quick', 'season'].map(t => `record:q:ow:${t}:아케이드#31618`));
+  assert.deepStrictEqual(ctx.lookups.ow, [[{ name: '아케이드', tag: '31618' }, 'all']]);
+  assert.deepStrictEqual(rowSizes(first(i, 'send')[1]), [['all', 'comp', 'quick', 'season']]);
+  assert.deepStrictEqual(idsOf(first(i, 'send')[1]), ['all', 'comp', 'quick', 'season'].map(t => `record:q:ow:${t}:아케이드#31618`));
   i = fakeInteraction({ customId: 'record:q:ow:season:아케이드#31618' });
   await ctx.handlers.handleRecordButton(i);
   assert.deepStrictEqual(ctx.lookups.ow.at(-1), [{ name: '아케이드', tag: '31618' }, 'season']);

@@ -1,7 +1,7 @@
 // 실제 Riot API·HenrikDev·넥슨/OverFast(오버워치) 로 한 번 조회해 보는 수동 스크립트(기본 테스트에 포함 안 됨).
 //   node tests/전적/실계정.js lol Mino#KR1       → tests/전적/out/real-lol.png
 //   node tests/전적/실계정.js val Mino#KR1       → tests/전적/out/real-val.png
-//   node tests/전적/실계정.js ow Mino#31234 quick → tests/전적/out/real-ow.png (탭: comp · quick · season, 키 필요 없음)
+//   node tests/전적/실계정.js ow Mino#31234 quick → tests/전적/out/real-ow.png (탭: all · comp · quick · season, 키 필요 없음)
 // env 파일의 RIOT_API_KEY / HENRIK_API_KEY 를 쓴다. 키 값은 출력하지 않는다.
 const fs = require('fs');
 const path = require('path');
