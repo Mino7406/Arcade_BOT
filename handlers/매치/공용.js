@@ -25,6 +25,7 @@ const { thumbUrlFor } = require('../공통/썸네일');
 // (역할 멘션 대상 채널이 있으면 해당 역할을 핑한다.)
 const ROLE_NAMES = {
   lol: '롤', valorant: '발로란트', overwatch: '오버워치', pubg: '배그',
+  er: '스팀', // 이터널 리턴은 전용 역할 대신 @스팀을 멘션한다
 };
 
 // client에 lazy 생성하는 Map을 돌려주는 공통 헬퍼. 예전엔 내전/모집/취소·삭제 예약마다

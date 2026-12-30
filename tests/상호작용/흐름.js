@@ -119,7 +119,7 @@ function mkInteraction({ user = 'u1', customId, values, fields = {}, message = n
     async followUp(p) { lint('followUp', p); this.followedUp = true; return new FakeMsg(p, channel); },
     async deleteReply() { this.replyDeleted = true; },
     async fetchReply() { return this._reply ?? message; }, // update 로 응답했으면 그 메시지가 곧 응답 메시지
-    async showModal() { this.modalShown = true; },
+    async showModal(m) { this.modalShown = true; this._modal = m; },
   };
   return it;
 }
@@ -779,6 +779,56 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     await refreshPostedMessages(client, { includeMatches: true });
     client.guilds.cache.delete('g1');
     assert(JSON.stringify(m2.message.components).includes('<@&ROLE1>'), '새로고침하면 옛 카드에도 역할 멘션 줄이 붙음');
+  });
+
+  await flow('모집: 이터널 리턴 — 메뉴 → 기본 3명 → @스팀 멘션 게시 → 내전으로 변환 뒤 수정', async () => {
+    const { notice } = require(path.join(root, 'handlers/공통/카드.js'));
+    const { buildMojipGameSelectPayload, buildNaejeonGameSelectPayload } = require(path.join(root, 'handlers/매치/메뉴.js'));
+    const { SOURCES } = require(path.join(root, 'handlers/공통/썸네일.js'));
+    const gameOptions = (p) => {
+      let found = null;
+      (function walk(x) { if (x?.options) found = x.options; (x?.components ?? []).forEach(walk); })({ components: p.components.map(c => (c.toJSON ? c.toJSON() : c)) });
+      return found;
+    };
+    const options = gameOptions(buildMojipGameSelectPayload());
+    assert(options.map(o => o.value).join() === 'lol,valorant,overwatch,pubg,er,custom', `모집 게임 순서(${options.map(o => o.value).join()})`);
+    const er = options.find(o => o.value === 'er');
+    assert(er?.label === '이터널 리턴', '메뉴 이름');
+    // 1569940070784569354 는 윤수봇의 앱 이모지라 이 봇의 메뉴에 넣으면 디스코드가 메뉴 전체를 거부한다
+    assert(er?.emoji && er.emoji.id !== '1569940070784569354', '메뉴 이모지는 이 봇이 쓸 수 있는 것');
+    assert(!gameOptions(buildNaejeonGameSelectPayload('u1')).some(o => o.value === 'er'), '내전 메뉴에는 없음');
+
+    const pick = mkInteraction({ user: ADMIN, customId: 'mojip:game_select', values: ['er'] });
+    await mojip.handleMojipGameSelect(pick);
+    const field = (modal, id) => modal?.toJSON().components.flatMap(r => r.components).find(c => c.custom_id === id);
+    assert(pick._modal?.toJSON().title === '이터널 리턴 모집 생성', '입력창 제목');
+    assert(field(pick._modal, 'players')?.value === '3', '기본 인원 3명');
+
+    // 역할은 이름으로 찾는다: 서버에 @이터널 리턴 역할이 따로 있어도 @스팀을 멘션한다
+    const roles = [{ id: 'ROLE_ER', name: '이터널 리턴' }, { id: 'ROLE_STEAM', name: '스팀' }];
+    await mojip.handleMojipModal(mkInteraction({ user: ADMIN, customId: 'mojip:modal:er', fields: { title: '', datetime: '내일', players: '3', description: '' } }));
+    const pub = mkInteraction({ user: ADMIN, customId: 'mojip:publish', message: new FakeMsg(notice('p'), channel) });
+    pub.guild.roles.cache.find = (fn) => roles.find(fn);
+    await mojip.handleMojipButton(pub);
+    const m = [...client.mojipMatches.values()].at(-1);
+    const id = m.message.id;
+    const shown = () => JSON.stringify(m.message.components);
+    assert(m.data.title === '이터널 리턴 모집', `기본 제목(${m.data.title})`);
+    assert(shown().includes('<@&ROLE_STEAM>') && !shown().includes('ROLE_ER'), '카드에 @스팀 멘션');
+    assert(m.message.allowedMentions?.roles?.join() === 'ROLE_STEAM', '@스팀에게 알림');
+    assert(SOURCES[/:(\d+)>/.exec(m.data.gameInfo.emoji)?.[1]] === 'er' && shown().includes('1569940070784569354'), '카드 썸네일은 이터널 리턴 로고');
+    for (const u of ['e1', 'e2', 'e3']) await mojip.handleMojipButton(mkInteraction({ user: u, customId: 'mojip:join', message: m.message }));
+    assert(m.closed && m.participants.length === 3, '3명이 차면 마감');
+
+    // 관리자가 내전으로 바꾼 뒤에도 수정 창과 저장이 동작한다
+    await require(path.join(root, 'handlers/관리/패널.js')).handlePanelButton(mkInteraction({ user: ADMIN, customId: `panel:match_convert_confirm:P1:mojip:${id}`, message: new FakeMsg(notice('c'), channel) }));
+    const n = client.naejeonMatches.get(id);
+    assert(n?.data.title === '이터널 리턴 내전' && !client.mojipMatches.has(id), '내전으로 변환');
+    const edit = mkInteraction({ user: ADMIN, customId: `naejeon:match_edit:${id}`, message: new FakeMsg(notice('e'), channel) });
+    await naejeon.handleNaejeonButton(edit);
+    assert(field(edit._modal, 'players')?.value === '3', '변환한 내전의 수정 창이 열림');
+    await naejeon.handleNaejeonMatchEditModal(mkInteraction({ user: ADMIN, customId: `naejeon:match_edit_modal:er:${id}`, fields: { title: '', datetime: '내일', players: '6', description: '' }, message: new FakeMsg(notice('e'), channel) }));
+    assert(n?.data.players === '6' && n.data.gameInfo?.name === '이터널 리턴', '변환한 내전의 수정이 저장됨');
   });
 
   await flow('내전/모집 복구: 별도 파일 최근 10건 유지·기존/삭제 메시지 복구', async () => {

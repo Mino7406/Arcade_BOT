@@ -24,6 +24,7 @@ const GAMES = {
   valorant:  { name: '발로란트',         emoji: '<:Val:1510933698349109268>',    defaultPlayers: 5,   color: 0xFF4655 },
   overwatch: { name: '오버워치',         emoji: '<:Over:1510933569554612324>',   defaultPlayers: 5,   color: 0xF99E1A },
   pubg:      { name: '배틀그라운드',     emoji: '<:PUBG:1510933567646203964>',   defaultPlayers: 4,    color: 0xC8A96E },
+  er:        { name: '이터널 리턴',      emoji: '<:er:1569940070784569354>',     defaultPlayers: 3,    color: 0x2EA6E0 }, // 이모지 ID 는 카드 썸네일을 찾는 데만 쓴다
   custom:    { name: '직접 입력',        emoji: '🎮',                            defaultPlayers: null, color: 0x5865F2 },
 };
 

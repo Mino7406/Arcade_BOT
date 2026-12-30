@@ -3,6 +3,7 @@
 
 const { ActionRowBuilder, StringSelectMenuBuilder } = require('discord.js');
 const { menu, notice } = require('../공통/카드');
+const { recordEmoji } = require('../전적/이모지');
 const { GAME_EMOJIS } = require('../../config');
 
 // 안내 패널의 "내전 생성" 버튼(index.js)에서도 재사용하기 위해 페이로드 생성 로직을 분리.
@@ -31,6 +32,7 @@ function buildMojipGameSelectPayload() {
       { label: '발로란트',         value: 'valorant',  emoji: { id: GAME_EMOJIS.valorant } },
       { label: '오버워치',         value: 'overwatch', emoji: { id: GAME_EMOJIS.overwatch } },
       { label: '배틀그라운드',     value: 'pubg',      emoji: { id: GAME_EMOJIS.pubg } },
+      { label: '이터널 리턴',      value: 'er',        emoji: recordEmoji('er') ?? '🏝️' }, // 이 봇의 앱 이모지(준비 전이면 기본 이모지)
       { label: '직접 입력',        value: 'custom',    emoji: '✏️' },
     ]);
 

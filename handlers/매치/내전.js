@@ -44,6 +44,7 @@ const GAMES = {
   valorant:  { name: '발로란트',         emoji: '<:Val:1510933698349109268>',    defaultPlayers: 10,   color: 0xFF4655 },
   overwatch: { name: '오버워치',         emoji: '<:Over:1510933569554612324>',   defaultPlayers: 10,   color: 0xF99E1A },
   pubg:      { name: '배틀그라운드',     emoji: '<:PUBG:1510933567646203964>',   defaultPlayers: 8,    color: 0xC8A96E },
+  er:        { name: '이터널 리턴',      emoji: '<:er:1569940070784569354>',     defaultPlayers: 6,    color: 0x2EA6E0 }, // 내전 메뉴에는 없다. 모집을 내전으로 변환했을 때 수정 창이 쓴다
   custom:    { name: '직접 입력',        emoji: '🎮',                            defaultPlayers: null, color: 0x5865F2 },
 };
 
