@@ -605,6 +605,26 @@ function autoEndAt(match) {
   return Math.max(match.closedAt, startAt || 0) + AUTO_CLOSE_DELAY_MS;
 }
 
+// 자동 삭제 시각이 된 매치를 실제로 지운다. 지우기 전에 스냅샷을 남겨 /관리 → 복구에서 되살릴 수 있게 한다.
+// 타이머(armAutoEnd)·자동 삭제를 켠 순간 이미 시간이 지난 경우(toggleAutoCloseWhileClosed)·봇이 꺼져 있던 동안
+// 시간이 지난 경우(index.js 복원)가 모두 이 함수를 쓴다. 실패는 던지고, 기록은 부르는 쪽이 남긴다.
+async function autoDeleteMatch(client, matchesMap, msgId, match, label, note = '마감 후 자동 삭제') {
+  clearAutoEndTimer(match);
+  clearNotifyTimer(match); // 삭제된 매치는 알림을 보내지 않으므로 남은 예약 타이머를 취소한다.
+  await announceMatchCompletionXp(match); // 스냅샷보다 먼저 — 지급 기록이 스냅샷에 담겨 복구 뒤 또 지워져도 두 번 주지 않는다.
+  try {
+    addMatchRecovery(client, label === '내전' ? 'naejeon' : 'mojip', msgId, match.message.channelId, match, Date.now(), 'auto');
+  } catch (err) {
+    logError('저장 오류', `${matchTag(match, label)} 자동 삭제 전 복구 기록 저장 실패(삭제는 계속)`, err);
+  }
+  matchesMap.delete(msgId);
+  // 내전채팅의 팀 카드는 남기고 버튼만 비활성화한다(실패해도 삭제는 계속).
+  await require('./팀').endBoard(client, msgId, match).catch(err => logError('팀 카드', `자동 삭제 때 팀 카드 비활성화 실패 — ${err?.message ?? err}`, err));
+  await deleteMentionMessage(client, match);
+  await match.message.delete();
+  logSystem({ 유형: '자동 삭제', 채널: matchChannelName(match), 내용: `${matchTag(match, label)} ${note}` });
+}
+
 // 마감(closed)된 시점부터 delayMs(기본: autoEndAt 까지 남은 시간) 후 자동으로 메시지를 삭제한다.
 // autoClose 옵션이 꺼져있으면 아무것도 하지 않는다. 봇 재시작 후 복원할 때는
 // 이미 지난 시간만큼 뺀 delayMs를 넘겨 원래 마감 시각 기준을 유지한다.
@@ -623,14 +643,7 @@ function armAutoEnd(matchesMap, msgId, match, label, delayMs) {
     const current = matchesMap.get(msgId);
     if (!current || !current.closed) return;
     try {
-      clearNotifyTimer(current); // 삭제된 매치는 알림을 보내지 않으므로 남은 예약 타이머를 취소한다.
-      await announceMatchCompletionXp(current);
-      matchesMap.delete(msgId);
-      // 내전채팅의 팀 카드는 남기고 버튼만 비활성화한다(실패해도 삭제는 계속).
-      await require('./팀').endBoard(current.message.client, msgId, current).catch(err => logError('팀 카드', `자동 삭제 때 팀 카드 비활성화 실패 — ${err?.message ?? err}`, err));
-      await deleteMentionMessage(current.message.client, current);
-      await current.message.delete();
-      logSystem({ 유형: '자동 삭제', 채널: matchChannelName(current), 내용: `${matchTag(current, label)} 마감 후 자동 삭제` });
+      await autoDeleteMatch(current.message.client, matchesMap, msgId, current, label);
     } catch (err) {
       console.error('자동 삭제 처리 중 오류:', err);
       logError('자동 삭제 실패', `${matchTag(current, label)} 마감 후 자동 삭제 실패`, err, { 채널: matchChannelName(current) });
@@ -826,14 +839,8 @@ async function toggleAutoCloseWhileClosed(matchesMap, msgId, match, label, enabl
   }
   const remaining = match.closedAt ? autoEndAt(match) - Date.now() : AUTO_CLOSE_DELAY_MS;
   if (remaining <= 0) {
-    clearAutoEndTimer(match);
     try {
-      clearNotifyTimer(match); // 삭제된 매치는 알림을 보내지 않으므로 남은 예약 타이머를 취소한다.
-      await announceMatchCompletionXp(match);
-      matchesMap.delete(msgId);
-      await deleteMentionMessage(match.message.client, match);
-      await match.message.delete();
-      logSystem({ 유형: '자동 삭제', 채널: matchChannelName(match), 내용: `${matchTag(match, label)} 마감 후 자동 삭제(자동 삭제 켠 시점에 이미 시간 경과)` });
+      await autoDeleteMatch(match.message.client, matchesMap, msgId, match, label, '마감 후 자동 삭제(자동 삭제 켠 시점에 이미 시간 경과)');
     } catch (err) {
       console.error('자동 삭제 처리 중 오류:', err);
       logError('자동 삭제 실패', `${matchTag(match, label)} 마감 후 자동 삭제 실패`, err, { 채널: matchChannelName(match) });
@@ -1255,6 +1262,7 @@ function buildCancelComponents(type) {
 const DB_DIR  = path.join(__dirname, '..', '..', 'DB');
 const DB_PATH = path.join(DB_DIR, 'N-M.json');
 const MATCH_RECOVERY_PATH = path.join(DB_DIR, 'match-recovery.json');
+const MATCH_RECOVERY_LIMIT = 20; // 복구 기록 보관 개수. 복구 목록(셀렉트 메뉴)이 25개까지만 보여 주므로 그보다 크게 잡지 않는다.
 
 fs.mkdirSync(DB_DIR, { recursive: true });
 
@@ -1295,7 +1303,7 @@ function addMatchRecovery(client, type, messageId, channelId, match, savedAt = D
     .map((entry, index) => ({ entry, index }))
     .sort((a, b) => b.entry[1].savedAt - a.entry[1].savedAt || b.index - a.index)
     .map(item => item.entry)
-    .slice(0, 10);
+    .slice(0, MATCH_RECOVERY_LIMIT);
   recoveries.clear();
   for (const [id, entry] of newest) recoveries.set(id, entry);
   saveMatchRecoveries(client);
@@ -1324,7 +1332,7 @@ function loadMatchRecoveries(client) {
         type: row.type,
         channelId: row.channel_id,
         savedAt: Number(row.saved_at ?? row.cancelled_at) || Date.now(),
-        reason: row.reason === 'deleted' ? 'deleted' : 'cancelled',
+        reason: ['deleted', 'auto'].includes(row.reason) ? row.reason : 'cancelled',
         match: row.match,
       });
     }
@@ -1332,7 +1340,7 @@ function loadMatchRecoveries(client) {
       .map((entry, index) => ({ entry, index }))
       .sort((a, b) => b.entry[1].savedAt - a.entry[1].savedAt || b.index - a.index)
       .map(item => item.entry)
-      .slice(0, 10);
+      .slice(0, MATCH_RECOVERY_LIMIT);
     recoveries.clear();
     for (const [id, entry] of newest) recoveries.set(id, entry);
     if (recoveries.size < rows.length) saveMatchRecoveries(client);
@@ -1404,6 +1412,8 @@ function saveNow(client) {
   }
 }
 
+// 취소·삭제·자동 삭제된 매치를 스냅샷에서 되살린다. 되살렸으면 { autoCloseOff }, 못 되살렸으면 false.
+// autoCloseOff: 자동 삭제 시각이 이미 지나 있어서 자동 삭제를 끄고 복구했는지(안 끄면 복구하자마자 다시 지워진다).
 async function recoverCancelledMatch(interaction, msgId) {
   const { client, guildId } = interaction;
   const recovery = getMatchRecoveries(client).get(msgId);
@@ -1424,7 +1434,12 @@ async function recoverCancelledMatch(interaction, msgId) {
   const label = type === 'naejeon' ? '내전' : '모집';
   const matches = type === 'naejeon' ? getNaejeonMatches(client) : getMojipMatches(client);
   if (matches.has(msgId)) return false;
-  const match = { ...recovery.match, message, guildId: channel.guildId };
+  const match = { ...recovery.match, data: { ...recovery.match.data }, message, guildId: channel.guildId };
+  const autoCloseOff = !!(match.closed && match.data.autoClose && !(autoEndAt(match) > Date.now()));
+  if (autoCloseOff) {
+    match.data.autoClose = false;
+    match.closedAt = Date.now(); // 관리 메뉴에서 자동 삭제를 다시 켜면 복구한 때부터 4시간을 센다
+  }
   try {
     const buildPayload = type === 'naejeon'
       ? require('./내전').buildPublicMessagePayload
@@ -1449,11 +1464,11 @@ async function recoverCancelledMatch(interaction, msgId) {
   if (match.data?.notifyAt && !match.notifySent) armNotifyReminder(matches, activeMsgId, match, label);
   if (type === 'naejeon') {
     await require('./팀').restoreBoard(client, activeMsgId, match).catch(err => {
-      logError('팀 카드', `취소한 내전 복구 후 팀 카드 복원 실패 — ${err?.message ?? err}`, err);
+      logError('팀 카드', `내전 복구 후 팀 카드 복원 실패 — ${err?.message ?? err}`, err);
     });
   }
-  logAction(interaction, '매치 복구', `${label} '${match.data.title}'(${activeMsgId}) 관리자 복구`);
-  return true;
+  logAction(interaction, '매치 복구', `${label} '${match.data.title}'(${activeMsgId}) 관리자 복구${autoCloseOff ? ' (자동 삭제 끔)' : ''}`);
+  return { autoCloseOff };
 }
 
 // 저장된 모든 행을 읽어옴 (봇 시작 시 복원할 때 사용)
@@ -1481,6 +1496,7 @@ module.exports = {
   getMojipMatches,
   getCancelledDeletions,
   getMatchRecoveries,
+  MATCH_RECOVERY_LIMIT,
   addMatchRecovery,
   removeMatchRecovery,
   loadMatchRecoveries,
@@ -1518,6 +1534,7 @@ module.exports = {
   buildCancelComponents,
   buildNotifyModal,
   stripEmoji,
+  autoDeleteMatch,
   armAutoEnd,
   disarmAutoEnd,
   markClosed,

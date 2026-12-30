@@ -79,7 +79,7 @@ class FakeMsg {
 function mkChannel(id = 'c1') {
   const ch = { id, name: id, guildId: 'g1', sent: [], isTextBased: () => true };
   ch.send = async (p) => { const m = new FakeMsg(p, ch); ch.sent.push(m); return m; };
-  ch.messages = { fetch: async (mid) => ch.sent.find(m => m.id === mid) ?? null, delete: async () => {} };
+  ch.messages = { fetch: async (mid) => ch.sent.find(m => m.id === mid && !m.deleted) ?? null, delete: async () => {} };
   ch.bulkDelete = async () => new Map();
   return ch;
 }
@@ -831,7 +831,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     assert(n?.data.players === '6' && n.data.gameInfo?.name === '이터널 리턴', '변환한 내전의 수정이 저장됨');
   });
 
-  await flow('내전/모집 복구: 별도 파일 최근 10건 유지·기존/삭제 메시지 복구', async () => {
+  await flow('내전/모집 복구: 별도 파일 최근 20건 유지·기존/삭제 메시지 복구', async () => {
     const recoveryClient = {};
     const makeMatch = (title) => ({
       data: {
@@ -844,14 +844,14 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
       closed: false, closedAt: null, mentionSent: false, guildId: 'g1',
     });
     const now = Date.now();
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 22; i++) {
       common.addMatchRecovery(recoveryClient, i % 2 ? 'mojip' : 'naejeon', `old-${i}`, 'c-recovery', makeMatch(`이전 기록 ${i}`), now + i, 'deleted');
     }
     const recent = common.getMatchRecoveries(recoveryClient);
-    assert(recent.size === 10 && !recent.has('old-0') && !recent.has('old-1') && recent.has('old-11'), '복구 기록은 최근 10건만 보관');
+    assert(recent.size === 20 && !recent.has('old-0') && !recent.has('old-1') && recent.has('old-2') && recent.has('old-21'), '복구 기록은 최근 20건만 보관');
     const loadedClient = {};
     common.loadMatchRecoveries(loadedClient);
-    assert(common.getMatchRecoveries(loadedClient).size === 10 && common.getMatchRecoveries(loadedClient).has('old-11'), '별도 JSON에서 최근 10건을 다시 읽음');
+    assert(common.getMatchRecoveries(loadedClient).size === 20 && common.getMatchRecoveries(loadedClient).has('old-21'), '별도 JSON에서 최근 20건을 다시 읽음');
 
     const oldMessage = { id: 'cancelled-mojip', channelId: 'c-recovery', url: 'https://discord.com/channels/g1/c-recovery/cancelled-mojip', edit: async (p) => { oldMessage.edited = p; } };
     const newMessage = { id: 'restored-naejeon', channelId: 'c-recovery', url: 'https://discord.com/channels/g1/c-recovery/restored-naejeon', edit: async (p) => { newMessage.edited = p; } };
@@ -877,6 +877,145 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     common.addMatchRecovery(client, 'naejeon', 'deleted-naejeon', channel.id, naejeon, now + 1, 'deleted');
     assert(await common.recoverCancelledMatch(interaction, 'deleted-naejeon'), '삭제된 내전을 새 게시물로 복구');
     assert(client.naejeonMatches.get(newMessage.id)?.participants[0]?.id === 'player1' && postedPayload?.components, '새 게시물 ID로 내전과 참가자 명단을 복구');
+  });
+
+  await flow('자동 삭제된 내전/모집 복구: 기록 남김 → 새 글로 복구 → 다시 지워지지 않음 → 팀 카드 버튼 작동', async () => {
+    const cardMod = require(path.join(root, 'handlers/공통/카드.js'));
+    const panel = require(path.join(root, 'handlers/관리/패널.js'));
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const H = 60 * 60 * 1000;
+    const recoveries = common.getMatchRecoveries(client);
+    recoveries.clear();
+    const mkNaejeon = async (title) => {
+      await naejeon.handleNaejeonModal(mkInteraction({ user: ADMIN, customId: 'naejeon:modal:valorant', fields: { title, datetime: '다음날 저녁', players: '4', description: '' } }));
+      await naejeon.handleNaejeonButton(mkInteraction({ user: ADMIN, customId: 'naejeon:publish', message: new FakeMsg(cardMod.notice('p'), channel) }));
+      const m = [...client.naejeonMatches.values()].at(-1);
+      for (const u of ['u1', 'u2', 'u3', 'u4']) await naejeon.handleNaejeonButton(mkInteraction({ user: u, customId: 'naejeon:join', message: m.message }));
+      await wait(20);
+      return m;
+    };
+    const boardMsgOf = (m) => channel.sent.find(x => x.id === m.board.messageId);
+    const boardButtons = (m) => {
+      const out = [];
+      const walk = (n) => { if (Array.isArray(n)) n.forEach(walk); else if (n && typeof n === 'object') { if (n.custom_id) out.push(n); Object.values(n).forEach(walk); } };
+      walk(boardMsgOf(m).components);
+      return out;
+    };
+    const recoverBy = async (msgId) => {
+      const it = mkInteraction({ user: ADMIN, customId: `panel:match_recover_confirm:0:${msgId}`, message: new FakeMsg(cardMod.notice('p'), channel) });
+      await panel.handlePanelButton(it);
+      return JSON.stringify(it.message.components);
+    };
+
+    // 마감 5시간 뒤 = 자동 삭제 시각(4시간)이 지난 상태로 만들어 타이머를 돌린다
+    const m = await mkNaejeon('자동삭제 복구');
+    const oldId = m.message.id;
+    const oldBoardId = m.board.messageId;
+    m.closedAt = Date.now() - 5 * H;
+    common.armAutoEnd(client.naejeonMatches, oldId, m, '내전');
+    await wait(80);
+    assert(m.message.deleted && !client.naejeonMatches.has(oldId), '자동 삭제로 게시글이 사라져야 함');
+    assert(recoveries.get(oldId)?.reason === 'auto', '자동 삭제된 내전이 복구 기록에 남아야 함');
+    const reloaded = {};
+    common.loadMatchRecoveries(reloaded);
+    assert(common.getMatchRecoveries(reloaded).get(oldId)?.reason === 'auto', '재시작해도 자동 삭제 기록으로 남아야 함');
+
+    const listIt = mkInteraction({ user: ADMIN, customId: 'panel:match_recover:0', message: new FakeMsg(cardMod.notice('p'), channel) });
+    await panel.handlePanelButton(listIt);
+    const list = JSON.stringify(listIt.message.components);
+    assert(list.includes('자동삭제 복구') && list.includes('자동 삭제됨') && list.includes('다음날 저녁') && list.includes('20개'), '복구 목록에 자동 삭제된 내전이 일시와 함께 보여야 함');
+
+    const doneText = await recoverBy(oldId);
+    await wait(80);
+    const back = [...client.naejeonMatches.values()].find(x => x.data.title === '자동삭제 복구');
+    assert(back && back.message.id !== oldId && !back.message.deleted, '복구한 내전이 곧바로 다시 자동 삭제되면 안 됨');
+    assert(back?.participants.length === 4 && back.closed, '참가자 명단과 마감 상태가 그대로여야 함');
+    assert(back?.data.autoClose === false && !back._autoEndTimer && doneText.includes('자동 삭제는 꺼'), '시간이 지난 내전은 자동 삭제를 끄고 그 사실을 알려야 함');
+    assert(!recoveries.has(oldId), '복구한 기록은 목록에서 빠져야 함');
+    const newId = back.message.id;
+    assert(back.board.messageId === oldBoardId && !boardMsgOf(back).deleted, '남아 있던 팀 카드를 그대로 써야 함');
+    for (const k of ['input', 'balance', 'random', 'map']) assert(boardButtons(back).find(b => b.custom_id === `team:${k}:${newId}`)?.disabled !== true, `${k} 버튼이 다시 눌려야 함`);
+    for (const k of ['input', 'balance', 'random', 'map']) assert(boardButtons(back).some(b => b.custom_id === `team:${k}:${newId}`), `${k} 버튼이 새 글을 가리켜야 함`);
+    assert(!JSON.stringify(boardMsgOf(back).components).includes('내전이 끝나서'), '끝났다는 안내가 사라져야 함');
+    const no = back.board.current.no;
+    await team.handleTeamButton(mkInteraction({ user: ADMIN, customId: `team:regen:random:${newId}`, message: new FakeMsg(cardMod.notice('p'), channel) }));
+    await wait(20);
+    assert(back.board.current.no === no + 1 && back.board.history.length === 1, '복구한 카드에서 팀을 다시 나눌 수 있어야 함');
+
+    // 자동 삭제를 다시 켜면 바로 지워지지 않고 복구한 때부터 4시간을 센다
+    await common.toggleAutoCloseWhileClosed(client.naejeonMatches, newId, back, '내전', true);
+    await wait(30);
+    assert(client.naejeonMatches.has(newId) && back._autoEndTimer, '복구한 내전의 자동 삭제를 켜도 바로 지워지면 안 됨');
+
+    // 시간이 지난 뒤 자동 삭제를 켜서 바로 지워진 경우도 기록이 남고 카드가 비활성화된다. 팀 카드까지 지워졌으면 복구할 때 새로 올린다.
+    back.closedAt = Date.now() - 5 * H;
+    await common.toggleAutoCloseWhileClosed(client.naejeonMatches, newId, back, '내전', true);
+    assert(recoveries.get(newId)?.reason === 'auto' && back.message.deleted, '자동 삭제를 켠 순간 지워진 내전도 복구 기록에 남아야 함');
+    assert(boardButtons(back).find(b => b.custom_id === `team:balance:${newId}`)?.disabled === true, '이 경로에서도 팀 카드 버튼이 비활성화돼야 함');
+    const goneBoard = back.board.messageId;
+    boardMsgOf(back).deleted = true;
+    await recoverBy(newId);
+    const again = [...client.naejeonMatches.values()].find(x => x.data.title === '자동삭제 복구');
+    assert(again && again.board.messageId !== goneBoard && boardMsgOf(again) && !boardMsgOf(again).deleted, '팀 카드가 지워졌으면 새로 올려야 함');
+    client.naejeonMatches.delete(again?.message.id);
+
+    // 자동 삭제 시각이 아직 안 지난 내전을 지웠다 복구하면 자동 삭제 설정은 그대로
+    const fresh = await mkNaejeon('아직 남은 내전');
+    common.addMatchRecovery(client, 'naejeon', fresh.message.id, channel.id, fresh, Date.now(), 'deleted');
+    client.naejeonMatches.delete(fresh.message.id);
+    common.disarmAutoEnd(fresh);
+    fresh.message.deleted = true;
+    await recoverBy(fresh.message.id);
+    const kept = [...client.naejeonMatches.values()].find(x => x.data.title === '아직 남은 내전');
+    assert(kept?.data.autoClose === true && kept._autoEndTimer, '시간이 남은 내전은 자동 삭제를 그대로 켜 둬야 함');
+    common.disarmAutoEnd(kept);
+    client.naejeonMatches.delete(kept.message.id);
+
+    // 모집도 같은 방식으로 기록되고 복구된다
+    const mMsg = await channel.send(cardMod.notice('모집'));
+    const mj = { data: { game: 'lol', gameInfo: { name: '리그 오브 레전드', emoji: '🎮', color: 0xC89B3C }, title: '자동삭제 모집', datetime: '다음날', players: '1', description: '', autoClose: true, organizer: { id: 'u1', displayName: '이름u1' } }, participants: [{ id: 'u1', displayName: '이름u1' }], message: mMsg, closed: true, closedAt: Date.now() - 5 * H, guildId: 'g1' };
+    common.getMojipMatches(client).set(mMsg.id, mj);
+    common.armAutoEnd(client.mojipMatches, mMsg.id, mj, '모집');
+    await wait(50);
+    assert(recoveries.get(mMsg.id)?.type === 'mojip' && recoveries.get(mMsg.id).reason === 'auto', '자동 삭제된 모집도 복구 기록에 남아야 함');
+    await recoverBy(mMsg.id);
+    await wait(50);
+    const mjBack = [...client.mojipMatches.values()].find(x => x.data.title === '자동삭제 모집');
+    assert(mjBack && !mjBack.message.deleted && mjBack.participants.length === 1, '자동 삭제된 모집을 복구하면 남아 있어야 함');
+    client.mojipMatches.delete(mjBack?.message.id);
+    recoveries.clear();
+  });
+
+  await flow('직접 입력: 한 칸에 두 팀을 붙여넣고 2팀 칸은 채워진 그대로 둬도 두 팀으로 읽는다', async () => {
+    const NL = String.fromCharCode(10);
+    const names = ['노연아', '예예예예예예빈', '배배배배배형민', '박찬우', '김현설', '김민규', '백승훈', '시형', '(GrayImp)창재', '윤진'];
+    const msg = await channel.send(require(path.join(root, 'handlers/공통/카드.js')).notice('내전'));
+    const m = {
+      data: { game: 'valorant', gameInfo: { name: '발로란트', emoji: '🎮', color: 0xFF4655 }, title: '붙여넣기 내전', datetime: '미정', players: '10', description: '', autoClose: false, organizer: { id: 'p9', displayName: '윤진' } },
+      participants: names.map((displayName, i) => ({ id: `p${i}`, displayName })),
+      message: msg, closed: true, closedAt: Date.now(), guildId: 'g1',
+      board: { channelId: null, messageId: null, history: [], count: 1, current: { teams: [{ name: null, members: names.slice(0, 5) }, { name: null, members: names.slice(5) }], how: 'balance', at: Date.now(), no: 1 } },
+    };
+    common.getNaejeonMatches(client).set(msg.id, m);
+    const submit = async (team0, team1) => { const it = mkInteraction({ user: ADMIN, customId: `team:modal:${msg.id}`, fields: { team0, team1 } }); await team.handleTeamModal(it); return it; };
+    const rosters = () => m.board.current.teams.map(t => t.members.join(','));
+    const box2 = names.slice(5).join(NL); // 입력창에 처음부터 채워져 있던 2팀
+
+    await submit(names.slice(0, 5).join(NL), box2);
+    assert(rosters()[1] === names.slice(5).join(','), `괄호가 든 이름을 둘로 쪼개면 안 됨(${rosters()[1]})`);
+    const no = m.board.current.no;
+
+    await submit(['현설-시형-승훈-형민-연아', '민규-창재-찬우-예빈-윤진'].join(NL), box2);
+    assert(m.board.current.no === no + 1 && rosters().join('/') === '현설,시형,승훈,형민,연아/민규,창재,찬우,예빈,윤진', `붙여넣은 두 줄이 두 팀이 돼야 함(${rosters().join('/')})`);
+
+    // 2팀 칸을 직접 고쳤으면 어느 쪽이 맞는지 알 수 없으므로 예전처럼 겹친 이름을 알려 준다
+    const conflict = await submit(['현설-시형-승훈-형민-연아', '민규-창재-찬우-예빈-윤진'].join(NL), ['민규', '창재', '시형'].join(NL));
+    assert(m.board.current.no === no + 1 && JSON.stringify(conflict._reply.components).includes('두 번 적힌 이름'), '고친 칸과 겹치면 안내해야 함');
+
+    // 한 줄에 여러 명씩 적었어도 다른 칸과 겹치지 않으면 한 칸 = 한 팀
+    await submit(['현설 시형', '승훈 형민 연아'].join(NL), ['민규', '창재', '찬우', '예빈', '윤진'].join(NL));
+    assert(rosters().join('/') === '현설,시형,승훈,형민,연아/민규,창재,찬우,예빈,윤진', `겹치지 않으면 칸마다 한 팀이어야 함(${rosters().join('/')})`);
+    client.naejeonMatches.delete(msg.id);
   });
 
   // ── 틱택토 ──

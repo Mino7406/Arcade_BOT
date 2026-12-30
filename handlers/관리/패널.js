@@ -9,7 +9,7 @@ const {
   MessageFlags,
 } = require('discord.js');
 
-const { ADMIN_IDS, autoEndAt, disarmAutoEnd, clearNotifyTimer, deleteMentionMessage, announceMatchCompletionXp, getCancelledDeletions, getMatchRecoveries, addMatchRecovery, saveNow } = require('../매치/공용');
+const { ADMIN_IDS, autoEndAt, disarmAutoEnd, clearNotifyTimer, deleteMentionMessage, announceMatchCompletionXp, getCancelledDeletions, getMatchRecoveries, MATCH_RECOVERY_LIMIT, addMatchRecovery, saveNow } = require('../매치/공용');
 // 끝말잇기/틱택토/레벨/랭킹은 이 채널(놀이터)에서만 사용 가능.
 const { PLAYGROUND_CHANNEL_ID, RECRUIT_CHANNEL_ID, isTestGuild, REALM_OPEN } = require('../../config');
 const { card, payload, menu, footerSide, COLORS, notice: quick } = require('../공통/카드');
@@ -175,7 +175,7 @@ function buildAdminMenuPayload(panelMessageId, notice) {
     { text: '### 🧹 게임모집 채널 청소\n-# 게임모집 채널의 유저 메시지를 한꺼번에 지워요(봇 메시지는 그대로) · 어느 채널에서 눌러도 게임모집 채널만 청소해요', button: btn('purge', '청소', ButtonStyle.Danger) },
     { text: '### 🔁 모집 ↔ 내전 변환\n-# 잘못 올린 모집을 내전으로(또는 반대로) 바꿔요 · 참가자·마감 상태는 그대로 유지돼요', button: btn('match_convert', '변환', ButtonStyle.Primary) },
     { text: '### 🗑️ 내전/모집 삭제\n-# 목록에서 골라 지우거나 전부 지워요', button: btn('match_delete', '삭제', ButtonStyle.Danger) },
-    { text: '### ♻️ 삭제·취소한 내전/모집 복구\n-# 최근 기록 10개에서 참가자 명단과 함께 되살려요', button: btn('match_recover', '복구', ButtonStyle.Success) },
+    { text: `### ♻️ 삭제·취소한 내전/모집 복구\n-# 최근 기록 ${MATCH_RECOVERY_LIMIT}개(자동 삭제 포함)에서 참가자 명단과 함께 되살려요`, button: btn('match_recover', '복구', ButtonStyle.Success) },
   ];
   return menu({
     header: fromAdmin ? '🧹 게임모집 관리' : '⚙️ 패널 관리',
@@ -281,7 +281,7 @@ async function collectGuildMatchEntries(interaction) {
   return entries;
 }
 
-// 취소 카드 하나를 즉시 삭제한다. 복구 스냅샷은 최근 10건 기록에 그대로 남긴다.
+// 취소 카드 하나를 즉시 삭제한다. 복구 스냅샷은 최근 기록에 그대로 남긴다.
 async function deleteCancelledEntry(interaction, msgId) {
   const info = getCancelledDeletions(interaction.client).get(msgId);
   if (!info) return false;
@@ -299,7 +299,7 @@ async function deleteCancelledEntry(interaction, msgId) {
   return true;
 }
 
-// 활성 매치를 삭제할 때도 스냅샷을 먼저 보관해 최근 10건 복구 목록에서 되살릴 수 있게 한다.
+// 활성 매치를 삭제할 때도 스냅샷을 먼저 보관해 복구 목록에서 되살릴 수 있게 한다.
 async function deleteMatchEntry(interaction, type, msgId) {
   if (type === 'cancelled') return deleteCancelledEntry(interaction, msgId);
 
@@ -369,7 +369,7 @@ async function buildMatchRecoveryListPayload(interaction, panelMessageId) {
   }
   return menu({
     header: '♻️ 삭제·취소한 내전/모집 복구',
-    note: '최근 기록 10개까지 표시됩니다. 복구할 항목을 선택하세요. 참가자 명단도 저장 당시 상태로 돌아옵니다.',
+    note: `자동 삭제된 글을 포함해 최근 기록 ${MATCH_RECOVERY_LIMIT}개까지 표시됩니다. 복구할 항목을 선택하세요. 참가자 명단도 저장 당시 상태로 돌아옵니다.`,
     rows: [
       new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
@@ -377,7 +377,7 @@ async function buildMatchRecoveryListPayload(interaction, panelMessageId) {
           .setPlaceholder('삭제·취소된 내전/모집 선택...')
           .addOptions(entries.slice(0, 25).map(e => ({
             label: `[${e.label}] ${e.title}`.slice(0, 100),
-            description: `#${e.channel.name} · ${e.recovery.reason === 'deleted' ? '삭제됨' : e.deletion && Date.now() < e.deletion.deleteAt ? `취소됨 · ${formatTimeLeft(e.deletion.deleteAt)}` : '취소됨 · 기록 보관 중'}`.slice(0, 100),
+            description: `${String(e.recovery.match.data.datetime ?? '').slice(0, 40) || '일시 없음'} · #${e.channel.name} · ${e.recovery.reason === 'auto' ? '자동 삭제됨' : e.recovery.reason === 'deleted' ? '삭제됨' : e.deletion && Date.now() < e.deletion.deleteAt ? `취소됨 · ${formatTimeLeft(e.deletion.deleteAt)}` : '취소됨 · 기록 보관 중'}`.slice(0, 100),
             value: e.msgId,
           }))),
       ),
@@ -640,7 +640,7 @@ async function handlePanelButton(interaction) {
     try {
       const { recoverCancelledMatch } = require('../매치/공용');
       const restored = await recoverCancelledMatch(interaction, msgId);
-      await interaction.editReply(buildAdminMenuPayload(panelMessageId, restored ? '✅ **내전/모집을 참가자 명단과 함께 복구했습니다.**' : '⚠️ **복구 기록이 없거나, 채널에 접근할 수 없습니다.**'));
+      await interaction.editReply(buildAdminMenuPayload(panelMessageId, restored ? `✅ **내전/모집을 참가자 명단과 함께 복구했습니다.**${restored.autoCloseOff ? '\n-# 자동 삭제 시각이 이미 지나서 자동 삭제는 꺼 뒀어요. 글의 ⚙️ 관리에서 다시 켤 수 있어요.' : ''}` : '⚠️ **복구 기록이 없거나, 채널에 접근할 수 없습니다.**'));
     } catch (err) {
       console.error('내전/모집 복구 실패:', err);
       await interaction.editReply(buildAdminMenuPayload(panelMessageId, '⚠️ **복구에 실패했습니다.** 잠시 후 다시 시도해 주세요.'));

@@ -14,7 +14,7 @@ require('./migrate').migrateOldDbFiles();
 
 const { handleGameSelect, handleNaejeonModal, handleNaejeonEditModal, handleNaejeonButton, handleNaejeonMatchEditModal, handleNaejeonNotifyModal, handleNaejeonMemberAdd, handleNaejeonMemberRemove, buildPublicMessagePayload: buildNaejeonMessagePayload } = require('./handlers/매치/내전');
 const { handleMojipGameSelect, handleMojipModal, handleMojipEditModal, handleMojipButton, handleMojipMatchEditModal, handleMojipNotifyModal, handleMojipMemberAdd, handleMojipMemberRemove, buildMojipMessagePayload } = require('./handlers/매치/모집');
-const { armAutoEnd, autoEndAt, AUTO_CLOSE_DELAY_MS, GENERAL_MESSAGE_DELETE_DELAY_MS, announceMatchCompletionXp, scheduleCancelledDelete, scheduleMessageDelete, deleteMentionMessage, armNotifyReminder, autoEnableNotifyOnRestore, ADMIN_IDS, saveAll, enableSaveNow, loadRows, loadMatchRecoveries, recoverCancelledEmbeds, ensureMatchRole } = require('./handlers/매치/공용');
+const { armAutoEnd, autoEndAt, AUTO_CLOSE_DELAY_MS, GENERAL_MESSAGE_DELETE_DELAY_MS, autoDeleteMatch, scheduleCancelledDelete, scheduleMessageDelete, armNotifyReminder, autoEnableNotifyOnRestore, ADMIN_IDS, saveAll, enableSaveNow, loadRows, loadMatchRecoveries, recoverCancelledEmbeds, ensureMatchRole } = require('./handlers/매치/공용');
 const { handleTeamSelect, handleTeamButton, handleTeamAssignSelect, handleTeamModal, handleTeamChatMessage } = require('./handlers/매치/팀');
 const { handleRMatchSelect } = require('./handlers/매치/불러오기');
 const { handleWcButton, handleWcMessage } = require('./handlers/게임/끝말잇기');
@@ -192,10 +192,7 @@ async function restoreMatches(c) {
         const remaining = match.closedAt ? autoEndAt(match) - Date.now() : 0; // 마감·시작 시각 중 늦은 쪽 기준
         if (remaining <= 0) {
           try {
-            await announceMatchCompletionXp(match);
-            map.delete(row.message_id);
-            await deleteMentionMessage(c, match);
-            await match.message.delete();
+            await autoDeleteMatch(c, map, row.message_id, match, label, '마감 후 자동 삭제(봇이 꺼져 있던 동안 시간 경과)');
             deleted = true;
           } catch (err) {
             console.error('복원 후 자동 삭제 처리 중 오류:', err);

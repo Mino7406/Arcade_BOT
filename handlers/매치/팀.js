@@ -144,6 +144,7 @@ function validateTeams(teams) {
 //   [공수]        ← 첫 줄을 대괄호로 쓰면 팀 이름
 // 참가자 이름과 정확히 같은 글자는 쪼개지 않는다(이름이 "미드라"여도 미드+라 로 읽지 않게).
 // 한 칸에만 "윤진-승훈-…"처럼 한 줄에 여러 명씩 예전 방식으로 붙여넣으면 줄마다 한 팀으로 예전처럼 읽는다.
+// 이때 다른 칸은 비우지 않고 처음 채워져 있던 팀(current) 그대로 둬도 된다 — 붙여넣은 글과 사람이 겹치면 그 칸은 무시한다.
 // 성공: { teams: [{ name, members, pos? }], hints } / 실패: { error }
 const LINE_SPLIT_RE = /[\s,，、\-–—·•|/:：.~=()（）]+/;
 
@@ -170,9 +171,20 @@ function splitGlued(token, game, isName) {
   return { name, slot, tier };
 }
 
+// 줄을 낱말로 나눈다. 구분 기호가 든 참가자 이름("(GrayImp)창재")은 쪼개지 않고 한 낱말로 둔다.
+function splitWords(line, names = []) {
+  const held = [];
+  let text = line;
+  for (const n of [...names].filter(x => x.length > 1 && LINE_SPLIT_RE.test(x)).sort((a, b) => b.length - a.length)) {
+    const re = new RegExp(`(^|${LINE_SPLIT_RE.source})${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|${LINE_SPLIT_RE.source})`, 'g');
+    text = text.replace(re, (_, lead) => `${lead} \uE000${held.push(n) - 1}\uE001 `);
+  }
+  return text.split(LINE_SPLIT_RE).filter(Boolean).map(w => w.replace(/^\uE000(\d+)\uE001$/, (_, i) => held[i]));
+}
+
 // 한 줄 → [{ name, slot }] (보통 한 명, "윤진 승훈"처럼 여러 명이면 여러 개). 티어는 hints 에 쌓는다.
-function parseMemberLine(line, game, hints, isName, isKnown = isName) {
-  const words = line.split(LINE_SPLIT_RE).filter(Boolean);
+function parseMemberLine(line, game, hints, isName, isKnown = isName, names = []) {
+  const words = splitWords(line, names);
   const out = [];
   let pendingSlot = null;
   words.forEach((w, i) => {
@@ -193,16 +205,28 @@ function parseMemberLine(line, game, hints, isName, isKnown = isName) {
   return out;
 }
 
-function parseTeamBoxes(boxes, { game, participants = [] } = {}) {
+function parseTeamBoxes(boxes, { game, participants = [], current = [] } = {}) {
   const names = new Set(participants.map(u => nameToken(u.displayName)));
   const isName = w => names.has(w); // 참가자 이름과 정확히 같음(역할·티어 낱말과 헷갈릴 때 이름으로 침)
   // 붙여 쓴 글자를 쪼갤지 정할 땐 별명 줄임(김잔우 → 잔우)도 이름으로 친다 — resolveMember 와 같은 기준(포함하는 참가자가 한 명)
   const isKnown = w => isName(w) || !!resolveMember(w, participants);
-  const filled = boxes.map(b => String(b || '').trim()).filter(Boolean);
+  const membersOf = text => text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^\[[^\]]+\]$/.test(l)).map(l => parseMemberLine(l, game, [], isName, isKnown, names).map(m => m.name));
+  let filled = boxes.map(b => String(b || '').trim());
+  // 한 칸에 두 팀 이상 붙여넣고 나머지 칸은 채워져 있던 그대로 뒀으면, 겹치는 나머지 칸을 버리고 붙여넣은 칸만 읽는다
+  const isPasted = b => { const lines = membersOf(b); return lines.length >= 2 && lines.every(l => l.length >= 2); };
+  const isUntouched = (b, i) => !!current[i] && membersOf(b).flat().sort().join('|') === [...current[i].members].sort().join('|');
+  const pasted = filled.findIndex(isPasted);
+  if (pasted >= 0) {
+    const who = n => resolveMember(n, participants)?.id ?? nameToken(n);
+    const inPasted = new Set(membersOf(filled[pasted]).flat().map(who));
+    const others = filled.map((b, i) => ({ b, i })).filter(({ b, i }) => b && i !== pasted);
+    if (others.length && others.every(({ b, i }) => isUntouched(b, i)) && others.some(({ b }) => membersOf(b).flat().some(n => inPasted.has(who(n))))) filled = [filled[pasted]];
+  }
+  filled = filled.filter(Boolean);
   // 예전 방식: 칸 하나에만 적었고, 줄마다 이름이 둘 이상(팀 한 줄)이거나 / vs 로 팀을 나눴을 때
   if (filled.length === 1) {
     const lines = filled[0].split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^\[[^\]]+\]$/.test(l));
-    const teamLike = lines.length > 0 && lines.every(l => parseMemberLine(l, game, [], isName, isKnown).length >= 2);
+    const teamLike = lines.length > 0 && lines.every(l => parseMemberLine(l, game, [], isName, isKnown, names).length >= 2);
     if (teamLike || /\s\/\s|\svs\s/i.test(filled[0])) return parseTeamsText(filled[0], { game });
   }
 
@@ -215,7 +239,7 @@ function parseTeamBoxes(boxes, { game, participants = [] } = {}) {
     const members = [];
     const pos = [];
     for (const line of lines) {
-      for (const m of parseMemberLine(line, game, hints, isName, isKnown)) { members.push(m.name); pos.push(m.slot); }
+      for (const m of parseMemberLine(line, game, hints, isName, isKnown, names)) { members.push(m.name); pos.push(m.slot); }
     }
     return { name, members, ...(pos.some(Boolean) ? { pos } : {}) };
   }).filter(t => t.members.length > 0);
@@ -838,11 +862,15 @@ async function endBoard(client, matchMsgId, match) {
   if (msg) await msg.edit(buildBoardPayload(match, matchMsgId));
 }
 
+// 내전을 복구했을 때: 남아 있는 팀 카드의 버튼을 새 글에 맞춰 다시 켠다. 카드가 지워졌으면 새로 올린다.
 async function restoreBoard(client, matchMsgId, match) {
+  delete match?.boardEnded;
   if (!match?.board?.channelId || !match.board.messageId) return;
-  delete match.boardEnded;
   boardClient = client;
-  await refreshBoard(client, matchMsgId, match);
+  const ch = await fetchChannel(client, match.board.channelId);
+  const gone = !!ch && await ch.messages.fetch(match.board.messageId).then(m => !m, err => err?.code === 10008);
+  if (gone) await postBoard(client, matchMsgId, match);
+  else await editBoardNow(client, matchMsgId, match);
   if (mapLocked(match)) scheduleMapUnlock(client, matchMsgId, match);
 }
 
@@ -1698,7 +1726,7 @@ async function handleTeamModal(interaction) {
   const field = id => { try { return interaction.fields.getTextInputValue(id) ?? ''; } catch { return ''; } };
   const boxes = [0, 1, 2, 3, 4].map(i => field(`team${i}`));
   const parsed = boxes.some(b => b.trim())
-    ? parseTeamBoxes(boxes, { game: match.data.game, participants: match.participants })
+    ? parseTeamBoxes(boxes, { game: match.data.game, participants: match.participants, current: match.board?.current?.teams })
     : parseTeamsText(field('teams'), { game: match.data.game });
   if (parsed.error) {
     await interaction.reply(notice(`⚠️ ${parsed.error}`, { ephemeral: true }));
