@@ -3,7 +3,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..', '..');
-const { ensureRecordEmojis, recordEmoji, loadingEmoji, EMOJI_FILES, emojiName, emojiFile } = require(path.join(root, 'handlers', '전적', '이모지.js'));
+const { ensureRecordEmojis, recordEmoji, movingEmoji, EMOJI_FILES, emojiName, emojiFile } = require(path.join(root, 'handlers', '전적', '이모지.js'));
 const { decodePng } = require(path.join(root, 'handlers', '공통', '이모지그림.js'));
 
 assert.ok(EMOJI_FILES.includes('lol_rift') && EMOJI_FILES.includes('lol_aram'), '롤 일반(협곡)·칼바람 이모지');
@@ -15,19 +15,21 @@ assert.ok(EMOJI_FILES.includes('er'), '이터널 리턴 로고 이모지');
 for (const key of EMOJI_FILES) {
   const file = emojiFile(key);
   assert.ok(fs.existsSync(file), `${key} 그림 파일`);
-  if (key === 'loading') continue;
+  if (file.endsWith('.gif')) continue;
   const img = decodePng(fs.readFileSync(file));
   assert.ok(img.w <= 128 && img.h <= 128, `${key} 크기 ${img.w}x${img.h}`);
 }
 
-// 찾는 중 모래시계: 움직이는 GIF, 128px, 디스코드 이모지 제한(256KB) 안
-const gif = fs.readFileSync(emojiFile('loading'));
-assert.deepStrictEqual([gif.toString('latin1', 0, 6), gif.readUInt16LE(6), gif.readUInt16LE(8)], ['GIF89a', 128, 128]);
-assert.ok(gif.toString('latin1').split('\x21\xf9\x04').length > 10 && gif.toString('latin1').includes('NETSCAPE2.0'), '여러 장이 끝없이 되풀이된다');
-assert.ok(gif.length < 256 * 1024, `이모지 크기 ${gif.length}`);
+// 찾는 중 모래시계와 점 세 개: 움직이는 GIF, 128px, 디스코드 이모지 제한(256KB) 안
+for (const key of ['loading', 'dots']) {
+  const gif = fs.readFileSync(emojiFile(key));
+  assert.deepStrictEqual([gif.toString('latin1', 0, 6), gif.readUInt16LE(6), gif.readUInt16LE(8)], ['GIF89a', 128, 128]);
+  assert.ok(gif.toString('latin1').split('\x21\xf9\x04').length > 10 && gif.toString('latin1').includes('NETSCAPE2.0'), `${key}: 여러 장이 끝없이 되풀이된다`);
+  assert.ok(gif.length < 256 * 1024, `${key} 크기 ${gif.length}`);
+}
 
 (async () => {
-  assert.strictEqual(loadingEmoji(), '⏳', '준비 전에는 기본 모래시계');
+  assert.deepStrictEqual([movingEmoji('loading', '⏳'), movingEmoji('dots', '...')], ['⏳', '...'], '준비 전에는 기본 글자');
   assert.strictEqual(recordEmoji('val_rank'), null, '준비 전에는 null(호출부가 기본 이모지를 쓴다)');
 
   // 이미 있는 건 다시 만들지 않고, 없는 것만 등록한다
@@ -43,7 +45,7 @@ assert.ok(gif.length < 256 * 1024, `이모지 크기 ${gif.length}`);
   assert.deepStrictEqual(recordEmoji('val_rank'), { id: 'EXIST', name: 'rec2_val_rank' });
   assert.deepStrictEqual(recordEmoji('val_swift'), { id: 'ID_rec2_val_swift', name: 'rec2_val_swift' });
   assert.strictEqual(recordEmoji('nope'), null);
-  assert.strictEqual(loadingEmoji(), '<a:rec2_loading:ID_rec2_loading>', '움직이는 이모지는 <a:이름:번호>');
+  assert.strictEqual(movingEmoji('loading', '⏳'), '<a:rec2_loading:ID_rec2_loading>', '움직이는 이모지는 <a:이름:번호>');
 
   // 등록이 실패해도 예외 없이 넘어간다(그 이모지만 기본 이모지로 표시)
   const failing = { application: { emojis: { fetch: async () => [], create: async () => { throw new Error('Maximum number of emojis reached'); } } } };

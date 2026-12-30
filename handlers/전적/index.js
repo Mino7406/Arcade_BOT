@@ -26,7 +26,7 @@ const { createErClient, ErError, erErrorMessage } = require('./이리API');
 const { createOwService, OW_TABS } = require('./오버');
 const { createOwClient, parseBattleTag, OwError, owErrorMessage } = require('./오버API');
 const { fetchValorant } = require('./헨릭');
-const { recordEmoji, loadingEmoji } = require('./이모지');
+const { recordEmoji, movingEmoji } = require('./이모지');
 const { createOwnerStore } = require('./소유자');
 const { warmLolRender } = require('./롤그림');
 const { warmValorantRender } = require('./발로그림');
@@ -59,7 +59,7 @@ const wrongChannelCard = () => info({
 const problemLine = (label, message) => `**${label}**
 ${message}`;
 const ZOOM_FOOTER = '🔍 사진을 눌러 확대해서 볼 수 있어요';
-const waitFooter = (game, tab) => `${loadingEmoji()} ${game.tabs.find(([k]) => k === tab)?.[1] ?? game.name} 전적을 찾는 중이에요...`; // 탭을 누르고 새 그림을 기다리는 동안
+const waitFooter = (game, tab) => `${movingEmoji('loading', '⏳')} ${game.tabs.find(([k]) => k === tab)?.[1] ?? game.name} 전적을 찾는 중이에요${movingEmoji('dots', '...')}`; // 탭을 누르고 새 그림을 기다리는 동안
 const { escapeMarkdown } = require('discord.js');
 // 결과 카드 맨 위 줄: 요청자(작은 글씨). 이 줄 밑에 구분선을 긋고 이미지를 둔다(이미지 블록의 divider: true).
 const requesterLine = requester => `-# 요청자 : ${requester}`;

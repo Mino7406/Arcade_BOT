@@ -270,7 +270,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.strictEqual(i.calls[0][0], 'update', '맨 먼저 화면을 바꾼다');
   assert.ok(textOf(pendingLol).includes('attachment://record.png') && pendingLol.attachments === undefined, '옛 그림은 그대로 둔다');
   assert.ok(tabButtons(pendingLol, 'lol').every(([, , locked]) => locked), '기다리는 동안 버튼은 잠김');
-  assert.ok(textOf(pendingLol).includes('<a:rec2_loading:ID_rec2_loading> 솔랭 전적을 찾는 중이에요') && !textOf(pendingLol).includes('사진을 눌러'), '기다리는 동안에는 확대 안내 대신 찾는 중');
+  assert.ok(textOf(pendingLol).includes('<a:rec2_loading:ID_rec2_loading> 솔랭 전적을 찾는 중이에요<a:rec2_dots:ID_rec2_dots>') && !textOf(pendingLol).includes('사진을 눌러'), '기다리는 동안에는 확대 안내 대신 찾는 중');
   assert.strictEqual(tabButtons(pendingLol, 'lol').find(([t]) => t === 'solo')[1], 1, '누른 탭이 파랗게');
   assert.ok(tabButtons(first(i, 'editReply')[1], 'lol').every(([, , locked]) => !locked), '새 그림이 오면 버튼이 다시 켜짐');
   const [, edited] = first(i, 'editReply');

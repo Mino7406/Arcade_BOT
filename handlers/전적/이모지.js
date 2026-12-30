@@ -11,9 +11,10 @@ const DIR = path.join(__dirname, '..', '..', 'assets', '이모지');
 // lol_arena 아레나
 // lol_solo 솔랭(랭크 엠블럼 하나) · lol_flex 자랭(엠블럼 둘이 겹침)
 // er 이터널 리턴 로고(윤수봇 앱 이모지와 같은 그림)
-// loading 찾는 중에 움직이는 모래시계(GIF)
-const EMOJI_FILES = ['er', 'val_rank', 'val_standard', 'val_swift', 'val_spike', 'lol_rift', 'lol_aram', 'val_tdm', 'val_dm', 'lol_arena', 'lol_solo', 'lol_flex', 'loading'];
-const emojiFile = key => path.join(DIR, `rec_${key}.${key === 'loading' ? 'gif' : 'png'}`);
+// loading 찾는 중에 움직이는 모래시계(GIF) · dots 글자 끝에서 통통 튀는 점 세 개(GIF)
+const EMOJI_FILES = ['er', 'val_rank', 'val_standard', 'val_swift', 'val_spike', 'lol_rift', 'lol_aram', 'val_tdm', 'val_dm', 'lol_arena', 'lol_solo', 'lol_flex', 'loading', 'dots'];
+const GIFS = ['loading', 'dots'];
+const emojiFile = key => path.join(DIR, `rec_${key}.${GIFS.includes(key) ? 'gif' : 'png'}`);
 
 // 앱 이모지 이름. 그림을 바꾸면 PREFIX 를 올려서(rec2_ → rec3_ …) 이미 등록된 옛 그림과 따로 새로 등록되게 한다.
 const EMOJI_PREFIX = 'rec2_'; // rec2: 발로란트 모드 아이콘을 흰색 → 빨강으로 바꾼 버전
@@ -51,10 +52,10 @@ async function ensureRecordEmojis(client) {
 // 준비된 앱 이모지({ id, name }) 또는 null.
 const recordEmoji = key => emojis.get(key) ?? null;
 
-// 글자 사이에 넣는 움직이는 모래시계. 준비되기 전이나 등록에 실패하면 기본 이모지.
-const loadingEmoji = () => {
-  const e = emojis.get('loading');
-  return e ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : '⏳';
+// 글자 사이에 넣는 움직이는 이모지. 준비되기 전이나 등록에 실패하면 fallback 글자.
+const movingEmoji = (key, fallback) => {
+  const e = emojis.get(key);
+  return e ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : fallback;
 };
 
-module.exports = { ensureRecordEmojis, recordEmoji, loadingEmoji, EMOJI_FILES, emojiName, emojiFile };
+module.exports = { ensureRecordEmojis, recordEmoji, movingEmoji, EMOJI_FILES, emojiName, emojiFile };
