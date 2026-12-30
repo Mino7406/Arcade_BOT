@@ -717,7 +717,7 @@ function localEmojiScript() {
     map[f.slice(0, -4)] = 'data:image/png;base64,' + fs.readFileSync(path.join(tier.EMOJI_DIR, f)).toString('base64');
   }
   const rec = require(path.join(ROOT, 'handlers/전적/이모지.js'));
-  for (const key of rec.EMOJI_FILES) map[rec.emojiName(key)] = 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'assets/이모지', `rec_${key}.png`)).toString('base64');
+  for (const key of rec.EMOJI_FILES) map[rec.emojiName(key)] = `data:image/${path.extname(rec.emojiFile(key)).slice(1)};base64,` + fs.readFileSync(rec.emojiFile(key)).toString('base64');
   // 예시 데이터의 주최자(id 1 = 민호) 멘션은 @유저 대신 이름으로 보여 준다
   return 'window.LOCAL_EMOJI = ' + JSON.stringify(map) + ';window.LOCAL_THUMB = ' + JSON.stringify(thumbs) + ';window.MENTION_NAMES = {"1":"민호"};';
 }

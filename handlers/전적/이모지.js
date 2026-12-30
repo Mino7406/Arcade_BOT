@@ -11,7 +11,9 @@ const DIR = path.join(__dirname, '..', '..', 'assets', '이모지');
 // lol_arena 아레나
 // lol_solo 솔랭(랭크 엠블럼 하나) · lol_flex 자랭(엠블럼 둘이 겹침)
 // er 이터널 리턴 로고(윤수봇 앱 이모지와 같은 그림)
-const EMOJI_FILES = ['er', 'val_rank', 'val_standard', 'val_swift', 'val_spike', 'lol_rift', 'lol_aram', 'val_tdm', 'val_dm', 'lol_arena', 'lol_solo', 'lol_flex'];
+// loading 찾는 중에 움직이는 모래시계(GIF)
+const EMOJI_FILES = ['er', 'val_rank', 'val_standard', 'val_swift', 'val_spike', 'lol_rift', 'lol_aram', 'val_tdm', 'val_dm', 'lol_arena', 'lol_solo', 'lol_flex', 'loading'];
+const emojiFile = key => path.join(DIR, `rec_${key}.${key === 'loading' ? 'gif' : 'png'}`);
 
 // 앱 이모지 이름. 그림을 바꾸면 PREFIX 를 올려서(rec2_ → rec3_ …) 이미 등록된 옛 그림과 따로 새로 등록되게 한다.
 const EMOJI_PREFIX = 'rec2_'; // rec2: 발로란트 모드 아이콘을 흰색 → 빨강으로 바꾼 버전
@@ -34,13 +36,13 @@ async function ensureRecordEmojis(client) {
     const name = emojiName(key);
     let emoji = list.find(e => e.name === name);
     if (!emoji) {
-      emoji = await manager.create({ attachment: path.join(DIR, `rec_${key}.png`), name }).catch(err => {
+      emoji = await manager.create({ attachment: emojiFile(key), name }).catch(err => {
         logError('처리 오류', `전적 이모지 등록 실패 (${name})`, err);
         return null;
       });
       if (emoji) created++;
     }
-    if (emoji) emojis.set(key, { id: emoji.id, name });
+    if (emoji) emojis.set(key, { id: emoji.id, name, ...(emoji.animated && { animated: true }) });
   }
   if (created) logSystem({ 유형: '봇 상태', 내용: `전적 탭용 앱 이모지 ${created}개 등록` });
   return emojis.size;
@@ -49,4 +51,10 @@ async function ensureRecordEmojis(client) {
 // 준비된 앱 이모지({ id, name }) 또는 null.
 const recordEmoji = key => emojis.get(key) ?? null;
 
-module.exports = { ensureRecordEmojis, recordEmoji, EMOJI_FILES, emojiName };
+// 글자 사이에 넣는 움직이는 모래시계. 준비되기 전이나 등록에 실패하면 기본 이모지.
+const loadingEmoji = () => {
+  const e = emojis.get('loading');
+  return e ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : '⏳';
+};
+
+module.exports = { ensureRecordEmojis, recordEmoji, loadingEmoji, EMOJI_FILES, emojiName, emojiFile };
