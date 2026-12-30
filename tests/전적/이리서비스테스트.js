@@ -62,6 +62,12 @@ function setup({ pages = [[1000, 999, 998].map(id => game(id))], fail = {}, tabl
   assert.strictEqual(s.views[0].icons.arts[1], '/icons/er-art/1001001.png');
   assert.ok(s.icons.some(i => i[2] === 'https://cdn.dak.gg/a/Jackie_S001.png'));
 
+  // 최근 5경기에 없는 많이 한 실험체도 입은 스킨을 받는다(왼쪽 목록의 얼굴과 경기 줄의 그림이 같은 스킨)
+  const two = { ...TABLES, characters: { characters: [...TABLES.characters.characters, { id: 2, name: '아야', communityImageUrl: '//cdn.dak.gg/a/Aya.png', skins: [{ id: 1002000, imageUrl: '//cdn.dak.gg/a/Aya_S000.png' }, { id: 1002003, imageUrl: '//cdn.dak.gg/a/Aya_S003.png' }] }] } };
+  s = setup({ tables: two, pages: [Array.from({ length: 9 }, (_, i) => game(1000 - i, i < 6 ? { skin: 1001001 } : { char: 2, skin: 1002003 }))] });
+  await s.service.lookup({ name: 'mino' }, 'all');
+  assert.deepStrictEqual([s.views[0].chars.map(c => c.char), s.views[0].icons.arts], [[1, 2], { 1: '/icons/er-art/1001001.png', 2: '/icons/er-art/1002003.png' }]);
+
   // 코발트는 등수가 없는 모드라 글자에도 등수를 적지 않는다
   s = setup({ pages: [[game(1000, { mode: 6, rank: 1, win: true })]] });
   r = await s.service.lookup({ name: 'a' }, 'all');

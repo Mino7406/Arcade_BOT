@@ -124,7 +124,7 @@ function createErService({ client, statics, fetchJson = async u => (await fetch(
     const games = pick(p.games).slice(0, STATS_GAMES), list = games.slice(0, LIST_GAMES);
     const summary = summarizeEr(games), chars = characterRows(games).slice(0, SEASON_CHARS);
     return {
-      view: { summary, chars, games: list, form: games.map(g => g.win), searched: p.games.length }, partial: !whole, chars: [...list, ...chars].map(g => g.char), arts: list.map(g => g.char), items: list.flatMap(g => g.items.map(i => i.id)),
+      view: { summary, chars, games: list, form: games.map(g => g.win), searched: p.games.length }, partial: !whole, chars: [...list, ...chars].map(g => g.char), arts: [...list, ...chars].map(g => g.char), items: list.flatMap(g => g.items.map(i => i.id)),
       lines: [`최근 ${summary.games}판: ${summary.wins}승 ${summary.losses}패`, ...list.map(g => gameLine(t, g))],
     };
   };

@@ -43,6 +43,13 @@ for (const tab of ['all', 'rank', 'normal', 'cobalt', 'season', 'chars', 'duo', 
   check(`${tab}-bare`, view(tab, many, { names: {}, season: '', rank: null, tier: { text: '랭크 확인 실패', emblem: null } }), { minSize: tab === 'duo' ? 9 : 10 });
 }
 
+// 왼쪽 목록의 얼굴은 입은 스킨 그림에서 자르고, 스킨 그림이 없으면 기본 얼굴을 쓴다
+const PIC = n => path.join(root, 'assets', '티어', `ow_${n}.png`); // 아무 그림이나 얼굴 자리에
+const faces = (chars, arts) => renderEr(view('all', many, { games: [], icons: { ...NO_ICONS, chars, arts } }));
+const top = views(many).all.chars[1].char; // 머리 판에 나오지 않는 둘째 실험체
+const [plain, skin, bare] = [faces({ [top]: PIC('gold') }, {}), faces({ [top]: PIC('gold') }, { [top]: PIC('diamond') }), faces({}, { [top]: PIC('diamond') })];
+assert.ok(!plain.equals(skin) && skin.equals(bare), '스킨 그림이 있으면 기본 얼굴 대신 쓴다');
+
 // 최근: 코발트는 등수 대신 승패, 랭크는 RP 변화
 let s = check('all-modes', view('all', [game(0, { mode: 3, rank: 1, win: true, rpGain: 42 }), game(1, { mode: 6, rank: 2, win: false, rpGain: 0 }), game(2, { mode: 3, rank: 5, rpGain: -18, d: 0, k: 0, a: 0 })]));
 assert.ok(s.includes('1등') && s.includes('5등') && !s.includes('2등') && s.includes('패배'), s);

@@ -41,7 +41,9 @@ function draw(k, v) {
     if (!sum.games) return none(v.searched ? `최근 ${v.searched}판 안에 ${MODE_LABEL[v.tab]} 기록이 없어요` : '최근 경기 기록이 없어요');
     header();
     k.record({ title: `${MODE_LABEL[v.tab]} 최근 ${sum.games}판`, total: sum, big: `KDA ${sum.kda.toFixed(2)}`, small: `평균 TK ${sum.avgTk.toFixed(1)}`, results: (v.form ?? []).map(win => (win ? 'win' : 'loss')) });
-    k.most(v.chars.map(c => ({ file: icons.chars?.[c.char], name: nameOf(c.char), games: c.games, sub: `KDA ${c.kda.toFixed(2)}`, rate: c.winRate })));
+    // 얼굴은 경기 줄과 같은 스킨으로(스킨 그림이 없으면 기본 얼굴)
+    const skinOf = id => (icons.arts?.[id] ? { file: icons.arts[id], crop: { size: 104, focus: FACE } } : { file: icons.chars?.[id] });
+    k.most(v.chars.map(c => ({ ...skinOf(c.char), name: nameOf(c.char), games: c.games, sub: `KDA ${c.kda.toFixed(2)}`, rate: c.winRate })));
     const placed = sum.top3 !== null; // 코발트만 있으면 등수가 없어 킬·어시를 보여 준다
     k.facts([placed ? ['TOP 3', pct(sum.top3)] : ['평균 킬', sum.avgK.toFixed(1)], placed ? ['평균 순위', place(sum.avgRank)] : ['평균 어시', sum.avgA.toFixed(1)], ['평균 딜량', num(sum.avgDmg)]]);
     k.list(v.games, 5, gameRow);

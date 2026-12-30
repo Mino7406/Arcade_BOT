@@ -130,14 +130,14 @@ function createKit(p, fonts, C) {
   }
 
   // 판(clip) 안에 그림을 깔고 양옆을 흐리게 지운다. fade 는 [왼쪽, 오른쪽] 이 지워지는 비율. below 를 주면 아래쪽 그 비율만큼도 지운다.
-  function art(file, [cx, cy, cw, ch], x, w, { size = w, focus = [0.5, 0.4], fade = [0, 0.5], below = 0, alpha = 1 } = {}) {
+  function art(file, [cx, cy, cw, ch], x, w, { size = w, focus = [0.5, 0.4], fade = [0, 0.5], below = 0, alpha = 1, round = false } = {}) {
     if (!file) return;
     const pw = Math.round(w * p.s), ph = Math.round(ch * p.s), x0 = Math.round(x * p.s), y0 = Math.round(cy * p.s);
     const img = cropArt(file, pw, ph, Math.round(size * p.s), focus);
     if (!img) return;
     const veil = Array.from({ length: pw }, (_, i) => { const t = i / pw; return alpha * (fade[0] ? smooth(clamp01(t / fade[0])) : 1) * (fade[1] ? smooth(clamp01((1 - t) / fade[1])) : 1); });
     const color = [0, 0, 0, 0], none = [0, 0, 0, 0];
-    p.shade([shape(cx, cy, cw, ch)], (px, py) => {
+    p.shade([round ? Painter.roundRectPts(cx, cy, cw, ch, cw / 2) : shape(cx, cy, cw, ch)], (px, py) => {
       const i = px - x0, j = py - y0;
       if (i < 0 || j < 0 || i >= pw || j >= ph) return none;
       const o = (j * pw + i) * 4;
@@ -147,7 +147,12 @@ function createKit(p, fonts, C) {
     });
   }
 
-  const face = (file, cx, cy, size) => { p.circle(cx, cy, size / 2, C.hole); drawIconFile(p, file, cx, cy, size, { circle: true }); };
+  // 동그란 얼굴. crop({ size, focus })을 주면 큰 그림에서 얼굴 부분만 잘라 쓴다
+  const face = (file, cx, cy, size, crop) => {
+    p.circle(cx, cy, size / 2, C.hole);
+    if (crop) art(file, [cx - size / 2, cy - size / 2, size, size], cx - size / 2, size, { fade: [0, 0], round: true, ...crop });
+    else drawIconFile(p, file, cx, cy, size, { circle: true });
+  };
   const icon = (file, cx, cy, size, o) => drawIconFile(p, file, cx, cy, size, o);
   // 아이템·스펠이 들어가는 어두운 칸
   const slot = (file, cx, cy, size, { circle = false, inner = size, color = '#05080e', alpha = 0.5 } = {}) => {
@@ -227,7 +232,7 @@ function createKit(p, fonts, C) {
     panel(X, y, SIDE, 208);
     rows.slice(0, 3).forEach((r, i) => {
       const cy = y + 38 + i * 66;
-      face(r.file, X + 42, cy, 54);
+      face(r.file, X + 42, cy, 54, r.crop);
       T(r.name, X + 80, cy - 14, { size: 24, bold: true, maxWidth: 138 });
       T(pct(r.rate), X + SIDE - 14, cy - 14, { size: 26, bold: true, align: 'right', color: rateColor(r.rate) });
       muted(`${r.games}판 · ${r.sub}`, X + 80, cy + 16, { maxWidth: 212 });
