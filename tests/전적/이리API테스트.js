@@ -71,14 +71,14 @@ const kind = k => e => e instanceof ErError && e.kind === k;
 
   // 경기: 필요한 값만 남긴다. 다음 쪽은 next 로.
   const raw = {
-    gameId: 777, matchingMode: 3, characterNum: 35, gameRank: 2, victory: 0, teamKill: 9, playerKill: 4, playerAssistant: 3, playerDeaths: 2, damageToPlayer: 15432,
+    gameId: 777, matchingMode: 3, characterNum: 35, skinCode: 1035002, gameRank: 2, victory: 0, teamKill: 9, playerKill: 4, playerAssistant: 3, playerDeaths: 2, damageToPlayer: 15432,
     mmrGain: -12, mmrAfter: 5111, startDtm: '2026-12-28T21:30:00.000+0900', playTime: 1200, equipment: { 1: 202, 0: 101, 2: 0 }, equipmentGrade: { 0: 5, 1: 4, 2: 0 },
     seasonId: 43, accountLevel: 88, teamNumber: 3, nickname: 'x', hugeLog: 'x'.repeat(5000),
   };
   t = client({ '/v1/user/games/uid/U': res({ code: 200, userGames: [raw, { ...raw, gameId: 776, matchingMode: 6, gameRank: 1, victory: 1, mmrGain: undefined, equipment: null, equipmentGrade: null }], next: 776 }), '/v1/user/games/uid/U?next=776': res({ code: 404 }) });
   const page = await t.c.games('U');
   assert.deepStrictEqual(page.games[0], {
-    id: 777, mode: 3, char: 35, rank: 2, win: false, tk: 9, k: 4, a: 3, d: 2, dmg: 15432, rpGain: -12, rpAfter: 5111, at: Date.parse('2026-12-28T12:30:00Z'), sec: 1200,
+    id: 777, mode: 3, char: 35, skin: 1035002, rank: 2, win: false, tk: 9, k: 4, a: 3, d: 2, dmg: 15432, rpGain: -12, rpAfter: 5111, at: Date.parse('2026-12-28T12:30:00Z'), sec: 1200,
     items: [{ id: 101, grade: 5 }, { id: 202, grade: 4 }], seasonId: 43, level: 88, team: 3,
   });
   assert.strictEqual(page.games[1].win, true); assert.strictEqual(page.games[1].rpGain, 0); assert.deepStrictEqual(page.games[1].items, []);

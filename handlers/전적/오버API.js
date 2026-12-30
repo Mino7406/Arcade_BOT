@@ -4,8 +4,8 @@
 // 둘 다 문서로 약속된 API 가 아니라서 예고 없이 바뀔 수 있다. 키는 필요 없고, 프로필을 공개한 사람만 나온다.
 // 넥슨 응답은 한 사람이 2~4MB 라 받자마자 전적에 쓰는 값만 남긴다.
 //
-// 돌려주는 모양: { source, name, tag, avatar, endorsement, at, rankSeason, ranks: { tank|damage|support|open: { tier, div } },
-//   quick: { all, heroes } | null, comp: { season, all, heroes } | null, seasons: [{ season, ...합계 }] | null(지난 시즌을 알 수 없음) }
+// 돌려주는 모양: { source, name, tag, avatar, card(플레이어 카드 그림), endorsement, at, rankSeason, ranks: { tank|damage|support|open: { tier, div } },
+//   quick: { all, heroes } | null, comp: { season, all, heroes } | null, seasons: [{ season, ...합계, heroes: [오래 한 영웅 이름 셋] }] | null(지난 시즌을 알 수 없음) }
 // 합계 한 벌: { games, wins, draws, sec, elims, deaths, assists, dmg, heal } — 영웅은 여기에 hero(넥슨은 한국어 이름, 블리자드는 영문 키)가 붙는다.
 const NEXON = 'https://overwatch-api.nexon.com';
 const OVERFAST = 'https://overfast-api.tekrop.fr';
@@ -88,11 +88,11 @@ function fromNexon(d) {
     if (role && r.levelTier && r.levelTier !== 'UnknownTier') ranks[role] = { tier: tierKey(r.levelTier.replace(/Tier$/, '')), div: r.rankSubTier || 0 };
   }
   return {
-    source: 'nexon', name, tag, avatar: d.alwaysPublicData?.avatarPortraitUrl ?? null, endorsement: d.alwaysPublicData?.endorsementInfo?.endorsementLevel ?? 0,
+    source: 'nexon', name, tag, avatar: d.alwaysPublicData?.avatarPortraitUrl ?? null, card: d.alwaysPublicData?.nameplateUrl ?? null, endorsement: d.alwaysPublicData?.endorsementInfo?.endorsementLevel ?? 0,
     at: Date.parse(`${String(d.lastUpdatedDate ?? '').replace(' ', 'T')}+09:00`) || null, rankSeason, ranks,
     quick: quick.length ? nexonMode(quick) : null,
     comp: order.length ? { season: order[0], ...nexonMode(bySeason.get(order[0])) } : null,
-    seasons: order.map(season => ({ season, ...nexonMode(bySeason.get(season)).all })),
+    seasons: order.map(season => { const m = nexonMode(bySeason.get(season)); return { season, ...m.all, heroes: m.heroes.slice(0, 3).map(h => h.hero) }; }),
   };
 }
 
@@ -125,7 +125,7 @@ function fromBlizzard({ summary, stats }, { tag }) {
   const ranks = {};
   for (const role of ['tank', 'damage', 'support', 'open']) if (ranked?.[role]) ranks[role] = { tier: tierKey(ranked[role].division), div: ranked[role].tier || 0 };
   return {
-    source: 'blizzard', name: summary.username, tag, avatar: summary.avatar ?? null, endorsement: summary.endorsement?.level ?? 0,
+    source: 'blizzard', name: summary.username, tag, avatar: summary.avatar ?? null, card: summary.namecard ?? null, endorsement: summary.endorsement?.level ?? 0,
     at: summary.last_updated_at ? summary.last_updated_at * 1000 : null, rankSeason: ranked?.season ?? null, ranks,
     quick: blizzardMode(stats[platform].quickplay), comp: comp && { season: ranked?.season ?? null, ...comp }, seasons: null,
   };

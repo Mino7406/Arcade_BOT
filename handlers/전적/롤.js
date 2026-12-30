@@ -8,6 +8,8 @@ const { renderLol, tierText } = require('./롤그림');
 
 // 탭 → 큐 번호들('all' 은 제한 없음). 솔로랭크 420, 자유랭크 440, 일반은 일반 선택(400)·팀 선택(430)·빠른 대전(490), 아레나는 1700.
 const QUEUES = { solo: [420], flex: [440], normal: [400, 430, 490], aram: [450], arena: [1700] };
+const ART_URL = champ => `https://ddragon.leagueoflegends.com/cdn/img/champion/tiles/${champ}_0.jpg`; // 기본 스킨 그림(380×380, 버전과 무관)
+const ART_SIZE = 256;
 const UNRANKED_EMBLEM = path.join(__dirname, '..', '..', 'assets', '이모지', 'rec_lol_unranked.png');
 // 선호 포지션 로고(팀 설정에서 쓰는 롤 포지션 아이콘): 라이엇 포지션 이름 → 파일
 const POSITION_FILES = { TOP: 'top', JUNGLE: 'jungle', MIDDLE: 'mid', BOTTOM: 'adc', UTILITY: 'support' };
@@ -15,7 +17,7 @@ const POSITION_DIR = path.join(__dirname, '..', '..', 'assets', '티어');
 const STATS_GAMES = 20;
 const LIST_GAMES = 5;
 const CACHE_MS = 60 * 1000;   // 계정·랭크·경기 목록·완성된 그림을 잠시 두고 쓴다(탭을 바꿔도 호출이 늘지 않게)
-const CACHE_ENTRIES = 15;      // 종류별로 최대 15개(그림 한 장이 100~200KB 라 서버 메모리 보호)
+const CACHE_ENTRIES = 8;      // 종류별로 최대 8개(그림 한 장이 200~450KB 라 서버 메모리 보호)
 const MATCH_FETCH_CONCURRENCY = 3; // 처음 보는 경기 원본(한 판 수십~백수십 KB)을 한꺼번에 받지 않고 3개씩만(메모리가 순간적으로 튀지 않게)
 const LAST_RESORT_MESSAGE = '전적을 불러오지 못했어요. 잠시 후 다시 해 주세요.';
 
@@ -52,13 +54,15 @@ function createLolService({ riot, store, statics, render = renderLol, now = Date
 
   // 그림에 필요한 아이콘 파일 경로를 모은다(없는 건 null → 그림이 빈 칸으로 그림).
   async function collectIcons(profileIconId, solo, flex, matches, champKeys) {
-    const icons = { profile: null, solo: null, flex: null, champs: {}, items: {}, spells: {}, runes: {}, styles: {} };
+    const icons = { profile: null, solo: null, flex: null, champs: {}, arts: {}, items: {}, spells: {}, runes: {}, styles: {} };
     const jobs = [];
     const add = (bucket, key, kind, id) => { if (id && !(key in bucket)) { bucket[key] = null; jobs.push(statics.iconFile(kind, id).then(f => { bucket[key] = f; })); } };
     jobs.push(statics.iconFile('profile', profileIconId).then(f => { icons.profile = f; }));
     if (solo) jobs.push(statics.iconFile('emblem', solo.tier).then(f => { icons.solo = f; }));
     if (flex) jobs.push(statics.iconFile('emblem', flex.tier).then(f => { icons.flex = f; }));
     for (const c of champKeys) add(icons.champs, c, 'champion', c);
+    // 큰 그림은 머리 판(가장 많이 한 챔피언)과 경기 줄에만 쓴다
+    for (const c of new Set([champKeys.at(0), ...matches.map(m => m.champ)])) if (c) jobs.push(statics.urlIcon('lol-art', c, ART_URL(c), { size: ART_SIZE }).then(f => { icons.arts[c] = f; }));
     for (const m of matches) {
       for (const id of m.items) add(icons.items, id, 'item', id);
       for (const id of m.spells) add(icons.spells, id, 'spell', id);
@@ -116,7 +120,7 @@ function createLolService({ riot, store, statics, render = renderLol, now = Date
     const rows = recent.slice(0, LIST_GAMES);
     const solo = rankOf(entries, 'RANKED_SOLO_5x5');
     const flex = rankOf(entries, 'RANKED_FLEX_SR');
-    const champKeys = [...new Set([...rows.map(m => m.champ), ...summary.champs.map(c => c.champ)])];
+    const champKeys = [...new Set([...summary.champs.map(c => c.champ), ...rows.map(m => m.champ)])]; // 맨 앞이 가장 많이 한 챔피언
     const icons = await collectIcons(summoner.profileIconId, solo, flex, rows, champKeys);
     if (fs.existsSync(UNRANKED_EMBLEM)) icons.unranked = UNRANKED_EMBLEM; // 랭크 기록이 없으면 이 엠블럼을 그린다
     icons.positions = {};
@@ -124,7 +128,7 @@ function createLolService({ riot, store, statics, render = renderLol, now = Date
       const file = POSITION_FILES[p.pos] && path.join(POSITION_DIR, `pos_lol_${POSITION_FILES[p.pos]}.png`);
       if (file && fs.existsSync(file)) icons.positions[p.pos] = file;
     }
-    const view = { name: shownName, tag: shownTag, level: summoner.summonerLevel, queue, solo, flex, summary, matches: rows, icons, names: Object.fromEntries(champKeys.map(c => [c, statics.champName(c)])) };
+    const view = { name: shownName, tag: shownTag, level: summoner.summonerLevel, queue, solo, flex, summary, matches: rows, form: recent.map(m => m.win), icons, names: Object.fromEntries(champKeys.map(c => [c, statics.champName(c)])) };
     const png = render(view);
     return { ok: true, png: png ?? null, text: plainText(view), puuid, label: `${shownName}#${shownTag}` };
   }

@@ -5,6 +5,7 @@ const path = require('path');
 const root = path.join(__dirname, '..', '..');
 const { renderLol, createLolRenderer } = require(path.join(root, 'handlers', '전적', '롤그림.js'));
 const { summarize } = require(path.join(root, 'handlers', '전적', '집계.js'));
+const { checker, has } = require('./그림검사.js');
 
 const NOW = 1763800000000 + 3 * 3600 * 1000;
 const match = (i, over = {}) => ({
@@ -18,7 +19,7 @@ const view = (over = {}) => ({
   name: 'Mino', tag: 'KR1', level: 742, queue: 'all', now: NOW,
   solo: { tier: 'MASTER', rank: 'I', lp: 606, wins: 448, losses: 371 },
   flex: { tier: 'DIAMOND', rank: 'II', lp: 40, wins: 52, losses: 48 },
-  summary: summarize(five), matches: five,
+  summary: summarize(five), matches: five, form: five.map(m => m.win), names: { Yone: '요네', Azir: '아지르', Ahri: '아리', Viego: '비에고', Syndra: '신드라' },
   icons: { profile: null, solo: null, flex: null, champs: {}, items: {}, spells: {}, runes: {}, styles: {} },
   ...over,
 });
@@ -27,10 +28,12 @@ const save = process.argv.includes('--save');
 const outDir = path.join(__dirname, 'out');
 const keep = (name, png) => { if (save) { fs.mkdirSync(outDir, { recursive: true }); fs.writeFileSync(path.join(outDir, name), png); } };
 
-const base = renderLol(view());
-assert.ok(isPng(base), 'PNG 서명');
-assert.ok(base.length < 600 * 1024, `600KB 미만이어야 함(${Math.round(base.length / 1024)}KB)`);
-keep('lol-base.png', base);
+// 글자 크기·겹침·그림 밖 검사와 내용
+const check = checker(renderLol, 'lol');
+has(check('base', view()), 'Mino', '#KR1', '솔로랭크', '마스터', '606 LP', '448승 371패', '자유랭크', '다이아몬드 2', '전체 최근 5판', '3승 2패', '60%', '요네', '8 / 3 / 6', '더블킬');
+has(check('unranked-empty', view({ solo: null, flex: null, matches: [], form: [], summary: summarize([]) })), '언랭크', '최근 경기 기록이 없어요');
+check('long', view({ name: '가나다라마바사아자차카타파하가나', tag: 'ABCDE', level: 1234 }), { minSize: 8.5 }); // 16글자 이름만 폭에 맞춰 줄어든다
+check('big', view({ matches: five.map(m => ({ ...m, k: 28, d: 17, a: 34, cs: 412, vision: 112, dur: 3600, multi: 5, teamKills: 62 })), solo: { tier: 'GRANDMASTER', rank: 'I', lp: 1606, wins: 1448, losses: 1371 } }));
 
 // Review Focus 1: 랭크 기록이 없는 계정(언랭크)
 assert.ok(isPng(renderLol(view({ solo: null, flex: null }))), '언랭크도 그려진다');

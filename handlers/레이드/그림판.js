@@ -285,6 +285,12 @@ class Painter {
     scan(contours, this.w, this.h, (px, py, a) => this.blend((py * w + px) * 3, c, a * alpha), this.s);
   }
 
+  // 도형 안을 칸마다 다른 색으로 칠한다(그러데이션·사진). pick(px, py) 는 실제 픽셀 좌표를 받아 [r, g, b, 불투명도] 를 돌려준다.
+  shade(contours, pick) {
+    const w = this.w;
+    scan(contours, this.w, this.h, (px, py, a) => { const c = pick(px, py); if (c[3] > 0) this.blend((py * w + px) * 3, c, a * c[3]); }, this.s);
+  }
+
   // ── 도형 → 윤곽선 ────────────────────────────────────────────
   static roundRectPts(x, y, w, h, r) {
     r = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -377,19 +383,29 @@ class Painter {
   // RGB 버퍼 → PNG. 압축은 동기(deflateSync)로 한다 — 측정상 한 장 0.5ms(서버 약 5ms)로 작고,
   // 비동기(zlib 스레드 풀)로 하면 스레드별 메모리 때문에 RSS가 30MB 더 높게 유지됐다.
   // 압축 레벨 1(가장 빠름 — 단색 위주라 크기 차이는 작다).
-  png() {
+  // width·height 를 주면 왼쪽 위에서부터 그만큼만(설계 좌표) 잘라 낸다 — 큰 그림판 하나로 크기가 다른 화면을 그릴 때.
+  // smooth: 사진·그러데이션이 많은 그림용. 이웃 칸과의 차이로 적어(Paeth 필터) 10~15% 작아진다. 단색 위주 그림은 안 쓰는 편이 낫다.
+  png({ width, height, smooth = false } = {}) {
+    const rows = height ? Math.min(this.h, Math.round(height * this.s)) : this.h;
+    const cols = width ? Math.min(this.w, Math.round(width * this.s)) : this.w;
     const sig = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
     const ihdr = Buffer.alloc(13);
-    ihdr.writeUInt32BE(this.w, 0);
-    ihdr.writeUInt32BE(this.h, 4);
+    ihdr.writeUInt32BE(cols, 0);
+    ihdr.writeUInt32BE(rows, 4);
     ihdr[8] = 8; // bit depth
     ihdr[9] = 2; // truecolor RGB
-    const stride = this.w * 3;
+    const stride = cols * 3, line = this.w * 3; // 내보내는 한 줄, 그림판 한 줄
     // 스캔라인 버퍼는 압축할 때만 잠깐 만들고 버린다(그림판마다 그림 크기만큼을 계속 들고 있지 않게).
-    const raw = Buffer.allocUnsafe((stride + 1) * this.h);
-    for (let y = 0; y < this.h; y++) {
-      raw[y * (stride + 1)] = 0;
-      this.buf.copy(raw, y * (stride + 1) + 1, y * stride, y * stride + stride);
+    const raw = Buffer.allocUnsafe((stride + 1) * rows);
+    for (let y = 0; y < rows; y++) {
+      const o = y * (stride + 1), i = y * line;
+      raw[o] = smooth ? 4 : 0;
+      if (!smooth) { this.buf.copy(raw, o + 1, i, i + stride); continue; }
+      for (let x = 0; x < stride; x++) {
+        const a = x >= 3 ? this.buf[i + x - 3] : 0, b = y ? this.buf[i + x - line] : 0, c = x >= 3 && y ? this.buf[i + x - line - 3] : 0;
+        const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c);
+        raw[o + 1 + x] = this.buf[i + x] - (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
+      }
     }
     const idat = zlib.deflateSync(raw, { level: 1 });
     return Buffer.concat([sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', idat), pngChunk('IEND', Buffer.alloc(0))]);

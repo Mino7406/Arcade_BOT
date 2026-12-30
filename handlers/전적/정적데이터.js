@@ -2,7 +2,8 @@
 // 아이콘은 처음 쓸 때 내려받아 dir 아래에 PNG 로 두고, 다음부터는 디스크에서 읽는다. 실패하면 null(오류를 던지지 않음).
 const fs = require('fs');
 const path = require('path');
-const { decodePng } = require('../공통/이모지그림');
+const { decodePng, decodePngSmall } = require('../공통/png');
+const { decodeJpg } = require('../공통/jpg');
 const { encodePng, boxResize } = require('./아이콘');
 
 const DD = 'https://ddragon.leagueoflegends.com';
@@ -12,8 +13,14 @@ const EMBLEM_SIZE = 128;
 
 // 투명한 여백을 잘라 정사각형으로 만든 뒤 maxSize 이하로 줄인 PNG. 엠블럼(1280×720)·발로란트 요원(1024×1024)처럼 큰 원본을
 // 그대로 읽으면 한 번에 수 MB 를 쓰므로 내려받을 때 한 번만 줄여서 저장한다.
-function shrinkPng(buf, maxSize) {
-  const src = decodePng(buf);
+const shrinkPng = (buf, maxSize) => squarePng(decodePng(buf), maxSize);
+// 큰 그림용: JPG 도 읽고, 큰 PNG 는 통째로 펼치지 않고 줄여 가며 읽는다.
+const HUGE = 1024;
+const isJpg = buf => buf[0] === 0xff && buf[1] === 0xd8;
+async function shrinkArt(buf, maxSize) {
+  return squarePng(isJpg(buf) ? decodeJpg(buf) : await decodePngSmall(buf, Math.max(HUGE, maxSize)), maxSize);
+}
+function squarePng(src, maxSize) {
   let x0 = src.w, y0 = src.h, x1 = -1, y1 = -1;
   for (let y = 0; y < src.h; y++) for (let x = 0; x < src.w; x++) {
     if (src.data[(y * src.w + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -124,7 +131,7 @@ function createStatic({ fetchJson, fetchBuffer, dir }) {
       const file = path.join(dir, kind, `${String(key).toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`);
       if (fs.existsSync(file)) return file;
       let data = await fetchBuffer(url);
-      if (size) data = shrinkPng(data, size);
+      if (size) data = await shrinkArt(data, size);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, data);
       return file;

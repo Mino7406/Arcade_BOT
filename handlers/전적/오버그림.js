@@ -1,17 +1,9 @@
-// 오버그림.js — 오버워치 전적 화면(경쟁전 · 빠른 대전 · 시즌)을 PNG 한 장으로 그린다. 롤·발로란트·이터널 리턴 그림과 같은 그림판·같은 규칙.
-// 글자는 20px 이상(디스코드가 900px 그림을 채팅 폭으로 줄여 보여준다). 폰트·그림판을 못 쓰면 render 는 null.
+// 오버그림.js — 오버워치 전적 화면(경쟁전 · 빠른 대전 · 시즌)을 PNG 한 장으로 그린다.
+// 공통 모양은 꾸밈.js 에 있다. 폰트·그림판을 못 쓰면 render 는 null.
 const path = require('path');
-const { loadFont, sharedPainter } = require('../레이드/그림판');
-const { drawIconFile } = require('./아이콘');
-const { ringContours } = require('./표시');
+const { cardRenderer, tintOf, X, GAP, BODY, BOTTOM, SIDE, RX } = require('./꾸밈');
 
-const W = 900;
-const H = 900;
-const RENDER_SCALE = 0.75;
-const BOTTOM = 864; // 본문이 끝나는 높이(그 아래는 출처 줄)
-const FONT_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
 const TIER_DIR = path.join(__dirname, '..', '..', 'assets', '티어'); // /티어와 같은 그림
-const C = { bg: '#14161c', panel: '#1f222b', text: '#ffffff', muted: '#9aa0ad', accent: '#f99e1a', hole: '#3a3f4d', winBar: '#2dd4bf', loseBar: '#ff4655', warn: '#ffd166' };
 const ROLES = [['tank', '돌격'], ['damage', '공격'], ['support', '지원'], ['open', '자유']];
 
 const num = n => Math.round(n).toLocaleString('en-US');
@@ -32,139 +24,106 @@ function dateText(at, now) {
   return `${year === kst(now).getUTCFullYear() ? '' : `${year}년 `}${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
 }
 
-function createOwRenderer({ fontDir = FONT_DIR } = {}) {
-  let fonts = null, painter = null, unavailable = false;
+const FOOTER = '넥슨·Blizzard가 보증하지 않음 · 데이터: 넥슨 오버워치 홈페이지, OverFast';
+const TAB_NAME = { comp: '경쟁전', quick: '빠른 대전', season: '시즌별 경쟁전' };
+const FACE = [0.5, 0.42]; // 영웅 초상화에서 얼굴이 있는 곳
+const PER10 = t => [['처치', per10(t, 'elims').toFixed(1)], ['죽음', per10(t, 'deaths').toFixed(1)], ['도움', per10(t, 'assists').toFixed(1)], ['피해', num(per10(t, 'dmg'))], ['치유', num(per10(t, 'heal'))]];
 
-  function load() {
-    if (painter || unavailable) return painter;
-    try {
-      fonts = { regular: loadFont(path.join(fontDir, 'NanumGothic-Regular.ttf')), bold: loadFont(path.join(fontDir, 'NanumGothic-Bold.ttf')) };
-      const fallback = loadFont(path.join(fontDir, 'DejaVuSans.ttf')); // 나눔고딕에 없는 글자는 이 폰트로
-      fonts.regular.fallback = fallback; fonts.bold.fallback = fallback;
-      painter = sharedPainter(W, H, RENDER_SCALE); // 다른 전적과 같은 그림판 하나를 함께 쓴다
-    } catch (err) {
-      unavailable = true;
-      console.error('오버워치 그림을 쓸 수 없어 글자 화면으로 대신합니다:', err.message);
-    }
-    return painter;
+function draw(k, v) {
+  const { C, T, muted, panel, icon, stack } = k;
+  const right = 1120 - X;
+  const hero = name => v.icons.heroes[name];
+
+  function header() {
+    const details = [TAB_NAME[v.tab], v.at ? `${dateText(v.at, v.now)} 갱신` : '', v.player.endorsement ? `추천 레벨 ${v.player.endorsement}` : ''].filter(Boolean);
+    k.header({ name: v.player.name, corner: `#${v.player.tag}`, detail: details.join(' · '), note: v.note, emblem: v.icons.avatar, circle: true, card: v.icons.card, art: hero(v.favorite), aw: 270, artOpt: { size: 230, focus: FACE } });
+  }
+  const none = message => { k.page(900); header(); return k.footer(FOOTER, k.empty(message)); };
+
+  // 역할별 티어 칸(색은 티어 그림에서). 자유(6대6)는 티어가 있을 때만 넷째로 붙는다.
+  const roles = ROLES.filter(([role]) => role !== 'open' || v.ranks.open);
+  function rankBox([role, name], x, y, w, h, label = name) {
+    const r = v.ranks[role], file = path.join(TIER_DIR, `${r ? `ow_${r.tier}` : `pos_ow_${role}`}.png`), size = Math.min(92, h - 6);
+    panel(x, y, w, h, { tint: r ? tintOf(file) : null, strength: 0.42 });
+    icon(file, x + 58, y + h / 2, r ? size : size * 0.55);
+    muted(label, x + 114, y + h / 2 - 17, { maxWidth: w - 126 });
+    T(r ? r.text : '배치 전', x + 114, y + h / 2 + 16, { size: 27, bold: true, color: r ? C.text : C.muted, maxWidth: w - 126 });
+  }
+  const total = t => ({ games: t.games, wins: t.wins, losses: losses(t) });
+  const record = title => { const t = v.mode.all; return k.record({ title, total: total(t), main: `${num(t.wins)}승 ${num(losses(t))}패`, big: `KDA ${kda(t)}`, small: `${num(t.games)}판`, note: `플레이 ${clock(t.sec)}` }); };
+
+  // 영웅 줄: 그 영웅의 초상화와 색. 칸 이름은 맨 위에 한 번만 적는다.
+  const columns = [['승률', 356, winRate], ['KDA', 446, kda], ['10분 처치', 538, h => per10(h, 'elims').toFixed(1)], ['피해', 632, h => num(per10(h, 'dmg'))], ['치유', 722, h => num(per10(h, 'heal'))]];
+  function heroes(count, top) {
+    columns.forEach(([name, x]) => muted(name, RX + x, top + 13, { align: 'center' }));
+    muted('오래 한 영웅', RX + 6, top + 13);
+    k.list(v.mode.heroes, count, (h, y, rh) => {
+      const cy = y + rh / 2, file = hero(h.hero);
+      k.row(y, rh, { tint: tintOf(file) ?? C.accent, strength: 0.5, art: file, artOpt: { size: 128, focus: FACE } });
+      if (!file) k.face(null, RX + 58, cy, 54);
+      T(v.names[h.hero] ?? h.hero, RX + 132, cy - 14, { size: 26, bold: true, maxWidth: 176 });
+      muted(`${num(h.games)}판 · ${clock(h.sec)}`, RX + 132, cy + 17, { maxWidth: 176 });
+      columns.forEach(([name, x, value]) => T(value(h), RX + x, cy, { size: 28, bold: true, align: 'center', maxWidth: 86, color: name === '승률' && h.games ? k.rateColor(h.wins / h.games) : C.text }));
+    }, top + 30);
   }
 
-  function draw(p, v) {
-    const T = (s, x, y, o = {}) => p.text(o.bold ? fonts.bold : fonts.regular, String(s), x, y, { size: 20, color: C.text, align: 'left', ...o });
-    const muted = (s, x, y, o = {}) => T(s, x, y, { color: C.muted, ...o });
-    const tierIcon = (name, cx, cy, size) => drawIconFile(p, path.join(TIER_DIR, `${name}.png`), cx, cy, size);
-    const empty = (y, message) => { const cy = (y + BOTTOM) / 2; p.roundRect(24, y, 852, BOTTOM - y, 12, C.panel); T('기록 없음', 450, cy - 22, { size: 32, bold: true, align: 'center' }); muted(message, 450, cy + 24, { align: 'center', size: 22, maxWidth: 800 }); };
-
-    function header() {
-      p.roundRect(24, 24, 852, 126, 12, C.panel);
-      p.rect(24, 40, 6, 94, C.accent);
-      p.circle(88, 87, 46, C.hole);
-      drawIconFile(p, v.icons.avatar, 88, 87, 96, { circle: true });
-      T(`${v.player.name}#${v.player.tag}`, 150, 66, { size: 36, bold: true, maxWidth: 700 });
-      if (v.note) T(v.note, 856, 112, { color: C.warn, align: 'right', maxWidth: 340 });
-      const details = [v.at ? `${dateText(v.at, v.now)} 갱신` : '', v.player.endorsement ? `추천 레벨 ${v.player.endorsement}` : ''].filter(Boolean);
-      muted(details.join(' · ') || '오버워치', 150, 112, { size: 22, maxWidth: 340 });
+  function comp() {
+    if (!v.mode?.all.games) { // 티어는 있는데 기록이 없는 사람: 티어 칸을 가로로 놓는다
+      k.page(980); header();
+      const w = (948 - (roles.length - 1) * GAP) / roles.length;
+      roles.forEach((r, i) => rankBox(r, X + i * (w + GAP), BODY, w, 100));
+      return k.footer(FOOTER, k.empty('경쟁전 기록이 없어요', BODY + 100 + GAP));
     }
-
-    // 역할별 티어 칸. 자유(6대6)는 티어가 있을 때만 넷째 칸으로 붙는다.
-    function ranks(y, h) {
-      const list = ROLES.filter(([role]) => role !== 'open' || v.ranks.open);
-      const wide = list.length < 4, gap = 10, w = (852 - gap * (list.length - 1)) / list.length;
-      const icon = wide ? 84 : 60, tx = wide ? 110 : 76, cy = y + h / 2;
-      list.forEach(([role, name], i) => {
-        const x = 24 + i * (w + gap), r = v.ranks[role];
-        p.roundRect(x, y, w, h, 10, C.panel);
-        tierIcon(r ? `ow_${r.tier}` : `pos_ow_${role}`, x + 10 + icon / 2, cy, r ? icon : icon * 0.6);
-        muted(name, x + tx, cy - 18);
-        T(r ? r.text : '배치 전', x + tx, cy + 16, { size: 24, bold: true, color: r ? C.text : C.muted, maxWidth: w - tx - 12 });
-      });
-    }
-
-    // 승패 도넛 + 10분 평균
-    function summary(y, h, label, t) {
-      p.roundRect(24, y, 852, h, 10, C.panel);
-      const cy = y + h / 2, start = -Math.PI / 2, turn = Math.PI * 2;
-      const won = t.wins / t.games, played = (t.games - t.draws) / t.games;
-      p.fill(ringContours(98, cy, 54, 38, start, start + turn), C.hole); // 무승부는 빈 고리로 남는다
-      if (t.wins) p.fill(ringContours(98, cy, 54, 38, start, start + turn * won), C.winBar);
-      if (losses(t)) p.fill(ringContours(98, cy, 54, 38, start + turn * won, start + turn * played), C.loseBar);
-      T(winRate(t), 98, cy, { align: 'center', bold: true });
-      muted(label, 172, cy - 38, { maxWidth: 250 });
-      T(`${num(t.games)}전 ${num(t.wins)}승 ${num(losses(t))}패`, 172, cy, { size: 24, bold: true, maxWidth: 260 });
-      muted(`플레이 ${clock(t.sec)}`, 172, cy + 38, { maxWidth: 250 });
-      muted('10분 평균', 696, y + 24, { align: 'center' });
-      [['KDA', kda(t)], ['처치', per10(t, 'elims').toFixed(1)], ['죽음', per10(t, 'deaths').toFixed(1)], ['피해', num(per10(t, 'dmg'))], ['치유', num(per10(t, 'heal'))]].forEach(([name, value], i) => {
-        const x = [476, 560, 640, 732, 828][i];
-        T(value, x, cy + 6, { size: 26, bold: true, align: 'center', maxWidth: 76 });
-        muted(name, x, cy + 42, { align: 'center' });
-      });
-    }
-
-    // 표: columns 는 [이름, 가운데 x, 값, 글자 모양]
-    function table(y, rows, rowH, first, columns, drawFirst) {
-      muted(first, 48, y);
-      columns.forEach(([label, x]) => muted(label, x, y, { align: 'center' }));
-      rows.forEach((r, i) => {
-        const top = y + 16 + i * rowH, cy = top + (rowH - 8) / 2;
-        p.roundRect(24, top, 852, rowH - 8, 10, C.panel);
-        drawFirst(r, cy);
-        columns.forEach(([, x, value, o]) => T(value(r), x, cy, { size: 22, align: 'center', maxWidth: 84, ...o }));
-      });
-    }
-    const heroTable = (y, rowH) => table(y, v.mode.heroes, rowH, '영웅', [
-      ['판수', 372, h => `${num(h.games)}판`], ['승률', 460, winRate, { size: 24, bold: true }], ['KDA', 546, kda], ['10분 처치', 638, h => per10(h, 'elims').toFixed(1)], ['10분 피해', 734, h => num(per10(h, 'dmg'))], ['10분 치유', 828, h => num(per10(h, 'heal'))],
-    ], (h, cy) => {
-      p.circle(68, cy, 27, C.hole);
-      drawIconFile(p, v.icons.heroes[h.hero], 68, cy, 54, { circle: true });
-      T(v.names[h.hero] ?? h.hero, 108, cy - 13, { size: 22, bold: true, maxWidth: 210 });
-      muted(clock(h.sec), 108, cy + 14, { maxWidth: 210 });
-    });
-
-    function comp() {
-      muted(v.rankSeason ? `${seasonText(v.rankSeason)} 티어` : '티어', 28, 174);
-      ranks(194, 108);
-      if (!v.mode?.all.games) return empty(314, '경쟁전 기록이 없어요');
-      summary(314, 150, `${v.mode.season ? `${seasonText(v.mode.season)} ` : ''}경쟁전`, v.mode.all);
-      heroTable(484, 73);
-    }
-    function quick() {
-      muted('빠른 대전 · 지금까지 모두 합친 기록', 28, 174);
-      if (!v.mode?.all.games) return empty(194, '빠른 대전 기록이 없어요');
-      summary(194, 150, '빠른 대전', v.mode.all);
-      heroTable(364, 69);
-    }
-    function season() {
-      muted('시즌별 경쟁전 · 역할 고정과 자유를 더한 기록', 28, 174);
-      if (!v.seasons) return empty(194, '이 계정은 지난 시즌 기록을 볼 수 없어요');
-      if (!v.seasons.length) return empty(194, '경쟁전 기록이 없어요');
-      table(210, v.seasons, 79, '시즌', [
-        ['판수', 218, s => `${num(s.games)}판`], ['승패', 350, s => `${num(s.wins)}승 ${num(losses(s))}패`, { maxWidth: 160 }], ['승률', 640, winRate, { size: 24, bold: true }], ['KDA', 720, kda], ['플레이', 812, s => clock(s.sec), { maxWidth: 104 }],
-      ], (s, cy) => {
-        T(seasonText(s.season), 48, cy, { size: 22, bold: true, maxWidth: 124 });
-        p.roundRect(446, cy - 5, 150, 10, 5, C.hole);
-        if (s.wins) p.roundRect(446, cy - 5, Math.max(10, 150 * s.wins / s.games), 10, 5, C.winBar);
-      });
-    }
-
-    p.clear(C.bg);
     header();
-    ({ comp, quick, season })[v.tab]();
-    muted('넥슨·Blizzard가 보증하지 않음 · 데이터: 넥슨 오버워치 홈페이지, OverFast', 450, 884, { align: 'center', maxWidth: 840 });
+    const y0 = record(v.mode.season ? seasonText(v.mode.season) : '경쟁전');
+    // 티어를 받은 시즌이 기록의 시즌과 다르면(새 시즌에 아직 안 한 사람) 티어 칸에 시즌을 적는다
+    const other = v.rankSeason && v.mode.season && v.rankSeason !== v.mode.season ? ` · ${seasonText(v.rankSeason)}` : '';
+    const pitch = (BOTTOM + GAP - y0) / roles.length;
+    roles.forEach((r, i) => rankBox(r, X, y0 + i * pitch, SIDE, pitch - GAP, r[1] + other));
+    panel(RX, BODY, right - RX, 92, { tint: C.accent, strength: 0.2 });
+    T('10분 평균', RX + 24, BODY + 46, { size: 26, bold: true });
+    PER10(v.mode.all).forEach(([name, value], i) => stack(RX + 244 + i * 118, BODY + 46, value, name, { size: 30, maxWidth: 108 }));
+    heroes(5, BODY + 92 + GAP);
+    return k.footer(FOOTER);
+  }
+  function quick() {
+    if (!v.mode?.all.games) return none('빠른 대전 기록이 없어요');
+    header();
+    const y0 = record('모두 합친 기록'), h = BOTTOM - y0;
+    panel(X, y0, SIDE, h, { tint: C.accent, strength: 0.16 });
+    T('10분 평균', X + 20, y0 + 36, { size: 26, bold: true });
+    PER10(v.mode.all).forEach(([name, value], i) => {
+      const cy = y0 + 92 + i * 56;
+      muted(name, X + 20, cy, { size: 24 });
+      T(value, X + SIDE - 20, cy, { size: 32, bold: true, align: 'right', maxWidth: 170 });
+    });
+    heroes(7, BODY);
+    return k.footer(FOOTER);
   }
 
-  function render(view) {
-    const p = load();
-    if (!p) return null;
-    try {
-      draw(p, view);
-      return p.png();
-    } catch (err) {
-      console.error('오버워치 그림 그리기 실패(글자 화면으로 대신):', err);
-      return null;
-    }
+  // 시즌: 막대 길이는 판수, 색은 승패. 앞에는 그 시즌에 오래 한 영웅 셋
+  function season() {
+    if (!v.seasons) return none('이 계정은 지난 시즌 기록을 볼 수 없어요');
+    if (!v.seasons.length) return none('경쟁전 기록이 없어요');
+    header();
+    const columns = [['판수', 816, s => `${num(s.games)}판`, 24], ['승률', 896, winRate, 28], ['KDA', 972, kda, 26], ['플레이', 1052, s => (s.sec >= 3600 ? `${num(s.sec / 3600)}시간` : clock(s.sec)), 24]];
+    columns.forEach(([label, x]) => muted(label, x, BODY + 14, { align: 'center' }));
+    muted('많이 한 영웅', X + 246, BODY + 14, { align: 'center' });
+    muted('승패', X + 456, BODY + 14, { align: 'center' });
+    const top = BODY + 32, pitch = (BOTTOM + GAP - top) / 8, h = pitch - GAP, most = Math.max(...v.seasons.map(s => s.games));
+    v.seasons.forEach((s, i) => {
+      const y = top + i * pitch, cy = y + h / 2, files = (s.heroes ?? []).map(hero);
+      panel(X, y, right - X, h, { tint: tintOf(files[0]) ?? C.accent, strength: 0.42, edge: tintOf(files[0]) ?? C.accent });
+      T(seasonText(s.season), X + 22, cy, { size: 26, bold: true, maxWidth: 142 });
+      files.forEach((f, j) => k.face(f, X + 200 + j * 46, cy, 44));
+      k.splitBar(X + 326, cy - 8, 260 * Math.max(0.12, s.games / most), 16, { wins: s.wins, draws: s.draws, losses: losses(s) });
+      muted(`${num(s.wins)}승 ${num(losses(s))}패`, X + 750, cy, { align: 'right', maxWidth: 146 });
+      columns.forEach(([label, x, value, size]) => T(value(s), x, cy, { size, bold: true, align: 'center', maxWidth: 84, color: label === '승률' && s.games ? k.rateColor(s.wins / s.games) : C.text }));
+    });
+    return k.footer(FOOTER, top + v.seasons.length * pitch - GAP);
   }
 
-  return { render, warm: () => render(sampleView()) !== null };
+  return { comp, quick, season }[v.tab]();
 }
 
 // 미리 데우기용 샘플(아이콘 없이 그린다)
@@ -176,6 +135,7 @@ function sampleView() {
   };
 }
 
+const createOwRenderer = cardRenderer({ name: '오버워치', theme: 'ow', draw, sample: sampleView });
 const defaultRenderer = createOwRenderer();
 const renderOw = view => defaultRenderer.render(view);
 const warmOwRender = () => defaultRenderer.warm();

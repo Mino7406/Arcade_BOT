@@ -11,13 +11,15 @@ const NEXON_SINCE = Date.parse('2026-08-12T03:00:00+09:00'); // 이때부터 넥
 const TABLE_TTL_MS = 12 * 3600 * 1000;
 const CACHE_MS = 5 * 60 * 1000;
 const CACHE_PLAYERS = 20;
-const CACHE_ENTRIES = 15; // 완성된 그림을 둘 최대 개수
+const CACHE_ENTRIES = 8; // 완성된 그림(200~450KB)을 둘 최대 개수
 const HERO_ROWS = { comp: 5, quick: 7 }, SEASON_ROWS = 8;
-const ICON_SIZE = 128;
+const AVATAR_SIZE = 128, CARD_SIZE = 640, HERO_SIZE = 256; // 영웅 초상화는 줄 바탕에도 크게 쓴다
 const LAST_RESORT_MESSAGE = '전적을 불러오지 못했어요. 잠시 후 다시 해 주세요.';
 const ROLE_NAMES = { tank: '돌격', damage: '공격', support: '지원', open: '자유' };
 const TIER_NAMES = Object.fromEntries(LADDERS.overwatch.tiers.map(t => [t.key, t.name]));
 const tierText = r => [TIER_NAMES[r.tier] ?? r.tier, r.div || ''].filter(Boolean).join(' ');
+// 목록에 가장 여러 번 나온 것(같으면 먼저 나온 것)
+const mostSeen = list => [...new Set(list)].sort((a, b) => list.filter(x => x === b).length - list.filter(x => x === a).length)[0];
 const record = t => `${t.games}판 ${t.wins}승 ${t.games - t.wins - t.draws}패`;
 
 function createOwService({ client, statics, fetchJson = async u => (await fetch(u)).json(), render = renderOw, now = Date.now }) {
@@ -70,17 +72,21 @@ function createOwService({ client, statics, fetchJson = async u => (await fetch(
     // 어느 쪽 기록인지는 화면에 적지 않고, 옛 기록일 수 있을 때만 알린다
     const note = nexonDown || (p.source === 'blizzard' && p.at && p.at < NEXON_SINCE) ? '최신 기록이 아닐 수 있어요' : '';
 
-    const names = {}, icons = { avatar: null, heroes: {} };
+    const names = {}, icons = { avatar: null, card: null, heroes: {} };
     const jobs = [];
-    if (p.avatar) jobs.push(statics.urlIcon('ow-avatar', p.avatar.split('/').at(-1).replace(/\.\w+$/, ''), p.avatar, { size: ICON_SIZE }).then(f => { icons.avatar = f; }));
-    for (const { hero } of mode?.heroes ?? []) {
+    const fileName = url => url.split('/').at(-1).replace(/\.\w+$/, '');
+    if (p.avatar) jobs.push(statics.urlIcon('ow-avatar', fileName(p.avatar), p.avatar, { size: AVATAR_SIZE }).then(f => { icons.avatar = f; }));
+    if (p.card) jobs.push(statics.urlIcon('ow-card', fileName(p.card), p.card, { size: CARD_SIZE }).then(f => { icons.card = f; }));
+    const used = tab === 'season' ? (seasons ?? []).flatMap(s => s.heroes) : (mode?.heroes ?? []).map(h => h.hero);
+    const favorite = tab === 'season' ? mostSeen(used) : used[0]; // 플레이어 카드가 없을 때 머리 판에 크게 넣는 영웅
+    for (const hero of new Set(used)) {
       const h = heroes?.get(hero);
       names[hero] = h?.name ?? hero; // 표에 아직 없는 새 영웅은 받은 이름 그대로
-      if (h?.portrait) jobs.push(statics.urlIcon('ow-hero', h.key, h.portrait, { size: ICON_SIZE }).then(f => { icons.heroes[hero] = f; }));
+      if (h?.portrait) jobs.push(statics.urlIcon('ow-hero', h.key, h.portrait, { size: HERO_SIZE }).then(f => { icons.heroes[hero] = f; }));
     }
     await Promise.all(jobs);
 
-    const png = render({ tab, player: { name: p.name, tag: p.tag, endorsement: p.endorsement }, at: p.at, note, ranks, rankSeason: p.rankSeason, mode, seasons, names, icons, now: now() });
+    const png = render({ tab, player: { name: p.name, tag: p.tag, endorsement: p.endorsement }, at: p.at, note, ranks, rankSeason: p.rankSeason, mode, seasons, favorite, names, icons, now: now() });
     const rankLine = Object.entries(ranks).map(([role, r]) => `${ROLE_NAMES[role]} ${r.text}`).join(' · ');
     const lines = tab === 'season'
       ? (seasons ?? []).map(s => `${seasonText(s.season)} ${record(s)}`)

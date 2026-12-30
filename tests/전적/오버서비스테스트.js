@@ -10,11 +10,11 @@ const NOW = Date.parse('2026-12-30T15:00:00+09:00');
 const total = (over = {}) => ({ games: 10, wins: 6, draws: 0, sec: 6000, elims: 200, deaths: 50, assists: 100, dmg: 80000, heal: 40000, ...over });
 const hero = (name, sec) => ({ hero: name, ...total({ sec }) });
 const profile = (over = {}) => ({
-  source: 'nexon', name: 'Runner', tag: '1234', avatar: 'https://cdn.example/a/ABC123.png', endorsement: 4, at: NOW - 3600_000, rankSeason: 26,
+  source: 'nexon', name: 'Runner', tag: '1234', avatar: 'https://cdn.example/a/ABC123.png', card: 'https://cdn.example/a/CARD9.png', endorsement: 4, at: NOW - 3600_000, rankSeason: 26,
   ranks: { damage: { tier: 'gold', div: 1 } },
   quick: { all: total({ games: 800 }), heroes: Array.from({ length: 9 }, (_, i) => hero(i ? `영웅${i}` : '아나', 9000 - i)) },
   comp: { season: 26, all: total(), heroes: [hero('아나', 5000), hero('새영웅', 1000)] },
-  seasons: Array.from({ length: 12 }, (_, i) => ({ season: 26 - i, ...total() })), ...over,
+  seasons: Array.from({ length: 12 }, (_, i) => ({ season: 26 - i, ...total(), heroes: i % 3 ? ['ana', '새영웅'] : ['새영웅'] })), ...over,
 });
 const HEROES = [{ key: 'ana', name: '아나', portrait: 'https://cdn.example/ana.png', role: 'support' }];
 
@@ -50,6 +50,8 @@ const ID = { name: 'runner', tag: '1234' };
   assert.strictEqual(v.names['아나'], '아나'); assert.strictEqual(v.names['새영웅'], '새영웅', '표에 없는 새 영웅은 받은 이름 그대로');
   assert.strictEqual(v.icons.heroes['아나'], '/icons/ow-hero/ana.png'); assert.strictEqual(v.icons.heroes['새영웅'], undefined);
   assert.strictEqual(v.icons.avatar, '/icons/ow-avatar/ABC123.png', '같은 아바타를 쓰는 사람끼리 파일 하나');
+  assert.strictEqual(v.icons.card, '/icons/ow-card/CARD9.png', '플레이어 카드');
+  assert.strictEqual(v.favorite, '아나');
   assert.ok(s.icons.every(i => i[3]?.size), '큰 원본은 줄여 저장한다');
   for (const want of ['Runner#1234', '골드 1', '10판 6승 4패', '아나']) assert.ok(r.text.includes(want), `글자 화면: ${want}\n${r.text}`);
 
@@ -61,6 +63,7 @@ const ID = { name: 'runner', tag: '1234' };
   assert.deepStrictEqual(s.calls, ['nexon']);
   assert.deepStrictEqual([s.views[1].tab, s.views[1].mode.all.games, s.views[1].mode.heroes.length], ['quick', 800, 7], '빠른 대전은 영웅 7명');
   assert.deepStrictEqual([s.views[2].tab, s.views[2].seasons.length, s.views[2].seasons[0].season], ['season', 8, 26], '최근 8시즌');
+  assert.deepStrictEqual([s.views[2].favorite, s.views[2].icons.heroes.ana], ['새영웅', '/icons/ow-hero/ana.png'], '시즌마다 많이 한 영웅');
   assert.strictEqual(s.views.length, 3, '같은 화면은 다시 그리지 않는다');
   s.tick(5 * 60_000 + 1);
   await s.service.lookup(ID, 'comp');

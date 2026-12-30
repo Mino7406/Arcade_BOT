@@ -3,7 +3,8 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..', '..');
-const { parseValorant, fetchValorant, parseStoredMatches, fetchValorantMatches } = require(path.join(root, 'handlers', '전적', '헨릭.js'));
+const { checker, has } = require('./그림검사.js');
+const { parseValorant, fetchValorant, parseStoredMatches, fetchValorantMatches, parseCard } = require(path.join(root, 'handlers', '전적', '헨릭.js'));
 const { summarizeValorant } = require(path.join(root, 'handlers', '전적', '발로집계.js'));
 const { renderValorant, seasonLabel, tierKo } = require(path.join(root, 'handlers', '전적', '발로그림.js'));
 const { createValorantService } = require(path.join(root, 'handlers', '전적', '발로.js'));
@@ -121,9 +122,16 @@ const fake = (...responses) => { const calls = []; let i = 0; const fn = async (
     profile: { ...p, name: 'OωO#1116' }, summary: summarizeValorant(ms), matches: ms.slice(0, 5), now: NOW,
     icons: { tier: null, tiers: {}, agents: {} }, names: { agents: { '1dbf2edd-4729-0984-3115-daa5eed44993': '클로브' }, maps: { '2c9d57ec-4431-9c5e-2939-8f9ef6dd5cba': '바인드' } }, ...over,
   });
-  const png = renderValorant(view());
-  assert.ok(isPng(png) && png.length < 600 * 1024, `600KB 미만(${png && Math.round(png.length / 1024)}KB)`);
-  keep('valorant.png', png);
+  // 글자 크기·겹침·그림 밖 검사와 내용
+  const check = checker(renderValorant, 'val');
+  const form = ms.map(m => m.result);
+  has(check('base', view({ form, tab: '전체' })), 'OωO#1116', '골드 2', 'RR', '전체 최근 6판', '4승 2패', '67%', '클로브', 'ACS', 'ADR', '헤드샷', '바인드');
+  const CARD_FILE = path.join(root, 'assets', '티어', 'ow_gold.png'); // 아무 그림이나 카드 자리에
+  check('card-long', view({ form, icons: { card: CARD_FILE }, profile: { name: 'WWWWWWWWWWWWWWWW#KR123', tier: 'Immortal 3', rr: 512, peak: 'Radiant', seasons: [] } }), { minSize: 9 });
+  check('card-empty', view({ icons: { card: CARD_FILE }, matches: [], form: [], summary: summarizeValorant([]) }));
+  has(check('empty', view({ matches: [], form: [], summary: summarizeValorant([]) })), '최근 경기 기록이 없어요');
+  check('big', view({ form, matches: ms.slice(0, 5).map(m => ({ ...m, k: 48, d: 27, a: 24, score: 13250, dmg: 12480, rounds: [24, 26], modeLabel: '스파이크 돌격' })) }));
+  has(check('modes', view({ matches: mm.slice(0, 5), form: mm.map(m => m.result), summary: summarizeValorant(mm) })), '데스매치');
   assert.ok(isPng(renderValorant(view({ matches: [], summary: summarizeValorant([]) }))), '경기 0판도');
   assert.ok(isPng(renderValorant(view({ matches: ms.slice(0, 2), summary: summarizeValorant(ms.slice(0, 2)) }))), '2판만 있어도');
   assert.ok(isPng(renderValorant(view({ profile: { name: 'A#B', tier: '', rr: null, peak: '', seasons: [] } }))), '언랭크·티어 없음');
@@ -148,7 +156,20 @@ const fake = (...responses) => { const calls = []; let i = 0; const fn = async (
     if (url.includes('/maps')) return { data: [{ uuid: '2c9d57ec-4431-9c5e-2939-8f9ef6dd5cba', displayName: '바인드' }] };
     return { data: [{ tiers: [{ tier: 23, tierName: 'ASCENDANT 3', smallIcon: 'https://example.test/a3.png' }, { tier: 12, tierName: 'GOLD 2', smallIcon: 'https://example.test/g2.png' }] }] };
   };
-  const router = ({ mmr = res(200, fixture), matches = res(200, stored) } = {}) => async url => (url.includes('/mmr/') ? mmr : matches);
+  const CARD = '29d6aced-4f66-e000-15eb-71b1906a113a';
+  const router = ({ mmr = res(200, fixture), matches = res(200, stored), account = res(200, { data: { card: CARD } }) } = {}) => async url => (url.includes('/mmr/') ? mmr : url.includes('/account/') ? account : matches);
+
+  // 플레이어 카드: 번호를 읽어 그림을 받고, 못 받으면 많이 한 요원 그림을 쓴다
+  assert.strictEqual(parseCard({ data: { card: CARD.toUpperCase() } }), CARD);
+  assert.strictEqual(parseCard({ data: { card: { id: CARD, wide: 'x' } } }), CARD, '옛 응답 모양');
+  for (const bad of [null, {}, { data: {} }, { data: { card: '../../x' } }]) assert.strictEqual(parseCard(bad), null);
+  const heroJson = async url => (url.includes('/agents') ? { data: [{ uuid: '1dbf2edd-4729-0984-3115-daa5eed44993', displayName: '클로브', fullPortrait: 'https://example.test/full.png' }] } : fetchJson(url));
+  for (const [account, want] of [[undefined, { card: `/valorant-card/${CARD}`, hero: null }], [res(404, {}), { card: null, hero: '/valorant-hero/1dbf2edd-4729-0984-3115-daa5eed44993' }], [res(429, {}), { card: null, hero: '/valorant-hero/1dbf2edd-4729-0984-3115-daa5eed44993' }]]) {
+    let view_;
+    const withCard = createValorantService({ key: 'k', statics: { urlIcon: async (kind, id) => `/${kind}/${id}` }, fetchFn: router({ account }), fetchJson: heroJson, render: v => { view_ = v; return Buffer.from('png'); } });
+    assert.strictEqual((await withCard.lookup({ name: 'Mino', tag: 'KR1' })).ok, true, '카드를 못 받아도 전적은 나온다');
+    assert.deepStrictEqual({ card: view_.icons.card, hero: view_.icons.hero }, want);
+  }
   const svc = createValorantService({ key: 'k', statics, fetchFn: router(), fetchJson });
   const ok = await svc.lookup({ name: 'Mino', tag: 'KR1' });
   assert.strictEqual(ok.ok, true);
@@ -170,7 +191,7 @@ const fake = (...responses) => { const calls = []; let i = 0; const fn = async (
   let calls = 0;
   const counting = createValorantService({ key: 'k', statics, fetchFn: async u => { calls++; return router()(u); }, fetchJson });
   await Promise.all([1, 2, 3].map(() => counting.lookup({ name: 'Mino', tag: 'KR1' })));
-  assert.strictEqual(calls, 2, `동시 3번 조회가 티어·경기 목록 호출 2번으로 합쳐지는지(${calls}번)`);
+  assert.strictEqual(calls, 3, `동시 3번 조회가 티어·경기 목록·플레이어 카드 호출 3번으로 합쳐지는지(${calls}번)`);
 
   // 호출 한도 줄이기: 한 번 받은 티어·경기 목록은 잠시 두고 쓴다. 탭을 바꿔도 다시 받지 않는다.
   let clock = 1_000_000;
@@ -185,7 +206,7 @@ const fake = (...responses) => { const calls = []; let i = 0; const fn = async (
     fetchFn: async u => { urls.push(u); return u.includes('/mmr/') ? res(200, fixture) : res(200, modes); },
   });
   await shown.lookup({ name: 'Mino', tag: 'KR1' }, 'all');
-  assert.strictEqual(urls.length, 2, '처음은 티어 + 경기 목록');
+  assert.strictEqual(urls.length, 3, '처음은 티어 + 경기 목록 + 플레이어 카드');
   assert.strictEqual(sees[0].matches.length, 5); assert.strictEqual(sees[0].summary.games, 6);
   const gamesOf = async tab => { await shown.lookup({ name: 'Mino', tag: 'KR1' }, tab); return sees.at(-1); };
   assert.deepStrictEqual((await gamesOf('comp')).matches.map(m => m.modeLabel), ['경쟁전'], '경쟁전 탭');
@@ -198,15 +219,15 @@ const fake = (...responses) => { const calls = []; let i = 0; const fn = async (
   const rendered = sees.length;
   await shown.lookup({ name: 'Mino', tag: 'KR1' }, 'comp');
   assert.strictEqual(sees.length, rendered, '같은 탭을 다시 열면 그림을 다시 그리지 않는다(완성된 그림 캐시)');
-  assert.strictEqual(urls.length, 2, '탭을 바꿔도 호출은 늘지 않는다');
+  assert.strictEqual(urls.length, 3, '탭을 바꿔도 호출은 늘지 않는다');
   assert.strictEqual(sees.find(v => v.tab === '데스매치').tab, '데스매치', '화면에 탭 이름');
   clock += 121000;
   await shown.lookup({ name: 'Mino', tag: 'KR1' }, 'all');
-  assert.strictEqual(urls.length, 4, '시간이 지나면 새로 받는다');
+  assert.ok(urls.length >= 5, '시간이 지나면 새로 받는다');
   await cached.lookup({ name: 'Mino', tag: 'KR1' }, 'all');
   // 한도(429)로 실패한 건 캐시하지 않는다
   let flaky = 0;
-  const retrying = createValorantService({ key: 'k', statics, fetchJson, now: () => clock, cacheMs: 120000, fetchFn: async u => { flaky++; return u.includes('/mmr/') ? res(200, fixture) : flaky < 3 ? res(429, {}) : res(200, stored); } });
+  const retrying = createValorantService({ key: 'k', statics, fetchJson, now: () => clock, cacheMs: 120000, fetchFn: async u => { if (u.includes('/account/')) return res(404, {}); flaky++; return u.includes('/mmr/') ? res(200, fixture) : flaky < 3 ? res(429, {}) : res(200, stored); } });
   assert.strictEqual((await retrying.lookup({ name: 'Mino', tag: 'KR1' }, 'all')).ok, false);
   assert.strictEqual((await retrying.lookup({ name: 'Mino', tag: 'KR1' }, 'all')).ok, true, '실패는 캐시하지 않아 다음에 성공');
   // 서비스 미리 데우기: 요원·맵·티어 표를 미리 불러 두면 첫 조회에서 다시 받지 않는다

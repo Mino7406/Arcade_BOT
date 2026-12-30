@@ -45,7 +45,7 @@ function gear(equipment, grades) {
 function slimGame(m) {
   const rank = m.gameRank ?? 0;
   return {
-    id: m.gameId, mode: m.matchingMode ?? 0, char: m.characterNum ?? 0, rank, win: 'victory' in m ? !!m.victory : rank === 1,
+    id: m.gameId, mode: m.matchingMode ?? 0, char: m.characterNum ?? 0, skin: m.skinCode ?? 0, rank, win: 'victory' in m ? !!m.victory : rank === 1,
     tk: m.teamKill ?? 0, k: m.playerKill ?? 0, a: m.playerAssistant ?? 0, d: m.playerDeaths ?? 0, dmg: m.damageToPlayer ?? 0,
     rpGain: m.mmrGain ?? m.mmrGainInGame ?? 0, rpAfter: m.mmrAfter ?? 0, at: parseTime(m.startDtm), sec: m.playTime ?? m.duration ?? 0,
     items: gear(m.equipment, m.equipmentGrade), seasonId: m.seasonId ?? 0, level: m.accountLevel ?? 0, team: m.teamNumber ?? 0,

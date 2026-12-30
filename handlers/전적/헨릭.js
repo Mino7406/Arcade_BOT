@@ -1,5 +1,6 @@
 // 헨릭.js — 발로란트 전적(HenrikDev 비공식 API). Riot 공식 API 는 개인 키로 발로란트 전적을 못 받아서 이 API 를 쓴다.
 //  - v3 mmr: 현재 티어·RR·최고 티어·시즌별 요약 (윤수봇과 같은 주소)
+//  - v2 account: 플레이어 카드 번호(그림은 valorant-api.com)
 //  - v1 stored-matches: 최근 경쟁전 경기 목록(맵·요원·K/D/A·점수·피해·라운드 스코어). 20판이 13KB 정도라 가볍다.
 const { RiotError } = require('./리오트');
 
@@ -127,4 +128,15 @@ function fetchValorantMatches({ name, tag, key, fetchFn = fetch, regions = ['kr'
   });
 }
 
-module.exports = { parseValorant, fetchValorant, parseStoredMatches, fetchValorantMatches };
+// 지금 쓰는 플레이어 카드의 번호. 응답에 없거나 모르는 모양이면 null.
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+function parseCard(data) {
+  const card = isObj(data) && isObj(data.data) ? data.data.card : null;
+  const id = isObj(card) ? card.id : card;
+  return UUID.test(id) ? id.toLowerCase() : null;
+}
+function fetchValorantCard({ name, tag, key, fetchFn = fetch }) {
+  return fetchRegions({ key, fetchFn, regions: [''], parse: parseCard, urlOf: () => `${BASE}/valorant/v2/account/${enc(name)}/${enc(tag)}` });
+}
+
+module.exports = { parseValorant, fetchValorant, parseStoredMatches, fetchValorantMatches, parseCard, fetchValorantCard };

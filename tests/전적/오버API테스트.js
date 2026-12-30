@@ -11,7 +11,7 @@ const ranked = (name, statsByType, over) => group('RulesetGameMode', statsByType
 const rank = (role, levelTier, rankSubTier, over = {}) => ({ role, levelTier, rankSubTier, heroicRank: 0, inputPool: 'MouseKeyboard', rulesetQueue: 'Ranked - OW2 - Season 26 RoleQueue', ...over });
 const NEXON = {
   bnetAccountId: 77, battleTag: '아케이드#31618', visibility: 'PublicVisibility', lastUpdatedDate: '2026-12-30 12:04:21',
-  alwaysPublicData: { avatarPortraitUrl: 'https://cdn.example/avatar.png', endorsementInfo: { endorsementLevel: 4 } },
+  alwaysPublicData: { avatarPortraitUrl: 'https://cdn.example/avatar.png', nameplateUrl: 'https://cdn.example/card.png', endorsementInfo: { endorsementLevel: 4 } },
   rankedProgression: [{ seasonData: [
     rank('지원', 'PlatinumTier', 2), rank('공격', 'GoldTier', 1), rank('돌격', 'UnknownTier', 0),
     rank('돌격', 'DiamondTier', 3, { inputPool: 'Controller' }), rank('역할 없음', 'UnknownTier', 0, { rulesetQueue: 'Ranked - OW2 - Season 26 OpenQueue' }),
@@ -36,7 +36,7 @@ const NEXON = {
 const career = o => Object.entries(o).map(([category, s]) => ({ category, stats: Object.entries(s).map(([key, value]) => ({ key, value })) }));
 const BLIZZARD = {
   summary: {
-    username: 'Runner', avatar: 'https://cdn.example/of.png', endorsement: { level: 3 }, last_updated_at: 1798049350,
+    username: 'Runner', avatar: 'https://cdn.example/of.png', namecard: 'https://cdn.example/of-card.png', endorsement: { level: 3 }, last_updated_at: 1798049350,
     competitive: { pc: { season: 23, tank: { division: 'platinum', tier: 4 }, damage: { division: 'ultimate', tier: 5 }, support: null, open: null }, console: null },
   },
   stats: { pc: {
@@ -79,7 +79,7 @@ const kind = async p => { try { await p; } catch (err) { assert.ok(err instanceo
   let p = await s.client.nexon({ name: '아케이드', tag: '31618' });
   assert.deepStrictEqual(s.calls.map(([u]) => u), ['https://overwatch-api.nexon.com/Profile/search?q=아케이드#31618', 'https://overwatch-api.nexon.com/Profile/77']);
   assert.ok(s.calls.every(([, o]) => /ArcadeBot/.test(o.headers['User-Agent']) && o.signal), '봇 이름과 시간 제한');
-  assert.deepStrictEqual([p.source, p.name, p.tag, p.avatar, p.endorsement], ['nexon', '아케이드', '31618', 'https://cdn.example/avatar.png', 4]);
+  assert.deepStrictEqual([p.source, p.name, p.tag, p.avatar, p.card, p.endorsement], ['nexon', '아케이드', '31618', 'https://cdn.example/avatar.png', 'https://cdn.example/card.png', 4]);
   assert.strictEqual(p.at, Date.parse('2026-12-30T12:04:21+09:00'), '갱신 시각은 한국 시간');
   assert.strictEqual(p.rankSeason, 26);
   assert.deepStrictEqual(p.ranks, { damage: { tier: 'gold', div: 1 }, support: { tier: 'platinum', div: 2 } }, '배치 전 역할과 컨트롤러 기록은 뺀다');

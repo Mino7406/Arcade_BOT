@@ -31,7 +31,7 @@ function fakeRiot({ ids, matches = {}, fail } = {}) {
     match: async id => { calls.match++; maybe(); return matches[id] ?? rawMatch(id, Number(id.split('_')[1])); },
   };
 }
-const statics = { load: async () => {}, champName: k => k, iconFile: async () => null };
+const statics = { load: async () => {}, champName: k => k, iconFile: async () => null, urlIcon: async () => null };
 const newStore = () => createMatchStore({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lol-')), 'm.json') });
 const twenty = Array.from({ length: 20 }, (_, i) => 'KR_' + i);
 

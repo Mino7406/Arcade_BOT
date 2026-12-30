@@ -10,7 +10,8 @@ const NOW = Date.parse('2026-12-29T15:00:00+09:00');
 const H = 3600_000;
 const game = (id, over = {}) => ({ id, mode: 3, char: 1, rank: 2, win: false, tk: 5, k: 2, a: 2, d: 1, dmg: 9000, rpGain: 5, rpAfter: 4000 + id, at: NOW - (1000 - id) * H, sec: 1200, items: [{ id: 101101, grade: 5 }], seasonId: 43, level: 77, team: 1, ...over });
 const TABLES = {
-  characters: { characters: [{ id: 1, name: '재키', communityImageUrl: '//cdn.dak.gg/assets/er/game-assets/13.4.0/CharCommunity_Jackie_S000.png' }] },
+  characters: { characters: [{ id: 1, name: '재키', communityImageUrl: '//cdn.dak.gg/assets/er/game-assets/13.4.0/CharCommunity_Jackie_S000.png',
+    skins: [{ id: 1001000, imageUrl: '//cdn.dak.gg/a/Jackie_S000.png' }, { id: 1001001, imageUrl: '//cdn.dak.gg/a/Jackie_S001.png' }] }] },
   seasons: { seasons: [{ id: 43, key: 'SEASON_22', name: '시즌 13', isCurrent: true }] },
 };
 
@@ -53,6 +54,13 @@ function setup({ pages = [[1000, 999, 998].map(id => game(id))], fail = {}, tabl
   assert.ok(s.icons.some(i => i[2] === 'https://cdn.dak.gg/assets/er/game-assets/13.4.0/ItemIcon_101101.png'));
   assert.ok(s.icons.some(i => i[2] === 'https://cdn.dak.gg/assets/er/images/rank/full/5.png'));
   assert.ok(r.text.includes('MINO') && r.text.includes('재키'), '그림을 못 올릴 때 쓸 글자');
+
+  // 큰 그림은 가장 최근에 입은 스킨. 스킨 번호가 없거나 모르는 번호면 기본 스킨
+  assert.deepStrictEqual([v.hero, v.icons.arts[1]], [1, '/icons/er-art/1.png']);
+  s = setup({ pages: [[game(1000, { skin: 9999999 }), game(999, { skin: 1001001 }), game(998, { skin: 1001000 })]] });
+  await s.service.lookup({ name: 'mino' }, 'all');
+  assert.strictEqual(s.views[0].icons.arts[1], '/icons/er-art/1001001.png');
+  assert.ok(s.icons.some(i => i[2] === 'https://cdn.dak.gg/a/Jackie_S001.png'));
 
   // 코발트는 등수가 없는 모드라 글자에도 등수를 적지 않는다
   s = setup({ pages: [[game(1000, { mode: 6, rank: 1, win: true })]] });
