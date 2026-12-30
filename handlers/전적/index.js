@@ -1,4 +1,4 @@
-// 전적/index.js — /전적 명령의 상호작용: 나에게만 보이는 선택창([롤] [발로란트] [이터널 리턴] [오버워치] [계정 연결]) → 채널에 공개되는 전적 이미지.
+// 전적/index.js — /전적 명령의 상호작용: 나에게만 보이는 선택창([롤] [발로란트] [오버워치] [이터널 리턴] [계정 연결]) → 채널에 공개되는 전적 이미지.
 // 본서버 공개 여부·쓸 수 있는 채널은 config.js 의 RECORD_SEARCH_TEST_ONLY · RECORD_SEARCH_CHANNEL_IDS 가 정한다. 외부 서비스는 createRecordHandlers 로 주입해서 테스트한다.
 //
 // 게임마다 다른 것(이름·색·탭·닉네임 형식)은 아래 GAMES 표에 모아 두고, 흐름은 한 벌만 둔다. 게임을 더할 때는 표에 한 칸을 더한다.
@@ -98,12 +98,12 @@ const GAMES = [
     ...riotInput, target: a => ({ name: a.name, tag: a.tag, puuid: a.puuid }), tabKey: res => res.puuid, fromKey: puuid => ({ puuid }), linked: a => ({ puuid: a.puuid, name: a.name, tag: a.tag }) },
   { id: 'valorant', code: 'val', name: '발로란트', color: 0xff4655, style: ButtonStyle.Danger, emoji: () => EMOJI.valorant, tabs: VAL_TABS, rows: VAL_ROWS, tabEmoji: VAL_TAB_EMOJI,
     ...riotInput, target: a => ({ name: a.name, tag: a.tag }), tabKey: res => res.id, fromKey: parseRiotId, linked: a => a },
-  { id: 'er', code: 'er', name: '이터널 리턴', color: 0x2ea6e0, style: ButtonStyle.Success, emoji: () => recordEmoji('er') ?? { name: '🏝️' }, tabs: ER_TABS, rows: ER_ROWS, tabEmoji: ER_TAB_EMOJI,
-    nameLabel: '닉네임', placeholder: '게임 안 닉네임 (#태그 없이)', max: ER_NAME_MAX, parse: parseErName, hint: '게임 안 닉네임만 #태그 없이 적어 주세요.', show: a => a.name,
-    target: a => ({ name: a.name }), tabKey: res => res.id, fromKey: name => (name ? { name } : null), linked: a => ({ name: a.name }) },
-  { id: 'ow', code: 'ow', name: '오버워치', color: 0xf99e1a, style: ButtonStyle.Secondary, emoji: () => EMOJI.overwatch, tabs: OW_TABS, rows: OW_ROWS, tabEmoji: OW_TAB_EMOJI,
+  { id: 'ow', code: 'ow', name: '오버워치', color: 0xf99e1a, style: ButtonStyle.Success, emoji: () => EMOJI.overwatch, tabs: OW_TABS, rows: OW_ROWS, tabEmoji: OW_TAB_EMOJI,
     nameLabel: '배틀태그', placeholder: '이름#숫자 (예: Mino#31234)', max: 24, parse: parseBattleTag, hint: '배틀태그를 이름#숫자 형식으로 적어 주세요. (예: Mino#31234)', show: riotIdText,
     target: a => ({ name: a.name, tag: a.tag }), tabKey: res => res.id, fromKey: parseBattleTag, linked: a => ({ name: a.name, tag: a.tag }) },
+  { id: 'er', code: 'er', name: '이터널 리턴', color: 0x2ea6e0, style: ButtonStyle.Secondary, emoji: () => recordEmoji('er') ?? { name: '🏝️' }, tabs: ER_TABS, rows: ER_ROWS, tabEmoji: ER_TAB_EMOJI,
+    nameLabel: '닉네임', placeholder: '게임 안 닉네임 (#태그 없이)', max: ER_NAME_MAX, parse: parseErName, hint: '게임 안 닉네임만 #태그 없이 적어 주세요.', show: a => a.name,
+    target: a => ({ name: a.name }), tabKey: res => res.id, fromKey: name => (name ? { name } : null), linked: a => ({ name: a.name }) },
 ];
 const GAME_NAMES = GAMES.map(g => g.name).join(' · ');
 const gameTag = game => { const e = game.emoji(); return e.id ? `<:${e.name}:${e.id}>` : e.name; }; // 게임 로고 이모지 글자
@@ -155,17 +155,16 @@ function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked
 
   // 선택 카드 한 장: 구분선으로 "내 전적 / 다른 사람 전적"을 나눈다. pickedId 가 있으면 그 멤버용 버튼이 켜진다.
   function selectCard(pickedId, ephemeral, note) {
-    const mine = new ActionRowBuilder().addComponents(
-      ...GAMES.map(g => button(`record:${g.code}:me`, g.name, g.style).setEmoji(g.emoji())),
-      button('record:link', '계정 연결').setEmoji('🔗'));
+    const rowOf = (...items) => new ActionRowBuilder().addComponents(...items);
+    const mine = rowOf(...GAMES.map(g => button(`record:${g.code}:me`, g.name, g.style).setEmoji(g.emoji())));
+    const link = rowOf(button('record:link', '계정 연결').setEmoji('🔗'));
     const pick = new UserSelectMenuBuilder().setCustomId('record:pick').setPlaceholder('👤 멤버를 골라 주세요').setMinValues(1).setMaxValues(1);
     if (pickedId) pick.setDefaultUsers(pickedId);
-    const others = new ActionRowBuilder().addComponents(
-      ...GAMES.map(g => button(`record:${g.code}:${pickedId ? `u:${pickedId}` : 'none'}`, g.name, g.style).setEmoji(g.emoji()).setDisabled(!pickedId)),
-      button('record:find', '닉네임으로 검색').setEmoji('🔍'));
+    const others = rowOf(...GAMES.map(g => button(`record:${g.code}:${pickedId ? `u:${pickedId}` : 'none'}`, g.name, g.style).setEmoji(g.emoji()).setDisabled(!pickedId)));
+    const find = rowOf(button('record:find', '닉네임으로 검색').setEmoji('🔍'));
     return payload(card({
-      color: note ? 'warn' : 'info', header: '📊 전적 검색', sub: GAME_NAMES,
-      blocks: [note ? `### ⚠️ 조회하지 못했어요\n${note}` : null, '### 🙋 내 전적', { rows: [mine] }, '### 👥 다른 사람 전적', { rows: [new ActionRowBuilder().addComponents(pick), others] }],
+      color: note ? 'warn' : 'info', header: '🔍 전적 검색', sub: GAME_NAMES,
+      blocks: [note ? `### ⚠️ 조회하지 못했어요\n${note}` : null, '### 🙋 내 전적', { rows: [mine, link] }, '### 👥 다른 사람 전적', { rows: [rowOf(pick), others, find] }],
     }), { ephemeral });
   }
 

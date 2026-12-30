@@ -111,20 +111,26 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   for (const ch of ['MAIN', 'TTS', 'TEMPVC']) {
     i = fakeInteraction({ guildId: 'PUB', channelId: ch });
     await handlers.startRecordCommand(i);
-    assert.deepStrictEqual(idsOf(first(i, 'reply')[1]).slice(0, 5), ['record:lol:me', 'record:val:me', 'record:er:me', 'record:ow:me', 'record:link'], `${ch} 에서는 선택 카드`);
+    assert.deepStrictEqual(idsOf(first(i, 'reply')[1]).slice(0, 5), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:link'], `${ch} 에서는 선택 카드`);
   }
 
   // (b) 선택 카드: 내 전적 / 다른 사람 전적 구역, 나에게만 보임
   const startCard = async () => { const x = fakeInteraction(); await handlers.startRecordCommand(x); return first(x, 'reply')[1]; };
   p = await startCard();
   assert.ok(isEph(p), '선택창은 나에게만');
-  assert.deepStrictEqual(idsOf(p), ['record:lol:me', 'record:val:me', 'record:er:me', 'record:ow:me', 'record:link', 'record:pick', 'record:lol:none', 'record:val:none', 'record:er:none', 'record:ow:none', 'record:find']);
+  assert.deepStrictEqual(idsOf(p), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:link', 'record:pick', 'record:lol:none', 'record:val:none', 'record:ow:none', 'record:er:none', 'record:find']);
   const text = textOf(p);
+  assert.ok(text.includes('🔍 전적 검색'), '카드 제목');
   assert.ok(text.includes('내 전적') && text.includes('다른 사람 전적'), '두 구역 제목');
   const comps = [];
   const collect = x => { comps.push(x); (x?.components ?? []).forEach(collect); };
   p.components.map(json).forEach(collect);
   const by = id => comps.find(c => c.custom_id === id);
+  // 게임 버튼 네 개가 한 줄, 계정 연결과 닉네임으로 검색은 각각 그 아랫줄. 색: 롤 파랑·발로란트 빨강·오버워치 초록·이터널 리턴 하양(회색)
+  const buttonRows = comps.filter(c => c.type === 1 && c.components[0].type === 2).map(c => c.components);
+  assert.deepStrictEqual(buttonRows.map(r => r.length), [4, 1, 4, 1]);
+  assert.deepStrictEqual([buttonRows[1][0].custom_id, buttonRows[3][0].custom_id], ['record:link', 'record:find']);
+  for (const row of [buttonRows[0], buttonRows[2]]) assert.deepStrictEqual(row.map(b => b.style), [1, 4, 3, 2]);
   assert.strictEqual(by('record:lol:me').emoji.id, '1510933684750913626', '롤 로고 이모지');
   assert.strictEqual(by('record:val:me').emoji.id, '1510933698349109268', '발로란트 로고 이모지');
   assert.strictEqual(by('record:lol:none').disabled, true, '멤버를 고르기 전에는 회색');
@@ -138,7 +144,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   i = fakeInteraction({ customId: 'record:pick', values: ['U9'] });
   await handlers.handleRecordSelect(i);
   const [, upd] = first(i, 'update');
-  assert.deepStrictEqual(idsOf(upd), ['record:lol:me', 'record:val:me', 'record:er:me', 'record:ow:me', 'record:link', 'record:pick', 'record:lol:u:U9', 'record:val:u:U9', 'record:er:u:U9', 'record:ow:u:U9', 'record:find']);
+  assert.deepStrictEqual(idsOf(upd), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:link', 'record:pick', 'record:lol:u:U9', 'record:val:u:U9', 'record:ow:u:U9', 'record:er:u:U9', 'record:find']);
   const comps2 = []; (function walk(x) { comps2.push(x); (x?.components ?? []).forEach(walk); })({ components: upd.components.map(json) });
   assert.ok(!comps2.find(c => c.custom_id === 'record:lol:u:U9').disabled, '고른 뒤엔 켜짐');
   assert.deepStrictEqual(comps2.find(c => c.custom_id === 'record:pick').default_values, [{ id: 'U9', type: 'user' }], '고른 멤버가 메뉴에 표시됨');
@@ -276,7 +282,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   await handlers.handleRecordButton(i);
   const fmodal = first(i, 'showModal')[1].toJSON();
   assert.strictEqual(fmodal.custom_id, 'record:find_modal');
-  assert.deepStrictEqual(fmodal.components.map(r => r.components[0].custom_id), ['lol', 'valorant', 'er', 'ow']);
+  assert.deepStrictEqual(fmodal.components.map(r => r.components[0].custom_id), ['lol', 'valorant', 'ow', 'er']);
   assert.ok(fmodal.components.every(r => r.components[0].required === false));
   // 제출: 채운 게임만 puuid 없이 이름으로 조회해 채널에 올린다
   ({ handlers, lookups } = setup({ linked }));
@@ -408,7 +414,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.strictEqual(modal.custom_id, 'record:link_modal');
   const inputs = modal.components.map(r => r.components[0]);
   assert.ok(inputs.every(x => x.required === false));
-  assert.deepStrictEqual(inputs.map(x => x.custom_id), ['lol', 'valorant', 'er', 'ow']);
+  assert.deepStrictEqual(inputs.map(x => x.custom_id), ['lol', 'valorant', 'ow', 'er']);
 
   // 모달 제출: 롤만 유효 → 저장
   let ctx = setup();
