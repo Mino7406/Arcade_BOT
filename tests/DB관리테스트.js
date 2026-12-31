@@ -45,6 +45,19 @@ function press({ user = OWNER, customId, values, uploads, attachmentSizeLimit = 
 const names = (got) => got.files.flatMap(p => (p.files ?? []).map(f => f.name));
 const body = (got, name) => got.files.flatMap(p => p.files ?? []).find(f => f.name === name).attachment;
 
+// zip 풀기(목차를 따라가며): { 이름: 내용 }
+function unzip(buf) {
+  const out = {}, end = buf.length - 22;
+  let at = buf.readUInt32LE(end + 16);
+  for (let n = buf.readUInt16LE(end + 10); n > 0; n--) {
+    const len = buf.readUInt16LE(at + 28), start = buf.readUInt32LE(at + 42), name = String(buf.subarray(at + 46, at + 46 + len));
+    const from = start + 30 + buf.readUInt16LE(start + 26);
+    out[name] = zlib.inflateRawSync(buf.subarray(from, from + buf.readUInt32LE(at + 20)));
+    at += 46 + len;
+  }
+  return out;
+}
+
 (async () => {
   put('levels.json', { u1: { xp: 1 } }); put('tier.json', {}); put('N-M.json', []); put('heartbeat.json', {}); put('levels.json.tmp', '{'); put('새기능.json', {});
   for (let d = 1; d <= 30; d++) put(`log/2026-11-${String(d).padStart(2, '0')}.json`, [d]);
@@ -132,7 +145,7 @@ const body = (got, name) => got.files.flatMap(p => p.files ?? []).find(f => f.na
   await db.handleDbSelect(it);
   assert.deepStrictEqual(got.files.map(p => p.files.length), [2, 1]);
 
-  // 전부 받기: 데이터 파일을 10개씩 나눠 모두 보낸다(서버를 옮길 때). 소유자만.
+  // 전부 받기: 데이터 파일 전부를 zip 하나로 보낸다(서버를 옮길 때). 소유자만.
   for (let i = 0; i < 20; i++) put(`x${String(i).padStart(2, '0')}.json`, [i]);
   for (const f of ['levels.json', 'tier.json', 'N-M.json', 'riot-matches.json']) put(f, {});
   let savedAll = 0;
@@ -141,8 +154,22 @@ const body = (got, name) => got.files.flatMap(p => p.files ?? []).find(f => f.na
   await home.handleAdminButton(it);
   const all = fs.readdirSync(DB).filter(f => f.endsWith('.json') && f !== 'heartbeat.json').sort();
   assert.ok(all.length > 20);
-  assert.deepStrictEqual(names(got).sort(), all);
-  assert.ok(got.files.every(p => p.files.length <= 10 && p.flags & EPH) && savedAll === 1);
+  assert.strictEqual(names(got).length, 1);
+  assert.match(names(got)[0], /^DB-\d{4}-\d\d-\d\d\.zip$/);
+  const unzipped = unzip(body(got, names(got)[0]));
+  assert.deepStrictEqual(Object.keys(unzipped).sort(), all);
+  for (const f of all) assert.ok(unzipped[f].equals(fs.readFileSync(path.join(DB, f))), `${f} 내용이 다름`);
+  assert.ok(got.files[0].flags & EPH && savedAll === 1);
+  if (process.env.ZIP_OUT) fs.writeFileSync(process.env.ZIP_OUT, body(got, names(got)[0]));
+
+  // 한도를 넘으면 zip 을 나누고, 혼자서도 넘는 파일은 못 보냈다고 알린다
+  for (const f of ['x00.json', 'x01.json']) put(f, require('crypto').randomBytes(2000).toString('hex'));
+  put('x02.json', require('crypto').randomBytes(9000).toString('hex'));
+  ({ it, got } = press({ customId: 'admin:db:all', attachmentSizeLimit: 4000 }));
+  await home.handleAdminButton(it);
+  assert.ok(got.files.length > 1 && got.files.every(p => p.files[0].attachment.length <= 4000));
+  assert.deepStrictEqual(got.files.flatMap(p => Object.keys(unzip(p.files[0].attachment))).sort(), all.filter(f => f !== 'x02.json'));
+  assert.match(json(got.panels[0]), /x02\.json/);
   ({ it, got } = press({ user: ADMIN, customId: 'admin:db:all' }));
   await home.handleAdminButton(it);
   assert.ok(got.replies.length === 1 && !got.files.length);
