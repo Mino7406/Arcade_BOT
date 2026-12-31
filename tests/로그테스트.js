@@ -10,16 +10,17 @@ fs.cpSync(path.join(repo, 'config.js'), path.join(tmp, 'config.js'));
 fs.mkdirSync(path.join(tmp, 'DB'));
 const KST = 9 * 3600e3;
 const at = (s) => Date.parse(s.replace(' ', 'T') + 'Z') - KST; // KST 문자열 → epoch
-// 이미 쌓인 로그: 11/01~11/19 하루 3개, 11/20은 7999개. 파일 안은 최신이 위
-fs.mkdirSync(path.join(tmp, 'DB', 'log'));
+// 예전 단일 파일: 20일치(11/01~11/20) 하루 3개 + 11/20은 9000개, 최신이 위
+const legacy = [];
 for (let d = 1; d <= 20; d++) {
-  const n = d === 20 ? 7999 : 3, day = [];
+  const n = d === 20 ? 9000 : 3;
   for (let i = 0; i < n; i++) {
     const sec = i % 60, min = Math.floor(i / 60) % 60, hr = Math.floor(i / 3600);
-    day.push({ 시각: `2026-11-${String(d).padStart(2, '0')} ${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`, 유형: 't', 유저: '-', 채널: '-', 내용: `d${d}-${i}` });
+    legacy.push({ 시각: `2026-11-${String(d).padStart(2, '0')} ${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`, 유형: 't', 유저: '-', 채널: '-', 내용: `d${d}-${i}` });
   }
-  fs.writeFileSync(path.join(tmp, 'DB', 'log', `2026-11-${String(d).padStart(2, '0')}.json`), JSON.stringify(day.reverse()));
 }
+legacy.reverse();
+fs.writeFileSync(path.join(tmp, 'DB', 'log.json'), JSON.stringify(legacy, null, 2));
 
 let now = at('2026-11-20 23:59:58');
 Date.now = () => now;
@@ -28,13 +29,12 @@ const dir = path.join(tmp, 'DB', 'log');
 const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
 
 L.logSystem({ 유형: 't', 내용: 'new-1120' });
-L.logSystem({ 유형: 't', 내용: 'new-1120-2' }); // 8000개를 넘으면 _2 파일로
-L.flushLogsSync();
+assert.ok(!fs.existsSync(path.join(tmp, 'DB', 'log.json')), '옛 파일 삭제');
 let files = fs.readdirSync(dir).sort();
 assert.ok(files.includes('2026-11-01.json'), '오래된 날도 지우지 않음: ' + files);
 assert.deepStrictEqual(read('2026-11-07.json').map(e => e.내용), ['d7-2', 'd7-1', 'd7-0']);
 assert.strictEqual(read('2026-11-20.json').length, 8000);
-assert.strictEqual(read('2026-11-20.json')[0].내용, 'new-1120'); // 1번 파일은 오래된 8000개, 최신이 위
+assert.strictEqual(read('2026-11-20.json')[0].내용, 'd20-7999'); // 1번 파일은 오래된 8000개, 최신이 위
 assert.strictEqual(read('2026-11-20.json')[7999].내용, 'd20-0');
 
 now = at('2026-11-21 00:00:01'); // 날짜 바뀜
@@ -42,7 +42,8 @@ L.logSystem({ 유형: 't', 내용: 'new-1121' });
 L.flushLogsSync();
 files = fs.readdirSync(dir).sort();
 const p2 = read('2026-11-20_2.json');
-assert.deepStrictEqual(p2.map(e => e.내용), ['new-1120-2']); // 이전 날짜 파일도 저장됨
+assert.strictEqual(p2[0].내용, 'new-1120'); // 이전 날짜 파일도 저장됨
+assert.strictEqual(p2.length, 1001);
 assert.deepStrictEqual(read('2026-11-21.json').map(e => e.내용), ['new-1121']);
 assert.ok(files.includes('2026-11-01.json'), '날짜가 바뀌어도 오래된 파일을 지우지 않음: ' + files);
 assert.ok(!files.some(f => f.includes('tmp')), '임시 파일 없음: ' + files);

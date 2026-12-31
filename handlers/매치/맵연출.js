@@ -1,6 +1,6 @@
 // 맵연출.js — 🗺️ 맵 뽑기 연출 프레임을 그린다. 맵 카드가 슬롯처럼 옆으로 흘러가다 당첨 맵에서 멈춘다.
 // 재료: assets/맵/카드/<게임>/<키>.png · assets/맵/연출/배경_<게임>.png (scripts/맵연출이미지.py).
-// 화면 가운데의 고정 테두리 안이 "지금 고른 칸"이고, 카드는 가운데에서 멀수록 어둡다.
+// 화면 가운데의 고정 테두리 안이 "지금 고른 칸"이고, 카드는 가운데에서 멀수록 어둡다. 뽑기가 끝나면 reelCache 를 비워 메모리를 돌려준다.
 const fs = require('fs');
 const path = require('path');
 const { Painter } = require('../레이드/그림판');
@@ -11,7 +11,7 @@ const W = 720, H = 405, CW = 225, CH = 279, PITCH = 248; // 카드 폭 225 + 간
 const CX = (W - CW) / 2, CY = 93;
 const ACCENT = { valorant: [253, 69, 86], overwatch: [250, 156, 30] };
 
-const cache = new Map(); // 파일 → { w, h, data } (맵 카드가 정해져 있어 다 들고 있어도 십수 MB)
+const cache = new Map(); // 파일 → { w, h, data }
 function load(file) {
   if (!cache.has(file)) {
     let img = null;
@@ -20,6 +20,7 @@ function load(file) {
   }
   return cache.get(file);
 }
+const clearReelCache = () => cache.clear();
 
 // 이미지를 (x0, y0) 에 찍는다. bright(0~1)로 어둡게, 화면 밖은 자른다.
 function blit(p, img, x0, y0, bright) {
@@ -85,4 +86,4 @@ function frame(game, strip, offset, speed = 0) {
   return p.png();
 }
 
-module.exports = { frame };
+module.exports = { frame, clearReelCache };

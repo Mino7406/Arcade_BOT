@@ -160,7 +160,7 @@ let levels = {}; // { [guildId]: { [userId]: xp } }
 let loaded = false;
 const cooldowns = new Map(); // `${guildId}:${userId}:${main|tts}` → 마지막 XP 지급 시각
 const activeVoiceUsers = new Set(); // `${guildId}:${userId}` — 현재 음성 채널에서 음소거/헤드셋오프가 아닌 상태로 활동 중
-// 음성 채널에서 본 봇 계정(`${guildId}:${userId}`). 멤버 캐시에 없으면
+// 음성 채널에서 본 봇 계정(`${guildId}:${userId}`). 멤버 캐시는 1시간마다 비워져(index.js sweeper)
 // state.member로는 노래봇 등을 못 알아볼 수 있어, 입장 이벤트 때 알아낸 걸 따로 기억해 둔다.
 const voiceBots = new Set();
 
@@ -395,7 +395,7 @@ function rememberVoiceBot(state) {
 //  2) 봇이 만든 임시 음성채널(허브로 만든 방)에 있고 — 고정 채널(1인실 등)에서는 지급 안 함
 //  3) 같은 방에 헤드셋을 끄지 않은 다른 사람(봇 제외)이 최소 1명 있어야 한다
 //     — 혼자 마이크 켜두고 잠수하며 XP만 쌓는 악용을 막는다.
-// 같은 방 사람 여부는 멤버 캐시가 아니라 음성 상태 캐시로 본다(멤버 캐시에는 아직 없는 사람이 있을 수 있음).
+// 같은 방 사람 여부는 멤버 캐시가 아니라 음성 상태 캐시로 본다(멤버 캐시는 1시간마다 비워짐).
 function isEarningVoiceXp(guild, userId) {
   if (!guild || !activeVoiceUsers.has(`${guild.id}:${userId}`)) return false;
   const channelId = guild.voiceStates.cache.get(userId)?.channelId;

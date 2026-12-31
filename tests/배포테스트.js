@@ -162,9 +162,9 @@ const tests = {
     s.minute();
     assert.deepStrictEqual([s.runs(), s.failed()], [next, null]);
   },
-  '설명서·테스트만 바뀌면 다시 켜지 않는다'() {
+  '설명서·테스트만 바뀌면(훅이 고친 version.json 포함) 다시 켜지 않는다'() {
     const s = server();
-    const next = s.push({ 'README.md': 'x', 'tests/로그테스트.js': '' });
+    const next = s.push({ 'README.md': 'x', 'tests/로그테스트.js': '', 'version.json': '{}' });
     const [said, did] = s.minute();
     assert.ok(said.includes('다시 켜지 않음') && did.length === 0 && s.runs() === next, said);
     assert.deepStrictEqual(s.minute(), ['', []]);
@@ -172,37 +172,9 @@ const tests = {
     s.push({ 'index.js': '// dies\n' });
     s.minute();
     assert.ok(s.failed());
-    s.push({ 'index.js': 'console.log(1);\n', 'README.md': 'y' });
+    s.push({ 'index.js': 'console.log(1);\n', 'version.json': '{"v":2}' });
     assert.deepStrictEqual(s.minute()[1], []);
     assert.strictEqual(s.failed(), null);
-  },
-  '매일 백업: DB 를 그날 파일로 묶고 최근 30개만 남긴다'() {
-    const s = server();
-    fs.mkdirSync(path.join(s.app, 'DB/log'));
-    fs.writeFileSync(path.join(s.app, 'DB/log/2026-12-31.json'), '[]');
-    fs.writeFileSync(path.join(s.app, 'DB/raid.json.tmp'), 'x'); // 쓰는 중인 임시 파일
-    const out = path.join(s.app, '..', 'backup');
-    fs.mkdirSync(out);
-    for (let i = 1; i <= 35; i++) fs.writeFileSync(path.join(out, `2020-01-${String(i).padStart(2, '0')}.tar.gz`), '');
-    fs.writeFileSync(path.join(out, '메모.txt'), '손으로 둔 파일');
-    const run = () => spawnSync('bash', [path.join(s.app, 'deploy/backup.sh')], { env: { ...s.env, OUT: out }, encoding: 'utf8' });
-    const r = run();
-    assert.strictEqual(r.status, 0, r.stderr);
-    const today = `${new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)}.tar.gz`; // 한국 날짜
-    const kept = fs.readdirSync(out).sort();
-    assert.deepStrictEqual(kept.filter(f => f.endsWith('.tar.gz')).length, 30);
-    assert.ok(kept.includes(today) && kept.includes('2020-01-35.tar.gz') && !kept.includes('2020-01-06.tar.gz') && kept.includes('메모.txt'), kept.join());
-    assert.strictEqual(fs.statSync(path.join(out, today)).mode & 0o077, 0, '다른 계정이 읽을 수 있음');
-    // 되돌리기: 빈 폴더에 풀면 그대로 나온다
-    const back = path.join(s.app, '..', 'back');
-    fs.mkdirSync(back);
-    execFileSync('tar', ['-xzf', path.join(out, today), '-C', back]);
-    assert.strictEqual(fs.readFileSync(path.join(back, 'DB/levels.json'), 'utf8'), '{"u":1}');
-    assert.deepStrictEqual(fs.readdirSync(path.join(back, 'DB')).sort(), ['levels.json', 'log']);
-    // 실패하면 실패로 끝나고, 이미 있는 백업은 그대로 둔다
-    fs.rmSync(path.join(s.app, 'DB'), { recursive: true });
-    assert.notStrictEqual(run().status, 0);
-    assert.deepStrictEqual(fs.readdirSync(out).sort(), kept);
   },
   '동시에 두 번 돌지 않는다'() {
     const s = server();

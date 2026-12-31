@@ -1,9 +1,0 @@
-[Unit]
-Description=Back up the Arcade bot data
-
-[Service]
-Type=oneshot
-User=root
-ExecStart=/bin/bash /opt/arcade-bot/deploy/backup.sh
-Nice=19
-IOSchedulingClass=idle

@@ -40,8 +40,8 @@ function saveTempChannels() {
   writeJsonIfChanged(DATA_PATH, [...tempChannelIds]);
 }
 
-// channel.members는 멤버 캐시를 거치는데, 캐시에 아직 없는 사람만 있으면
-// 사람이 있어도 0명으로 보일 수 있다. 빈 방 판단은 음성 상태 캐시로 직접 한다.
+// channel.members는 멤버 캐시를 거치는데, index.js의 sweeper가 1시간마다 멤버 캐시를 비우기
+// 때문에 사람이 있어도 0명으로 보일 수 있다. 빈 방 판단은 음성 상태 캐시로 직접 한다.
 function isRoomEmpty(channel) {
   return !channel.guild.voiceStates.cache.some(state => state.channelId === channel.id);
 }
