@@ -2,11 +2,12 @@
 // 좌표는 모두 설계 크기(900×640), 시간은 ms. age 는 맞은 순간부터, u 는 그 사람의 차례가 시작된 때부터 잰다.
 const { clamp01, smooth, easeOut, dice } = require('../공통/연출');
 const { CARD, STEP, MX, MY, BOX, cardX, cardMid, cardLight } = require('./연출도구');
-const { TAU, RAMP, dots, crescent, ray, ring, chips, orb, blast, blaze, splash, pillar, bolt, jagged, shard, plus, weapon, wisp, inhale, impact } = require('./도트효과');
+const { TAU, RAMP, dots, crescent, ray, ring, chips, orb, blast, blaze, splash, pillar, bolt, jagged, shard, plus, barrier, weapon, wisp, inhale, impact } = require('./도트효과');
 
 // ── 직업마다의 공격 ───────────────────────────────────────────
 // c: { x, y 맞는 자리 · x0, y0 카드의 아이콘 · dir 때리는 쪽(왼쪽 -1, 오른쪽 1) · u · lead 맞기까지의 시간 · age · seed · miss 빗나감 }
 // front 는 몬스터 앞에, back 은 몬스터 뒤에 그린다
+const SWING = 90, FLIGHT = 110;                // 칼을 휘두르기 시작하고 · 화살을 놓고 맞기까지
 const ART = {
   // 큰 칼을 뒤로 젖혔다가 반 바퀴 휘두른다
   sword: {
@@ -14,11 +15,11 @@ const ART = {
       const ramp = RAMP.sword, px = c.x + c.dir * 84, py = c.y + 50, flip = a => (c.dir < 0 ? a : Math.PI - a), a0 = -2.35, a1 = 0.5;
       const hold = (angle, opt) => weapon(p, 'sword', px + Math.cos(angle) * 62, py + Math.sin(angle) * 62, { turn: angle + Math.PI / 4, px: 7, ...opt });
       if (c.u < 80) return wisp(p, c.x0, c.y0, px, py - 20, clamp01((c.u + STEP) / 100), ramp, c.dir * 20);
-      if (c.age < 0) { const k = clamp01((c.u - 80) / (c.lead - 80)); return hold(flip(a0 - 0.35 * easeOut(k, 2)), { flash: k < 0.3 ? 0.9 : 0 }); }
-      const go = easeOut((c.age + STEP) / 120, 2), head = a0 + (a1 - a0) * go, tail = a0 + (a1 - a0) * 0.92 * smooth((c.age - 40) / 240);
+      if (c.age < -SWING) { const k = clamp01((c.u - 80) / (c.lead - SWING - 80)); return hold(flip(a0 - 0.35 * easeOut(k, 2)), { flash: k < 0.4 ? 0.9 : 0 }); }
+      const go = smooth(0.12 + 0.88 * clamp01((c.age + SWING) / (SWING + 90))), head = a0 + (a1 - a0) * go, tail = a0 + (a1 - a0) * 0.92 * smooth((c.age - 40) / 240);
       if (c.age < 300) crescent(p, px, py, flip(tail), flip(head), ramp, { rx: 158, ry: 140, thick: 0.42, fade: clamp01((c.age - 90) / 210), seed: c.seed });
       hold(flip(head), { melt: clamp01((c.age - 120) / 160) });
-      impact(p, c, ramp, { dir: flip(0.2), spread: 2.4, turn: 0.7 });
+      impact(p, c, ramp, { dir: flip(0.2), spread: 2.4, turn: 0.7 }); // 맞는 순간부터
     },
   },
   // 몬스터 둘레를 두 바퀴 돌며 베고, 마지막에 크게 가른다
@@ -47,16 +48,16 @@ const ART = {
   archer: {
     aim(c, y = 316) { const bx = c.x0 + (MX - c.x0) * 0.12, a = Math.atan2(c.y - y, c.x - bx); return { bx, by: y, a, ux: Math.cos(a), uy: Math.sin(a) }; },
     front(p, c) {
-      const ramp = RAMP.archer, { bx, by, a, ux, uy } = ART.archer.aim(c), loose = c.lead - STEP;
+      const ramp = RAMP.archer, { bx, by, a, ux, uy } = ART.archer.aim(c), loose = c.lead - FLIGHT;
       if (c.u < loose) {
         const k = easeOut(c.u / loose, 2);
         weapon(p, 'archer', bx - ux * 14 * k, by - uy * 14 * k, { turn: a, px: 6, sx: 1 + 0.12 * k, sy: 1 - 0.1 * k, flash: c.u < STEP ? 0.9 : 0 });
         orb(p, bx + ux * (44 - 14 * k), by + uy * (44 - 14 * k), 4 + 10 * k, ramp, { power: 0.9 });
         return;
       }
-      const since = c.age + STEP, tip = since < STEP ? 0.62 : 1.0, L = Math.hypot(c.x - bx, c.y - by);
+      const since = c.age + FLIGHT, tip = clamp01((since + 20) / FLIGHT), L = Math.hypot(c.x - bx, c.y - by);
       weapon(p, 'archer', bx + ux * 8 * (1 - since / 200), by + uy * 8 * (1 - since / 200), { turn: a, px: 6, sx: 0.92, sy: 1.06, hide: 'agf', melt: clamp01((since - 120) / 160) });
-      if (since < 240) ray(p, bx + ux * 30, by + uy * 30, bx + ux * L * tip, by + uy * L * tip, ramp, { w0: 3, w1: 12, power: 1.35, fade: clamp01((since - 60) / 180), seed: c.seed });
+      if (c.age < 200) ray(p, bx + ux * 30, by + uy * 30, bx + ux * L * tip, by + uy * L * tip, ramp, { w0: 3, w1: 12, power: 1.35, fade: clamp01((c.age + 20) / 200), seed: c.seed });
       if (c.age < 0) return;
       impact(p, c, ramp, { R: 62, n: 16, dir: a, spread: 1.1, drop: 50, turn: a });
     },
@@ -64,7 +65,7 @@ const ART = {
   // 빛을 모아 굵은 화살로 꿰뚫는다
   'archer+': {
     front(p, c) {
-      const ramp = RAMP.archer, { bx, by, a, ux, uy } = ART.archer.aim(c, 320), loose = c.lead - STEP;
+      const ramp = RAMP.archer, { bx, by, a, ux, uy } = ART.archer.aim(c, 320), loose = c.lead - FLIGHT;
       if (c.u < loose) {
         const k = c.u / loose, tx = bx + ux * 46, ty = by + uy * 46, tremble = k > 0.5 ? (Math.floor(c.u / STEP) % 2 ? 2 : -2) : 0;
         inhale(p, tx, ty, k * 1.15, 150, ramp, c.seed);
@@ -73,9 +74,9 @@ const ART = {
         ring(p, tx, ty, 62 * (1 - (k * 2.5) % 1) + 14, ramp, { thick: 0.22, power: 0.65 });
         return;
       }
-      const since = c.age + STEP, L = Math.hypot(c.x - bx, c.y - by), reach = since < STEP ? 0.7 : 1 + 0.55 * clamp01(since / 120), ex = bx + ux * L * reach, ey = Math.max(BOX.y0 - 60, by + uy * L * reach);
+      const since = c.age + FLIGHT, L = Math.hypot(c.x - bx, c.y - by), reach = c.age < 0 ? clamp01((since + 20) / FLIGHT) : 1 + 0.55 * easeOut((c.age + STEP) / 140, 2), ex = bx + ux * L * reach, ey = Math.max(BOX.y0 - 60, by + uy * L * reach);
       weapon(p, 'archer', bx - ux * 10, by - uy * 10, { turn: a, px: 7.5, sx: 0.9, sy: 1.08, hide: 'agf', melt: clamp01((since - 160) / 200) });
-      if (since < 400) ray(p, bx + ux * 26, by + uy * 26, ex, ey, ramp, { w0: 9, w1: 30, power: 1.5, fade: clamp01((since - 100) / 280), seed: c.seed });
+      if (c.age < 360) ray(p, bx + ux * 26, by + uy * 26, ex, ey, ramp, { w0: 9, w1: 30, power: 1.5, fade: clamp01((c.age - 60) / 300), seed: c.seed });
       if (c.age < 0) return;
       for (const side of [-1, 1]) chips(p, bx + ux * L * 0.5, by + uy * L * 0.5, c.age, ramp, { n: 8, far: 70, dir: a + side * Math.PI / 2, spread: 0.9, drop: 20, life: 260, seed: c.seed + side }); // 화살이 지나간 자리에서 갈라지는 바람
       impact(p, c, ramp, { R: 128, n: 32, dir: a, spread: 1.7, drop: 60, turn: a });
@@ -103,7 +104,8 @@ const ART = {
       if (c.age < 0) {
         const k = clamp01((c.u + STEP) / c.lead);
         wisp(p, c.x0, c.y0, c.x, top + 8, smooth(k), ramp, c.dir * 46);
-        if (k > 0.4) ring(p, c.x, top + 12, 64 * (k - 0.4) / 0.6, ramp, { flat: 0.24, thick: 0.4, power: 1.1 }); // 빛이 내려올 고리가 하늘에 열린다
+        if (k > 0.35) ring(p, c.x, top + 12, 64 * (k - 0.35) / 0.65, ramp, { flat: 0.24, thick: 0.4, power: 1.1 }); // 빛이 내려올 고리가 하늘에 열린다
+        if (c.age > -80) pillar(p, c.x, BOX.y0 + 2, top + (c.y + 56 - top) * clamp01((c.age + 100) / 100) ** 1.4, 18, ramp, 1.2, c.seed); // 고리에서 빛이 내려온다
         return;
       }
       const q = c.age / 320;
@@ -275,17 +277,16 @@ function shield(p, col, age, look, seed) {
     dots(p, L, T, R, B, lit, (X, Y) => { const a = Math.atan2(Y - y + 40, X - x), d = Math.hypot(X - x, Y - y + 40) / 140, beam = Math.sin(a * 10 + age / 130) * 0.5 + 0.5; return d > 1 ? 0 : (1 - out) * k * (1 - d) * (beam * 1.7 - 0.1); }, 0.85); // 방패 뒤로 퍼지는 빛살
     weapon(p, 'tank', x, y - 6 - 44 * k, { px: 5 + 3.6 * k, flash: age < 0 ? 0.55 * (1 - k) + 0.1 : age < STEP * 2 ? 0.7 : 0, tint: [255, 236, 160], melt: out });
   }
-  if (look === 'guard' && age >= -80 && age < 380) { // 푸른 빛으로 된 방패가 펼쳐졌다가 흩어진다
-    const k = easeOut((age + 80 + STEP) / 160, 2.4), out = clamp01((age - 180) / 200);
-    if (age < 240) ring(p, x, y - 30, 40 + 74 * easeOut((age + 80) / 300, 2), lit, { thick: 0.12, power: 1.1 * (1 - (age + 80) / 320) });
-    weapon(p, 'tank', x, y - 30, { px: 12 - 3.4 * k, mono: ramp, flash: age < 0 ? 0.6 : age < STEP ? 0.9 : 0, tint: [220, 240, 255], alpha: 0.92, melt: out });
-  }
+  if (look === 'guard') barrier(p, [L, T, R, B], [x, CARD.y + 86], age + 80, ramp, { life: 520 }); // 카드 한가운데에서 육각 무늬의 막이 퍼져 덮는다(수호자의 방패와 헷갈리지 않게 방패 그림을 쓰지 않는다)
   if (age < 0) return;
-  if (look !== 'ice' && age >= STEP && age < 280) { // 방패를 비스듬히 스치는 반짝임
+  if (look === 'tank' && age >= STEP && age < 280) { // 방패를 비스듬히 스치는 반짝임
     const head = -150 + 300 * (age - STEP) / 240;
     dots(p, x - 80, y - 110, x + 80, y + 50, lit, (X, Y) => { const d = Math.abs(X - x + (Y - y + 30) * 0.6 - head) / 16, r = Math.hypot(X - x, Y - y + 30) / 74; return d > 1 || r > 1 ? 0 : 1.2 - d * 0.7; }, 0.75);
   }
-  chips(p, x, y - 30, age, ramp, { n: 12, far: 120, drop: look === 'ice' ? 60 : -20, seed: seed + col, flat: 1 });
+  if (look !== 'guard') chips(p, x, y - 30, age, ramp, { n: 12, far: 120, drop: look === 'ice' ? 60 : -20, seed: seed + col, flat: 1 });
 }
 
-module.exports = { LEAD, strike, tapsOf, heal, shield };
+// 방어한 카드가 맞는 순간: 막이 다시 켜지며 부딪친 자리에서 물결친다
+const block = (p, col, age) => barrier(p, [cardX(col) + 3, CARD.y + 3, cardX(col) + CARD.w - 3, CARD.y + CARD.h - 3], [cardMid(col), CARD.y + 40], age, RAMP.guard, { life: 460, power: 1.15 });
+
+module.exports = { LEAD, strike, tapsOf, heal, shield, block };

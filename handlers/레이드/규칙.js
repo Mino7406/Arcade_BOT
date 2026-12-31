@@ -97,7 +97,7 @@ const FROST_RATE = 0.6;
 const ACTIONS = {
   attack: { name: '공격', emoji: '⚔️' },
   skill:  { name: '스킬', emoji: '✨' },
-  guard:  { name: '방어', emoji: '🛡️' },
+  guard:  { name: '방어', emoji: '🧱' }, // 🛡️ 는 수호자의 그림이라 쓰지 않는다
   potion: { name: '회복약', emoji: '🍖' },
 };
 

@@ -1631,6 +1631,7 @@ function engraved(str, x, y, size, color, opt = {}) {
 }
 // 움직이는 그림(턴연출.js)이 장면을 나눠 그릴 때만 쓰는 값. 평소 그림은 늘 빈 값이다.
 //  clean 고르는 중 표시(준비 리본·예고 상자)를 뺀다 · body: false 몬스터를 뺀다 · fx: false 기술 효과를 뺀다
+//  sky 하늘에서 다가오는 별(습격·필살 예고) · ash 떨어진 자리에 남은 연기와 불씨: false 면 그 부분을 뺀다(턴연출.js 가 움직이게 직접 그린다)
 //  count 오른쪽에 보여 줄 피해 합계 · unhurt 맞은 카드에 받은 피해 숫자를 아직 적지 않는다 · turn TURN 배지에 적을 턴 · tick 번개·불길의 모양(같은 값이면 같은 모양이라 장면끼리 겹쳐진다)
 let look = {};
 const holdTick = (n) => { if (look.tick !== undefined) energyTick = look.tick * 1000 + n; }; // 몸이나 효과를 빼고 그려도 나머지 모양이 달라지지 않게 층마다 맞춘다
@@ -1721,9 +1722,9 @@ moveArt === 'attack' ? 10 : moveArt === 'smash' || moveArt === 'burst' || moveAr
     if (b.rage && !hideBody && withBody) { if (isAlat(m)) ALAT().alatRageAura(W / 2, monsterY); else rageFx(m, W / 2, monsterY, 112, pose, 'aura'); } // 알바트리온 분노는 전용 연출(윤곽선 대신 열기·불길·불씨)
     const shaking = !usedMove && isWarnIntent(b); // 필살기·대폭발 예고 중(선택 화면)
     // 흉성(용뢰 테마): 착지한 턴의 결과 화면과 그다음 쉬는 턴(용뢰를 모으는 중)엔 용뢰가 빠진 돌덩이 모습
-    if (!r.showingResult && b.intent === 'ambush') HEUNG().ambushSky(W / 2, monsterY); // 습격 예고: 하늘에서 내려오는 붉은 혜성
+    if (!r.showingResult && b.intent === 'ambush' && look.sky !== false) HEUNG().ambushSky(W / 2, monsterY); // 습격 예고: 하늘에서 내려오는 붉은 혜성
     if (r.showingResult && (last?.ambushLanded || last?.cometLanded)) HEUNG().ambushImpact(W / 2, monsterY, 'back');
-    if (skyDotNow) cometDot(W / 2, monsterY - 20);
+    if (skyDotNow && look.sky !== false) cometDot(W / 2, monsterY - 20);
     if (usedFx && SKILL_FX.includes(usedFx)) skillCtx = { fx: usedFx, mx: W / 2, my: monsterY, targets: [] };
     alatTargets = ALAT().ALAT_FX.includes(usedFx) ? b.members.filter(mm => last?.hits?.[mm.userId]).map(mm => [20 + activeRoles.indexOf(mm.role) * (CARD_W + CARD_GAP) + CARD_W / 2, CARD_Y + 86]) : [];
     heungTargets = usedFx === 'lightning' ? b.members.filter(mm => last?.hits?.[mm.userId]).map(mm => 121.5 + activeRoles.indexOf(mm.role) * 219) : []; // 낙뢰가 내려칠 카드 위치
@@ -2045,7 +2046,7 @@ moveArt === 'attack' ? 10 : moveArt === 'smash' || moveArt === 'burst' || moveAr
       }
     }
     if (r.showingResult && ALAT().ALAT_FX.includes(usedFx)) ALAT().alatOverlay(usedFx, W / 2, monsterY, alatTargets, 'hit');
-    if (ambushStage >= 0) HEUNG().ambushFlash(ambushStage, W / 2, monsterY);
+    if (ambushStage >= 0 && look.ash !== false) HEUNG().ambushFlash(ambushStage, W / 2, monsterY);
     if (r.showingResult && last?.escaton && b.alat) ALAT().escFlash(Math.min(3, r.escStage ?? 0), W / 2, monsterY, false, escEl(last.escaton.element), b.members.map(mm => [20 + activeRoles.indexOf(mm.role) * (CARD_W + CARD_GAP) + CARD_W / 2, CARD_Y + 70]));
     if (r.showingResult && last?.escaton && b.alat && (r.escStage ?? 0) >= 1) ALAT().escBanner(!!last.escaton.suppressed, escEl(last.escaton.element)); // 에스카톤 전용 스킬 띠(첫 장면은 타이틀 카드가 대신) // 에스카톤: 화면 전체 번쩍임과 다섯 속성 폭발(맨 위에 덮음) // 착지: 화면 전체 붉은 번쩍임과 폭발(맨 위에 덮음)
   }, r.battle?.monster ?? r.monster];
