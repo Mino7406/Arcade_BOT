@@ -120,7 +120,7 @@ const phase = () => raidMod.raidForTest(channel.guildId)?.phase;
   rr1.battle.hp = 1500; // 에스카톤 전에 쓰러지지 않을 만큼(600이면 치명타가 몰리면 에스카톤 전에 끝나 흔들렸다), 몇 턴 안에 끝날 만큼
   rr1.battle.alat.cycleTurn = rr1.battle.alat.cycleLen - 1; // 다음 턴이 에스카톤
   let sawEscaton = false, suppressedAll = true, g1 = 0;
-  while (phase() === 'battle' && g1++ < 12) {
+  while (phase() === 'battle' && g1++ < 40) { // 보통 8~11번이면 끝나지만 공격이 약하게 나온 날은 12번을 넘어 흔들렸다
     const b = raidMod.raidForTest(MAIN).battle;
     const escaton = b.intent === 'smash';
     for (const mm of b.members) mm.hp = Math.max(mm.hp, 100); // 속성 무관 무작위 공격과 약점 피해로 파티가 쓰러져 전멸하면 클리어 화면이 아니라서 흔들렸다 — 이 흐름은 클리어 경로를 보는 테스트라 체력을 채워 둔다
