@@ -140,7 +140,15 @@ function createStatic({ fetchJson, fetchBuffer, dir }) {
     }
   }
 
-  return { load, version: getVersion, champName, iconFile, urlIcon };
+  // 받은 지 maxAge(ms)가 지난 그림을 지운다(다음에 쓸 때 새로 받는다)
+  function prune(kind, maxAge) {
+    const folder = path.join(dir, kind);
+    try {
+      for (const name of fs.readdirSync(folder)) if (Date.now() - fs.statSync(path.join(folder, name)).mtimeMs > maxAge) fs.rmSync(path.join(folder, name), { force: true });
+    } catch { /* 폴더가 아직 없으면 지울 것도 없다 */ }
+  }
+
+  return { load, version: getVersion, champName, iconFile, urlIcon, prune };
 }
 
 module.exports = { createStatic };

@@ -9,6 +9,7 @@
 const path = require('path');
 const { tierText } = require('./롤그림');
 const { tierKo } = require('./발로그림');
+const { shortNum } = require('./메이플집계');
 
 const pct = r => `${Math.round(100 * r)}%`;
 const num = n => Math.round(n).toLocaleString('en-US');
@@ -53,7 +54,7 @@ const GAMES = {
     },
   },
   ow: {
-    source: '데이터: 넥슨 오버워치 홈페이지, OverFast · 넥슨·Blizzard가 보증하지 않음', games: v => v.mode?.all.games ?? 0,
+    source: '데이터: 넥슨 오버워치 홈페이지, OverFast · 넥슨·Blizzard가 보증하지 않음', basis: '전체 기록 · 처치·피해·치유는 10분당', games: v => v.mode?.all.games ?? 0,
     side(v) {
       const t = v.mode.all, icons = v.icons, art = { size: 1.28, focus: [0.5, 0], at: [0.5, 0.012], fade: [0.5, 0.7] }, top = v.mode.heroes[0]?.hero;
       const best = Object.keys(ROLES).filter(role => v.ranks[role]).map(role => ({ role: ROLES[role], ...v.ranks[role] })).sort((a, b) => rankOrder(b) - rankOrder(a))[0];
@@ -62,6 +63,17 @@ const GAMES = {
         name: v.player.name, tier: best ? `${best.role} ${best.text}` : '배치 전', emblem: best ? path.join(LEVELS, `ow_${best.tier}.png`) : icons.avatar, circle: !best,
         hero: { key: top, file: icons.heroes[top], opt: art, big: art },
         stats: [stat('승률', t.games ? t.wins / t.games : null, pct), stat('KDA', (t.elims + t.assists) / Math.max(1, t.deaths), f2), stat('처치', per10('elims'), f1), stat('피해', per10('dmg'), num), stat('치유', per10('heal'), num)],
+      };
+    },
+  },
+  maple: { // 경기가 없는 게임이라 판 수를 세지 않고, 두 캐릭터가 지금까지 키운 것을 견준다
+    source: 'Data based on NEXON Open API', basis: '지금 캐릭터', games: () => Infinity,
+    side(v) {
+      const s = v.stat, me = v.player;
+      return {
+        name: me.name, tier: me.job, emblem: null,
+        hero: { key: v.art, file: v.icons.body, opt: { size: 4.55, focus: v.look, at: [0.5, 0.765] }, big: { size: 5 / 3, focus: [0.51, 0.92], at: [0.5, 0.765] } },
+        stats: [stat('레벨', me.level, String), stat('전투력', s.전투력 ?? null, shortNum), stat('유니온', v.union?.level || null, num), stat('스타포스', s.스타포스 ?? null, num), stat('무릉도장', v.dojang?.floor || null, n => `${n}층`)],
       };
     },
   },
@@ -74,7 +86,7 @@ function buildCompare(game, left, right) {
   const g = GAMES[game], views = [left, right], games = views.map(v => (v ? g.games(v) : 0));
   const empty = games.findIndex(n => !n);
   if (empty >= 0) return { empty };
-  const basis = game === 'ow' ? '전체 기록 · 처치·피해·치유는 10분당' : `최근 ${games[0] === games[1] ? games[0] : games.join('판 · ')}판`;
+  const basis = g.basis ?? `최근 ${games[0] === games[1] ? games[0] : games.join('판 · ')}판`;
   return { game, games, footer: `${basis} · ${g.source}`, sides: views.map(g.side) };
 }
 

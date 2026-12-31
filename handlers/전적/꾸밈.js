@@ -1,4 +1,4 @@
-// 꾸밈.js — 전적 그림 네 가지(롤·발로란트·이터널 리턴·오버워치)가 같이 쓰는 그림 도구: 게임별 색, 캐릭터 그림이 스며드는 판, 승패 고리·막대·최근 흐름.
+// 꾸밈.js — 전적 그림 다섯 가지(롤·발로란트·이터널 리턴·오버워치·메이플)가 같이 쓰는 그림 도구: 게임별 색, 캐릭터 그림이 스며드는 판, 승패 고리·막대·최근 흐름.
 // 크기: 디스코드는 그림을 550×350 안에 들어가게 줄여 보여 준다(2026-12 PC 화면에서 잰 값). 정사각형으로 만들면 세로에 걸려 350×350 으로 작아지므로
 //   큰 화면은 같은 비율인 1120×712 로 만들고, 내용이 적은 화면은 폭과 높이를 줄여 글자가 더 크게 보이게 한다. 본문 글자는 22px 이상(화면에서 약 11px).
 // 줄마다 색이 다른 것은 장식이 아니라 그 줄 캐릭터·티어 그림에서 뽑은 색이다(tintOf).
@@ -22,6 +22,7 @@ const THEMES = {
   valorant: { ...BASE, muted: '#b6c0ce', bg: '#0b1219', panel: '#17222d', accent: '#ff4655', big: '#ffffff', cut: 16 }, // 게임 화면처럼 모서리를 비스듬히 자른다. 강조색이 패배색과 같아 숫자에는 흰색을 쓴다
   er: { ...BASE, bg: '#0a0f18', panel: '#151d2b', accent: '#4db8ea', radius: 14 },
   ow: { ...BASE, bg: '#0f131c', panel: '#1b2131', accent: '#f99e1a', radius: 10 },
+  maple: { ...BASE, muted: '#c9b8ae', hole: '#43342e', vacant: '#1b1411', bg: '#140e0c', panel: '#261c18', accent: '#ff8552', radius: 12 }, // 단풍빛. 잠재능력 등급색(초록·노랑·보라·하늘)이 도드라지게 바탕은 갈색
 };
 
 const hexRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
@@ -186,10 +187,11 @@ function createKit(p, fonts, C) {
     T(pct(wins + losses ? wins / (wins + losses) : null), cx, cy, { align: 'center', size: 27, bold: true });
   }
 
-  // ── 네 게임이 똑같이 쓰는 칸 ──
+  // ── 게임들이 똑같이 쓰는 칸 ──
   // 머리 판(높이 120): 왼쪽에 얼굴·티어와 이름, 오른쪽에 가장 많이 한 캐릭터가 크게 스며든다
   // card: 플레이어 카드처럼 가로로 긴 그림(정사각형 가운데에 담아 둔 파일). 높이를 판에 맞춰 통째로 넣고 왼쪽만 흐린다. 있으면 art 대신 쓴다.
-  function header({ name, line, detail, corner, note, badge, emblem, circle, tint, art: file, artOpt, card, cardWidth = 600, w = W - 2 * X, aw = 360 }) {
+  // side: 부른 쪽이 오른쪽 끝에 따로 그릴 폭(그만큼 글자를 비켜 쓴다)
+  function header({ name, line, detail, corner, note, badge, emblem, circle, tint, art: file, artOpt, card, cardWidth = 600, w = W - 2 * X, aw = 360, side }) {
     if (card) { file = card; aw = Math.min(cardWidth, w - 330); artOpt = { size: cardWidth, focus: [1 - aw / cardWidth / 2, 0.5], fade: [0.55, 0] }; }
     const box = [X, X, w, 120], cy = X + 60, right = X + w, tx = X + 128;
     panel(...box, { tint: tint ?? tintOf(file) ?? C.accent, strength: 0.5, reach: 0.95, from: 'right', edge: C.accent });
@@ -197,7 +199,7 @@ function createKit(p, fonts, C) {
     if (circle) { p.circle(X + 66, cy, 49, C.accent); face(emblem, X + 66, cy, 92); }
     else if (emblem) icon(emblem, X + 66, cy, 106);
     else p.circle(X + 66, cy, 44, C.hole);
-    const wide = w - 128 - (card ? aw * 0.68 : file ? Math.min(240, w * 0.25) : 20) - (badge ? BADGE + 12 : 0);
+    const wide = w - 128 - (side ?? (card ? aw * 0.68 : file ? Math.min(240, w * 0.25) : 20)) - (badge ? BADGE + 12 : 0);
     const head = corner ? wide - width(corner, 24) - 14 : wide, shown = Math.min(head, width(name, 40, true));
     T(name, tx, cy - (line ? 31 : 18), { size: 40, bold: true, maxWidth: head });
     if (corner) muted(corner, tx + shown + 14, cy - (line ? 27 : 14), { size: 24 });
@@ -280,7 +282,7 @@ function cardRenderer({ name, theme, draw, sample }) {
         const fonts = { regular: loadFont(path.join(fontDir, 'NanumGothic-Regular.ttf')), bold: loadFont(path.join(fontDir, 'NanumGothic-Bold.ttf')) };
         const fallback = loadFont(path.join(fontDir, 'DejaVuSans.ttf')); // 나눔고딕에 없는 글자(그리스 문자 등)는 이 폰트로
         fonts.regular.fallback = fallback; fonts.bold.fallback = fallback;
-        kit = createKit(sharedPainter(MAX_W, MAX_H, RENDER_SCALE), fonts, THEMES[theme]); // 네 게임이 그림판 하나를 함께 쓴다
+        kit = createKit(sharedPainter(MAX_W, MAX_H, RENDER_SCALE), fonts, THEMES[theme]); // 모든 게임이 그림판 하나를 함께 쓴다
       } catch (err) {
         unavailable = true;
         console.error(`${name} 그림을 쓸 수 없어 글자 화면으로 대신합니다:`, err.message);

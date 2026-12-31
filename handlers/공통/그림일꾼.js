@@ -19,6 +19,7 @@ const PAINTERS = {
   valorant: view => require('../전적/발로그림').renderValorant(view),
   er: view => require('../전적/이리그림').renderEr(view),
   ow: view => require('../전적/오버그림').renderOw(view),
+  maple: view => require('../전적/메이플그림').renderMaple(view),
   compare: view => require('../전적/비교그림').renderCompare(view),
   compareSpin: view => require('../전적/비교연출').spin(view),
   weekly: view => require('../레벨/주간그림').renderWeekly(view),
@@ -61,7 +62,7 @@ function serve() {
   });
   if (workerData.warm === 'raid') require('../레이드/그림').warmUp(require('../레이드/전투').MONSTERS);
   if (workerData.warm === 'record') {
-    for (const [file, name] of [['롤그림', 'warmLolRender'], ['발로그림', 'warmValorantRender'], ['이리그림', 'warmErRender'], ['오버그림', 'warmOwRender']]) require(`../전적/${file}`)[name]();
+    for (const [file, name] of [['롤그림', 'warmLolRender'], ['발로그림', 'warmValorantRender'], ['이리그림', 'warmErRender'], ['오버그림', 'warmOwRender'], ['메이플그림', 'warmMapleRender']]) require(`../전적/${file}`)[name]();
   }
 }
 

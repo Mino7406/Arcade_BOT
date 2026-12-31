@@ -1,5 +1,5 @@
 // 계정.js — /전적에서 쓰는 게임 계정 연결 저장소와 "테스트 서버 한정" 판정.
-// 저장 모양: { [discordUserId]: { lol?: { puuid, name, tag }, valorant?: { name, tag, region }, er?: { name }, ow?: { name, tag } } }
+// 저장 모양: { [discordUserId]: { lol?: { puuid, name, tag }, valorant?: { name, tag, region }, er?: { name }, ow?: { name, tag }, maple?: { name } } }
 // 계정마다 at(그 계정을 연결한 때), swapped(다른 계정에서 바꿔 연결했으면 true)가 붙는다. 이 표시가 생기기 전에 연결한 것에는 없다.
 const fs = require('fs');
 const path = require('path');
