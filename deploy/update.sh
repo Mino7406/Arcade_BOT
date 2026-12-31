@@ -76,7 +76,7 @@ main() {
 
   # (한글 이름을 따옴표로 감싸지 않게 quotePath 를 끈다)
   changed=$(git -c core.quotePath=false diff --name-only "$good" "$new")
-  if ! grep -qvE '^(tests/|README\.md$|version\.json$|\.git)' <<<"$changed"; then
+  if ! grep -qvE '^(tests/|README\.md$|\.git)' <<<"$changed"; then
     git reset -q --hard "$new"
     echo "$new" > .git/running
     rm -f .git/update-failed

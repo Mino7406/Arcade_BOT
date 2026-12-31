@@ -1,5 +1,5 @@
 // 버전 표시 테스트: node tests/버전테스트.js
-// /관리 첫 화면의 "버전 <커밋 코드> · 켜진 시각" 줄. git 이 있는 서버, .git 없이 파일만 받는 호스팅, 되돌아온 경우를 임시 폴더에서 본다.
+// /관리 첫 화면의 "버전 <커밋 코드> · 켜진 시각" 줄. git 이 있는 서버, 되돌아온 경우, git 이 없는 곳을 임시 폴더에서 본다.
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync } = require('child_process');
 const repo = path.join(__dirname, '..');
@@ -34,12 +34,7 @@ try {
   assert.ok(fs.existsSync(path.join(server, '.git', 'ready')));
   load(make('nogit')).markReady();
 
-  // 3) .git 없는 호스팅: 커밋 시각이라도(보는 사람의 시간대로)
-  const files = make('files');
-  fs.writeFileSync(path.join(files, 'version.json'), JSON.stringify({ subject: '제목', date: '12/30 10:13', committedAt: '2026-12-30T10:13:00+00:00' }));
-  assert.match(load(files).versionLine(), /^버전 <t:1798625580:f> 커밋 · <t:\d+:R> 켜짐$/);
-
-  // 4) 아무것도 없음
+  // 3) git 이 없는 곳
   assert.match(load(make('none')).versionLine(), /^버전 \? · <t:\d+:R> 켜짐$/);
   console.log('통과');
 } finally {

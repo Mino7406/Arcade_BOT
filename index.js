@@ -6,12 +6,6 @@ const { Client, GatewayIntentBits, Partials, Collection, Events, Options } = req
 const { notice, asEphemeral } = require('./handlers/공통/카드');
 const fs = require('fs');
 
-// 예전 위치(루트)에 남아있던 JSON 저장 파일이 있다면 DB/ 폴더로 옮긴다(내용은 그대로, 위치만
-// 이동). 콘솔에 명령어를 입력할 수 없는 호스팅(버튼으로만 시작/재시작)에서도 봇을 켤 때마다
-// 자동으로 처리되도록, 아래 다른 모듈을 require하기 전에(=그 모듈들이 DB/ 파일을 읽기 전에)
-// 가장 먼저 실행한다. 옮길 파일이 없으면 아무 일도 하지 않는다(migrate.js 참고).
-require('./migrate').migrateOldDbFiles();
-
 const { handleGameSelect, handleNaejeonModal, handleNaejeonEditModal, handleNaejeonButton, handleNaejeonMatchEditModal, handleNaejeonNotifyModal, handleNaejeonMemberAdd, handleNaejeonMemberRemove, buildPublicMessagePayload: buildNaejeonMessagePayload } = require('./handlers/매치/내전');
 const { handleMojipGameSelect, handleMojipModal, handleMojipEditModal, handleMojipButton, handleMojipMatchEditModal, handleMojipNotifyModal, handleMojipMemberAdd, handleMojipMemberRemove, buildMojipMessagePayload } = require('./handlers/매치/모집');
 const { armAutoEnd, autoEndAt, AUTO_CLOSE_DELAY_MS, GENERAL_MESSAGE_DELETE_DELAY_MS, autoDeleteMatch, scheduleCancelledDelete, scheduleMessageDelete, armNotifyReminder, autoEnableNotifyOnRestore, ADMIN_IDS, saveAll, enableSaveNow, loadRows, loadMatchRecoveries, recoverCancelledEmbeds, ensureMatchRole } = require('./handlers/매치/공용');
@@ -70,11 +64,8 @@ const client = new Client({
   // (반응 이벤트 말고는 partial 이 필요한 이벤트가 없어서, 렐름이 닫혀 있으면 이것도 끈다.)
   partials: REALM_OPEN ? [Partials.Message, Partials.Reaction] : [],
 
-  // ── 메모리 상한 ──────────────────────────────────────────────
-  // 몇 달씩 켜두는 봇이라 discord.js 기본 캐시(유저·멤버·메시지)가 "한 번 본 것"을 계속
-  // 들고 있으면서 메모리가 우상향한다. 이 봇의 핸들러는 필요한 유저/멤버/채널을 그때그때
-  // .fetch()로 가져오고(전부 .catch(() => null) 처리), 게임/매치가 편집하는 메시지는 자기
-  // 객체에 참조를 따로 들고 있어서 — 아래처럼 캐시를 줄이고 주기적으로 비워도 동작에 영향이 없다.
+  // 안 쓰는 것은 캐시하지 않고, 메시지는 채널마다 최근 것만 둔다(게임/매치가 편집하는 메시지는 자기 객체에 참조를 따로 들고 있다).
+  // 유저·멤버는 비우지 않는다: 서버 인원만큼에서 멈추고, 이름·역할이 바뀌면 GuildMembers 인텐트로 갱신된다.
   makeCache: Options.cacheWithLimits({
     ...Options.DefaultMakeCacheSettings,
     MessageManager: 25,        // 채널당 캐시 메시지 상한 (기본 200)
@@ -85,12 +76,6 @@ const client = new Client({
     ThreadManager: 0,          // 스레드 안 씀
     ThreadMemberManager: 0,
   }),
-  sweepers: {
-    ...Options.DefaultSweeperSettings,
-    messages:     { interval: 600, lifetime: 900 },                                    // 10분마다 15분 지난 캐시 메시지 제거
-    users:        { interval: 3600, filter: () => (u) => u.id !== u.client.user.id },  // 1시간마다 봇 외 유저 캐시 비움
-    guildMembers: { interval: 3600, filter: () => (m) => m.id !== m.client.user.id },  // 1시간마다 봇 외 멤버 캐시 비움
-  },
 });
 
 client.commands = new Collection();
@@ -271,18 +256,15 @@ function logBlocked(interaction, 사유) {
   }
 }
 
-// ─── 응답 지연·메모리 진단 ────────────────────────────────────
-// 버튼을 누르자마자 ack하는 핸들러에서도 Unknown interaction(10062)이 몰려서 나고, 호스팅이
-// 메모리 초과(exit 137)로 강제 종료한 적이 있다. 원인 후보는 셋이다:
-//  (1) 이벤트 루프가 멈춤(CPU 25% 제한·GC) → 아래 '루프 지연 최대'가 커진다
+// ─── 응답 지연 진단 ──────────────────────────────────────────
+// 버튼을 누르자마자 ack하는 핸들러에서도 Unknown interaction(10062)이 몰려서 난 적이 있다. 원인 후보는 둘이다:
+//  (1) 이벤트 루프가 멈춤(CPU 부족·GC) → 아래 '루프 지연 최대'가 커진다
 //  (2) 게이트웨이 연결이 끊겼다 재개되며 밀린 이벤트가 늦게 도착 → '연결 재개' 로그가 같이 찍힌다
-//  (3) 메모리가 256MB 한도에 근접 → RSS가 높게 찍힌다
-// 콘솔로만 남긴다(호스팅 콘솔에서 바로 보이게). 평소엔 아무것도 출력하지 않는다.
+// 콘솔로만 남긴다(journalctl -u arcade-bot). 평소엔 아무것도 출력하지 않는다.
 const { monitorEventLoopDelay } = require('perf_hooks');
 const loopDelay = monitorEventLoopDelay({ resolution: 20 });
 loopDelay.enable();
 const SLOW_INTERACTION_MS = 2500;  // 디스코드 응답 제한(3초)에 근접한 상호작용만 기록
-const MEMORY_WARN_RSS_MB = 230;   // 요금제 RAM 256MB 기준 경고선
 // 로그가 얼마나 자주 반복되는지 보이도록 각 줄 앞에 KST 시각을 붙인다.
 const { KST_OFFSET_MS } = require('./handlers/공통/시간');
 function diagWarn(msg) {
@@ -323,24 +305,10 @@ const exitRecord = require('./handlers/공통/종료기록');
 
 // 재연결 시도·재개는 몇 시간마다 늘 일어나는 정상 동작이라 남기지 않는다. 다시 붙지 못하고 끊긴 경우만 남긴다.
 client.on(Events.ShardDisconnect, (event) => diagWarn(`🔌 게이트웨이 연결 끊김 (코드 ${event?.code ?? '-'})`));
-let memWarnedAt = 0;
-// RSS가 지금까지의 최고치보다 MEMORY_STEP_MB 넘게 오를 때마다 한 줄 남긴다 — 어느 시점(레이드·명령어 등)에
-// 메모리가 뛰는지 콘솔 시각으로 맞춰볼 수 있게. 최고치 기준이라 오르내리기만 하면 다시 찍히지 않는다.
-const MEMORY_STEP_MB = 20;
-let rssPeakMb = 0;
-setInterval(() => {
-  const rssMb = process.memoryUsage().rss / 1048576;
-  if (rssPeakMb && rssMb > rssPeakMb + MEMORY_STEP_MB) diagWarn(`📈 메모리 최고치 갱신 (+${Math.round(rssMb - rssPeakMb)}MB)`);
-  rssPeakMb = Math.max(rssPeakMb, rssMb);
-  if (rssMb < MEMORY_WARN_RSS_MB) return;
-  if (Date.now() - memWarnedAt < 30 * 60 * 1000) return;
-  memWarnedAt = Date.now();
-  diagWarn(`🧠 메모리 경고선(${MEMORY_WARN_RSS_MB}MB) 초과`);
-}, 60_000);
-// C 라이브러리 종류(glibc/musl)와 메모리 관련 환경변수 — 네이티브 메모리 대책을 고를 때 필요하다.
+// C 라이브러리 종류(glibc/musl) — 네이티브 메모리 대책을 고를 때 필요하다.
 function runtimeInfo() {
   const glibc = process.report?.getReport?.()?.header?.glibcVersionRuntime;
-  return `Node ${process.version} · ${process.platform}/${process.arch} · ${glibc ? `glibc ${glibc}` : 'glibc 아님(musl 등)'} · MALLOC_ARENA_MAX=${process.env.MALLOC_ARENA_MAX ?? '미설정'}`;
+  return `Node ${process.version} · ${process.platform}/${process.arch} · ${glibc ? `glibc ${glibc}` : 'glibc 아님(musl 등)'}`;
 }
 
 // ─── 봇 준비 완료 시 ──────────────────────────────────────────
@@ -356,7 +324,7 @@ async function onReady(c) {
   if (_readyDone) return;
   _readyDone = true;
   console.log(`✅ 봇 로그인 완료: ${c.user.tag}`);
-  console.log(require('./handlers/공통/버전').commitLine()); // 호스팅이 최신 푸시를 불러왔는지 확인용
+  console.log(require('./handlers/공통/버전').commitLine());
   setLogClient(c); // 로그에 유저 이름을 적을 때 캐시에서 찾기 위함
   c.startedAt = new Date();
   // 카드 게임 썸네일(여백 넣어 65%)용 앱 이모지 확인·등록 — 복원하며 카드를 다시 그리기 전에 준비한다.
@@ -394,7 +362,6 @@ async function onReady(c) {
   startPatchNoteWatcher(c); // 롤·발로란트·오버워치·배그·이터널 리턴 공식 홈페이지의 새 패치노트·점검 공지(이터널 리턴은 쿠폰도)를 지정 채널에 알림
   dataReady = true;
   diagWarn(`📊 시작 직후 메모리 (${runtimeInfo()})`);
-  rssPeakMb = process.memoryUsage().rss / 1048576;
   logSystem({
     유형: '봇 상태',
     내용: `봇 시작 — ${c.user.tag}, 서버 ${c.guilds.cache.size}개, 복원된 내전 ${c.naejeonMatches?.size ?? 0}건 / 모집 ${c.mojipMatches?.size ?? 0}건, Node ${process.version}`,
@@ -404,8 +371,7 @@ async function onReady(c) {
 client.once(Events.ClientReady, onReady);
 
 // ─── 슬래시 명령어 자동 등록 ──────────────────────────────────
-// 토큰이 호스팅에만 있어 deploy-commands.js를 따로 돌릴 수 없으므로, 켤 때마다 commands/ 폴더의
-// 명령어 목록으로 길드 명령어를 통째로 덮어쓴다(deploy-commands.js와 같은 대상: GUILD_ID + TEST_GUILD_IDS).
+// 켤 때마다 commands/ 폴더의 명령어 목록으로 길드 명령어를 통째로 덮어쓴다(대상: GUILD_ID + TEST_GUILD_IDS).
 // 같은 목록이면 디스코드 쪽에서 바뀌는 것이 없고, 명령어를 추가·삭제한 뒤 재시작하면 바로 반영된다.
 async function syncGuildCommands(c) {
   const commands = [...c.commands.values()];
@@ -414,7 +380,7 @@ async function syncGuildCommands(c) {
   for (const guildId of guildIds) {
     if (!c.guilds.cache.has(guildId)) continue; // 봇이 없는 길드는 등록할 수 없다
     try {
-      // 전적 검색은 테스트 한정 동안 테스트 서버에만 등록한다. 빌더를 그대로 넘기면 discord.js가 toJSON()한다(deploy-commands.js와 동일한 결과)
+      // 전적 검색은 테스트 한정 동안 테스트 서버에만 등록한다. 빌더를 그대로 넘기면 discord.js가 toJSON()한다
       const body = commands.filter(cmd => !(cmd.data.name === '전적' && RECORD_SEARCH_TEST_ONLY && !isTestGuild(guildId))).map(cmd => cmd.data);
       await c.application.commands.set(body, guildId);
       synced++;

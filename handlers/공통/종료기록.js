@@ -22,7 +22,6 @@ const EXIT_MEANING = {
 const BEAT_MS = 30_000;
 const NOTE_FLUSH_MS = 1000;   // 상호작용 직후 죽는 경우도 직전 활동이 남게, 활동이 있으면 1초 뒤 한 번 더 쓴다
 const RECENT_KEPT = 5;
-const PLAN_RAM_MB = 256;      // 디스호스트 요금제 RAM
 const LOOP_STALL_MS = 10_000; // 이만큼 이벤트 루프가 멈췄으면 "응답 없음"으로 본다
 
 const loop = monitorEventLoopDelay({ resolution: 50 });
@@ -113,10 +112,9 @@ function describePrevious(prev, report, now = Date.now(), exit = null) {
   let cause;
   if (prev.ended?.how === 'exit') cause = `코드에서 process.exit(${prev.ended.code}) 호출`;
   else if (report) cause = `V8 치명 오류 — ${report.event} (${report.trigger})${report.stack ? ` · JS 스택: ${report.stack}` : ''}`;
-  else if (exit) cause = `node 종료 코드 ${exit.code}${EXIT_MEANING[exit.code] ? ` = ${EXIT_MEANING[exit.code]}` : ''}${exit.code === 137 && prev.rssMb >= PLAN_RAM_MB - 40 ? ' · RAM 한도 근접이라 OOM Kill 쪽' : ''}`;
+  else if (exit) cause = `node 종료 코드 ${exit.code}${EXIT_MEANING[exit.code] ? ` = ${EXIT_MEANING[exit.code]}` : ''}`;
   else if (prev.wrapped) cause = '실행 셸도 종료 코드를 못 남김 → 봇 프로세스가 아니라 서버(컨테이너) 전체가 꺼짐 — 호스트 쪽 정지·점검·노드 이동·전원 문제';
   else if (prev.heapLimitMb && prev.heapMb >= prev.heapLimitMb * 0.85) cause = `힙 사용량이 한도(${prev.heapLimitMb}MB)에 근접 → 힙 메모리 초과로 죽었을 가능성 높음`;
-  else if (prev.rssMb >= PLAN_RAM_MB - 20) cause = `RAM이 요금제 한도(${PLAN_RAM_MB}MB)에 근접 → 호스트가 메모리 초과로 강제 종료(OOM Kill)했을 가능성 높음`;
   else if (prev.loopMaxMs >= LOOP_STALL_MS) cause = `직전에 이벤트 루프가 ${Math.round(prev.loopMaxMs / 1000)}초 멈춤 → 응답 없음으로 강제 종료됐을 수 있음`;
   else cause = '메모리·루프 모두 여유 → 호스트 쪽 강제 종료·재시작(콘솔 강제 정지·서버 점검·노드 이동) 또는 네이티브 크래시로 추정';
 

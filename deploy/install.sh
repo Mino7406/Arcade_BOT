@@ -40,7 +40,7 @@ main() {
   systemctl enable -q arcade-bot
   rm -f .git/ready
   systemctl restart arcade-bot
-  systemctl enable -q --now arcade-bot-update.timer
+  systemctl enable -q --now arcade-bot-update.timer arcade-bot-backup.timer
   local i
   for ((i = 0; i < 180; i += 2)); do
     [ ! -e .git/ready ] || break
