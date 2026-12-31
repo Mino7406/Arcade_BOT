@@ -29,10 +29,15 @@ try {
   fs.writeFileSync(path.join(server, '.git', 'update-failed'), 'abcdef0123456789\n');
   assert.match(v.versionLine(), /\n-# ⚠️ 새 버전 `abcdef0`/);
 
-  // 3) .git 없는 호스팅: 커밋 시각이라도
+  // 준비가 끝났다는 표시(deploy/update.sh 가 본다). .git 이 없으면 조용히 넘어간다
+  v.markReady();
+  assert.ok(fs.existsSync(path.join(server, '.git', 'ready')));
+  load(make('nogit')).markReady();
+
+  // 3) .git 없는 호스팅: 커밋 시각이라도(보는 사람의 시간대로)
   const files = make('files');
-  fs.writeFileSync(path.join(files, 'version.json'), JSON.stringify({ subject: '제목', date: '12/30 10:13' }));
-  assert.match(load(files).versionLine(), /^버전 12\/30 10:13 커밋 · <t:\d+:R> 켜짐$/);
+  fs.writeFileSync(path.join(files, 'version.json'), JSON.stringify({ subject: '제목', date: '12/30 10:13', committedAt: '2026-12-30T10:13:00+00:00' }));
+  assert.match(load(files).versionLine(), /^버전 <t:1798625580:f> 커밋 · <t:\d+:R> 켜짐$/);
 
   // 4) 아무것도 없음
   assert.match(load(make('none')).versionLine(), /^버전 \? · <t:\d+:R> 켜짐$/);

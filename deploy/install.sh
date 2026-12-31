@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# VPS 에서 root 로 처음 한 번 실행한다. 다시 실행해도 안전하다(코드만 새로 받고 env 와 DB/ 는 그대로).
+# VPS 에서 root 로 처음 한 번 실행한다. 다시 실행하면 코드만 새로 받고 env 와 DB/ 는 그대로 둔다.
+# (켜져 있는 봇은 메모리의 값을 DB/ 에 다시 쓴다: DB 파일을 바꿔 넣을 때는 봇을 먼저 끈다. README 참고)
 # 그 뒤로는 main 에 올라온 것을 arcade-bot-update.timer 가 알아서 받는다(update.sh).
 set -euo pipefail
 APP=/opt/arcade-bot
@@ -31,17 +32,27 @@ main() {
   git fetch -q origin "$BRANCH"
   git checkout -q -f -B "$BRANCH" "origin/$BRANCH"
   git reset -q --hard "origin/$BRANCH"
-  rm -f .git/update-failed
+  rm -rf .git/update-failed .git/running .git/next .git/modules.*
   npm ci --omit=dev --no-audit --no-fund --loglevel=error
 
   cp deploy/arcade-bot*.service deploy/arcade-bot*.timer /etc/systemd/system/
   systemctl daemon-reload
   systemctl enable -q arcade-bot
+  rm -f .git/ready
   systemctl restart arcade-bot
   systemctl enable -q --now arcade-bot-update.timer
-  sleep 8
-  systemctl --no-pager --lines=15 status arcade-bot
-  systemctl --no-pager list-timers arcade-bot-update.timer
+  local i
+  for ((i = 0; i < 180; i += 2)); do
+    [ ! -e .git/ready ] || break
+    sleep 2
+  done
+  systemctl --no-pager --lines=15 status arcade-bot || true
+  if [ -e .git/ready ]; then
+    echo "✅ 봇이 켜졌습니다. 이제 $BRANCH 이(가) 바뀌면 1분 안에 자동으로 받습니다."
+  else
+    echo "⚠️ 봇이 아직 준비되지 않았습니다. 확인: journalctl -u arcade-bot -n 50"
+    exit 1
+  fi
 }
 
 main "$@" </dev/null  # (다 읽은 뒤에 실행되게: 파이프로 들어오기도 하고, 자기 파일을 바꾸기도 한다)

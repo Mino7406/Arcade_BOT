@@ -224,16 +224,16 @@ npm start
 
 1. 원래 서버에서 `/관리` → 🗄️ DB 관리 → `📦 전부 받기`로 데이터 파일을 받아 `DB` 폴더에 모읍니다. 로그도 옮기려면 날짜별로 받아 `DB/log` 폴더에 넣습니다. 이름이 바뀌거나 `.gz`로 온 파일은 원래 이름(`levels.json` 등)으로 맞춥니다
 2. 받은 뒤 **바로 원래 서버의 봇을 끕니다.** 받은 뒤에 바뀐 내용은 옮겨지지 않고, 같은 토큰으로 봇 두 개가 켜져 있으면 응답이 겹칩니다
-3. `env`와 `DB` 폴더를 올리고 설치합니다(`env`나 `DB/levels.json`이 없으면 설치가 멈춥니다)
+3. `env`와 `DB` 폴더를 올리고 설치합니다(`env`나 `DB/levels.json`이 없으면 설치가 멈춥니다). 이미 설치해 본 서버라면 올리기 전에 `systemctl stop arcade-bot-update.timer arcade-bot`으로 먼저 끕니다. 켜져 있는 봇은 메모리의 옛 값을 `DB/`에 다시 씁니다
 
 ```bash
 ssh <서버> 'mkdir -p /opt/arcade-bot'
 scp env <서버>:/opt/arcade-bot/env
 scp -r DB <서버>:/opt/arcade-bot/
-ssh <서버> 'curl -fsSL https://raw.githubusercontent.com/Mino7406/Arcade_BOT/main/deploy/install.sh | bash'
+ssh <서버> 'apt-get update -qq && apt-get install -y -qq curl ca-certificates && curl -fsSL https://raw.githubusercontent.com/Mino7406/Arcade_BOT/main/deploy/install.sh | bash'
 ```
 
-- 그 뒤로는 `main`이 바뀌면 서버가 1분 안에 받아 봇을 다시 켭니다(`arcade-bot-update.timer` → `deploy/update.sh`). 문법 오류가 있거나 30초를 못 버티는 버전은 이전 버전으로 되돌리고, 다음 커밋이 올라올 때까지 건너뜁니다. 되돌아온 사실은 `/관리` 첫 화면에 나옵니다
+- 그 뒤로는 `main`이 바뀌면 서버가 1분 안에 받아 봇을 다시 켭니다(`arcade-bot-update.timer` → `deploy/update.sh`). 문법 오류가 있는 버전은 봇을 끄지 않고 건너뛰고, 3분 안에 준비를 끝내지 못하거나 그 뒤 30초를 못 버티는 버전은 이전 버전으로 되돌린 뒤 다음 커밋이 올라올 때까지 건너뜁니다. 그 사실은 `/관리` 첫 화면에 나옵니다
 - README·테스트만 바뀌면 다시 켜지 않습니다
 - 로그: `journalctl -u arcade-bot -f`, 업데이트 기록: `journalctl -u arcade-bot-update`, 자동 업데이트 끄기: `systemctl disable --now arcade-bot-update.timer`
 

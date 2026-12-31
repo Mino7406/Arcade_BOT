@@ -17,7 +17,8 @@ const DB_DIR = path.join(__dirname, '..', '..', 'DB');
 const LOG_DIR = path.join(DB_DIR, 'log');
 const PER_PAGE = 25;                  // 디스코드 선택 메뉴 한 개에 담을 수 있는 칸 수
 const FILES_PER_MESSAGE = 10;         // 디스코드 메시지 하나에 붙일 수 있는 파일 수
-const MESSAGE_MAX = 20 * 1024 * 1024; // 요청 하나는 25MiB 까지라 여유를 둔다
+const MESSAGE_MAX = 8 * 1024 * 1024;  // 메시지 하나에 모아 보낼 크기(한꺼번에 읽어 메모리가 튀지 않게). 이보다 큰 파일은 혼자 보낸다
+const FILE_MAX = 20 * 1024 * 1024;    // 요청 하나는 25MiB 까지라 여유를 둔다
 const DEFAULT_FILE_MAX = 10 * 1024 * 1024;
 
 // 메뉴에 보일 이름(보이는 순서). 여기 없는 파일은 파일 이름 그대로 뒤에 붙는다.
@@ -123,33 +124,18 @@ async function handleDbButton(interaction) {
   await interaction.update(buildDbPanel({ page: Number(interaction.customId.split(':')[3]) || 0 }));
 }
 
-// 고른 파일을 읽어 첨부로 만든다. 첨부 한도를 넘으면 gzip 으로 줄여 보고, 그래도 넘으면 failed 로 돌려준다.
-function readFiles(wanted, files, fileMax) {
-  const ready = [], failed = [];
-  for (const name of wanted) {
-    const file = files.find(f => f.name === name); // 지금 목록에 있는 파일만 읽는다(DB/ 밖의 경로가 올 수 없게)
-    if (!file) { failed.push(`${name}(파일이 없음)`); continue; }
-    try {
-      let data = fs.readFileSync(file.path), as = name;
-      if (data.length > fileMax) { data = zlib.gzipSync(data); as = `${name}.gz`; }
-      if (data.length > fileMax) failed.push(`${name}(압축해도 ${sizeText(data.length)}라 첨부 한도 초과)`);
-      else ready.push({ name: as, data });
-    } catch (err) {
-      failed.push(`${name}(${err.code ?? err.message})`);
-    }
+// 파일 하나를 읽는다: { name, data } 또는 보내지 못하는 이유 { error }. 첨부 한도를 넘으면 gzip 으로 줄여 본다.
+function readFile(name, files, fileMax) {
+  const file = files.find(f => f.name === name); // 지금 목록에 있는 파일만 읽는다(DB/ 밖의 경로가 올 수 없게)
+  if (!file) return { error: `${name}(파일이 없음)` };
+  try {
+    const data = fs.readFileSync(file.path);
+    if (data.length <= fileMax) return { name, data };
+    const zipped = zlib.gzipSync(data);
+    return zipped.length <= fileMax ? { name: `${name}.gz`, data: zipped } : { error: `${name}(압축해도 ${sizeText(zipped.length)}라 첨부 한도 초과)` };
+  } catch (err) {
+    return { error: `${name}(${err.code ?? err.message})` };
   }
-  return { ready, failed };
-}
-
-function toMessages(ready) {
-  const messages = [];
-  let size = 0;
-  for (const f of ready) {
-    if (!messages.length || messages.at(-1).length >= FILES_PER_MESSAGE || size + f.data.length > MESSAGE_MAX) { messages.push([]); size = 0; }
-    messages.at(-1).push(new AttachmentBuilder(f.data, { name: f.name }));
-    size += f.data.length;
-  }
-  return messages;
 }
 
 // 선택 메뉴: 'admin:db:data' · 'admin:db:log:<쪽>'
@@ -162,23 +148,39 @@ async function handleDbSelect(interaction) {
 // 지금 상태를 저장한 뒤 파일을 보내고, 화면에 결과 한 줄을 남긴다. wanted 가 없으면 전부.
 async function sendFiles(interaction, { kind, wanted, page = 0 }) {
   await interaction.deferUpdate();
-  const fileMax = Math.min(interaction.attachmentSizeLimit ?? DEFAULT_FILE_MAX, MESSAGE_MAX);
-  let note;
+  const fileMax = Math.min(interaction.attachmentSizeLimit ?? DEFAULT_FILE_MAX, FILE_MAX);
+  const sent = [], failed = [];
+  let batch = [], size = 0;
+  // 파일만 담는 메시지라 카드(컴포넌트 V2)가 아닌 보통 메시지로 보낸다 — V2 는 첨부마다 파일 컴포넌트를 달아야만 보인다.
+  const send = async () => {
+    if (!batch.length) return;
+    await interaction.followUp({ files: batch.map(f => new AttachmentBuilder(f.data, { name: f.name })), flags: MessageFlags.Ephemeral });
+    sent.push(...batch.map(f => f.name));
+    batch = []; size = 0;
+  };
+  let problem = null;
   try {
     if (kind === 'log') await flushLogs(); else saveNow();
     const files = kind === 'log' ? listLogs() : listDataFiles();
-    const { ready, failed } = readFiles(wanted ?? files.map(f => f.name), files, fileMax);
-    // 파일만 담는 메시지라 카드(컴포넌트 V2)가 아닌 보통 메시지로 보낸다 — V2 는 첨부마다 파일 컴포넌트를 달아야만 보인다.
-    for (const attachments of toMessages(ready)) await interaction.followUp({ files: attachments, flags: MessageFlags.Ephemeral });
-    if (ready.length) logAction(interaction, '관리', `DB 파일 받기 — ${ready.map(f => f.name).join(', ')}`);
-    note = [
-      ready.length ? `📦 **파일 ${ready.length}개를 아래에 보냈어요.**` : null,
-      failed.length ? `⚠️ **보내지 못한 파일:** ${failed.join(', ')}` : null,
-    ].filter(Boolean).join('\n');
+    for (const name of wanted ?? files.map(f => f.name)) {
+      const next = files.find(f => f.name === name)?.size ?? 0;
+      if (batch.length >= FILES_PER_MESSAGE || size + next > MESSAGE_MAX) await send();
+      const file = readFile(name, files, fileMax);
+      if (file.error) { failed.push(file.error); continue; }
+      batch.push(file);
+      size += file.data.length;
+    }
+    await send();
   } catch (err) {
     console.error('DB 파일 보내기 실패:', err);
-    note = `⚠️ **파일을 보내지 못했어요:** ${err?.message ?? err}`;
+    problem = `⚠️ **파일을 보내지 못했어요:** ${err?.message ?? err}`;
   }
+  if (sent.length) logAction(interaction, '관리', `DB 파일 받기 — ${sent.join(', ')}`);
+  const note = [
+    sent.length ? `📦 **파일 ${sent.length}개를 아래에 보냈어요.**` : null,
+    failed.length ? `⚠️ **보내지 못한 파일:** ${failed.join(', ')}` : null,
+    problem,
+  ].filter(Boolean).join('\n');
   await interaction.editReply(buildDbPanel({ page, note }));
 }
 

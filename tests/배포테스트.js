@@ -8,14 +8,25 @@ if (process.platform === 'win32' || spawnSync('sh', ['-c', 'command -v bash floc
 }
 const repo = path.join(__dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'deploytest-'));
-// index.js 에 'dies' 가 있으면 켜지자마자 꺼지는 봇, 'flaps' 면 계속 다시 켜지는 봇 흉내
+// 가짜 systemctl: restart 하면 새 PID 를 주고, 봇처럼 준비가 끝났다는 표시(.git/ready)를 남긴다. index.js 에 적힌 글자로 고장 난 봇을 흉내 낸다:
+// dies = 켜지자마자 꺼짐 · flaps = 준비는 끝나지만 계속 다시 켜짐 · notready = 켜져 있지만 준비가 끝나지 않음(시작 도중 오류)
+// $LOG.outage = 디스코드 장애(어느 버전도 준비되지 않음) · $LOG.cut = 다시 켠 직후 업데이트가 끊김(서버 재부팅)
 const SYSTEMCTL = `#!/bin/bash
 echo "$*" >> "$LOG"
 n=$(cat "$LOG.pid" 2>/dev/null || echo 100)
 case "$1" in
-  restart) echo $((n + 1)) > "$LOG.pid";;
+  restart)
+    echo $((n + 1)) > "$LOG.pid"
+    grep -qE 'dies|notready' index.js || [ -e "$LOG.outage" ] || touch .git/ready
+    [ ! -e "$LOG.cut" ] || { rm "$LOG.cut"; kill -KILL $PPID; };;
   show) if grep -q dies index.js; then echo 0; elif grep -q flaps index.js; then echo $((n + 1)) | tee "$LOG.pid"; else echo "$n"; fi;;
 esac
+`;
+// 가짜 npm: 지금 폴더에 node_modules 를 만들고 어느 lock 으로 만들었는지 적는다. $LOG.npmfail 이면 만들다 실패한다.
+const NPM = `#!/bin/bash
+echo "npm $*" >> "$LOG"
+rm -rf node_modules && mkdir node_modules
+[ ! -e "$LOG.npmfail" ] && cp package-lock.json node_modules/from
 `;
 let count = 0;
 function server() {
@@ -30,7 +41,7 @@ function server() {
   const script = (name, body) => fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
   script('systemctl', SYSTEMCTL);
   script('sleep', '#!/bin/bash\n');
-  script('npm', '#!/bin/bash\necho "npm $*" >> "$LOG"\n[ ! -e "$LOG.npmfail" ]\n');
+  script('npm', NPM);
   git(home, 'init', '-q', '-b', 'main');
   fs.cpSync(path.join(repo, 'deploy'), path.join(home, 'deploy'), { recursive: true });
   const s = {
@@ -44,20 +55,25 @@ function server() {
       return git(home, 'rev-parse', 'HEAD');
     },
     // 타이머가 한 번 돈 것: [출력 줄들, 한 일(systemctl show 제외)]
-    minute() {
+    minute({ cut = false } = {}) {
       fs.writeFileSync(log, '');
       const r = spawnSync('bash', [path.join(app, 'deploy/update.sh')], { env, encoding: 'utf8', timeout: 30000 });
-      assert.strictEqual(r.status, 0, r.stderr);
+      if (!cut) assert.strictEqual(r.status, 0, r.stderr);
       return [r.stdout.trim(), fs.readFileSync(log, 'utf8').split('\n').filter(l => l && !l.startsWith('show'))];
     },
     runs: () => git(app, 'rev-parse', 'HEAD'),
-    failNpm: (on) => (on ? fs.writeFileSync(`${log}.npmfail`, '') : fs.rmSync(`${log}.npmfail`, { force: true })),
+    // 상황 켜고 끄기: npmfail · outage · cut
+    set: (what, on = true) => (on ? fs.writeFileSync(`${log}.${what}`, '') : fs.rmSync(`${log}.${what}`, { force: true })),
+    failed: () => { try { return fs.readFileSync(path.join(app, '.git/update-failed'), 'utf8').trim(); } catch { return null; } },
+    modules: () => fs.readFileSync(path.join(app, 'node_modules/from'), 'utf8').trim(), // 지금 깔린 패키지가 어느 lock 으로 만든 것인지
   };
   s.first = s.push({ 'index.js': 'console.log(1);\n', 'package-lock.json': '{}\n', '.gitignore': 'env\nDB/\nnode_modules/\n', 'handlers/이름.js': 'module.exports = 1;\n' });
   execFileSync('git', ['clone', '-q', home, app], { env });
   fs.mkdirSync(path.join(app, 'DB'));
   fs.writeFileSync(path.join(app, 'DB/levels.json'), '{"u":1}');
   fs.writeFileSync(path.join(app, 'env'), 'TOKEN=x');
+  fs.mkdirSync(path.join(app, 'node_modules'));
+  fs.writeFileSync(path.join(app, 'node_modules/from'), '{}\n');
   return s;
 }
 const RESTART = 'restart arcade-bot';
@@ -75,46 +91,90 @@ const tests = {
     assert.ok(fs.existsSync(path.join(s.units, 'arcade-bot-update.timer')) && fs.existsSync(path.join(s.units, 'arcade-bot.service')));
     assert.deepStrictEqual(s.minute(), ['', []]);
   },
-  '패키지가 바뀌면 다시 켜기 전에 설치한다'() {
+  '패키지가 바뀌면 봇을 끄기 전에 받아 두고 바꾼다'() {
     const s = server();
     s.push({ 'package-lock.json': '{"a":1}\n' });
     const did = s.minute()[1];
-    assert.ok(did[0].startsWith('npm ci') && did.at(-1) === RESTART, did.join(' | '));
+    assert.ok(did[0].startsWith('npm ci') && did.at(-1) === RESTART && did.length === 3, did.join(' | '));
+    assert.strictEqual(s.modules(), '{"a":1}');
+    assert.deepStrictEqual(fs.readdirSync(path.join(s.app, '.git')).filter(f => /next|modules/.test(f)), [], '임시 폴더가 남음');
   },
-  '켜지지 않는 버전은 되돌리고, 다음 커밋까지 다시 시도하지 않는다'() {
-    for (const [body, restarts] of [['// dies\n', 2], ['// flaps\n', 2], ['function broken( {\n', 0]]) { // 문법이 깨진 코드는 봇을 끄지도 않는다
+  '켜지지 않는 버전은 예전 패키지까지 되돌리고, 다음 커밋까지 다시 시도하지 않는다'() {
+    for (const body of ['// dies\n', '// flaps\n', '// notready\n']) {
       const s = server();
-      const bad = s.push({ 'index.js': body });
+      const bad = s.push({ 'index.js': body, 'package-lock.json': '{"a":1}\n' });
       const [said, did] = s.minute();
-      assert.strictEqual(said.split('\n').at(-1), `${bad.slice(0, 7)} 은(는) 켜지지 않음: ${s.first.slice(0, 7)} 로 되돌림`);
-      assert.strictEqual(s.runs(), s.first);
-      assert.strictEqual(did.filter(d => d === RESTART).length, restarts, body);
-      assert.strictEqual(fs.readFileSync(path.join(s.app, '.git/update-failed'), 'utf8').trim(), bad);
+      assert.strictEqual(said, `${bad.slice(0, 7)} 은(는) 켜지지 않음: ${s.first.slice(0, 7)} 로 되돌림`);
+      assert.deepStrictEqual([s.runs(), s.failed(), s.modules()], [s.first, bad, '{}'], body);
+      assert.deepStrictEqual([did.filter(d => d === RESTART).length, did.filter(d => d.startsWith('npm')).length], [2, 1], body); // 되돌릴 때는 다시 받지 않는다
       assert.deepStrictEqual(s.minute(), ['', []]);
       const good = s.push({ 'index.js': 'console.log(3);\n' });
       s.minute();
-      assert.strictEqual(s.runs(), good);
-      assert.ok(!fs.existsSync(path.join(s.app, '.git/update-failed')));
+      assert.deepStrictEqual([s.runs(), s.failed(), s.modules()], [good, null, '{"a":1}']);
     }
   },
-  '하위 폴더(한글 이름) 파일의 문법 오류도 켜기 전에 잡는다'() {
-    const s = server();
-    s.push({ 'handlers/이름.js': 'const = 1;\n' });
-    const did = s.minute()[1];
-    assert.ok(!did.includes(RESTART) && s.runs() === s.first);
+  '문법이 깨진 코드·스크립트는 봇을 건드리지 않고 건너뛴다(한글 이름 파일도)'() {
+    for (const name of ['index.js', 'handlers/이름.js', 'deploy/update.sh', 'scripts/start.sh']) {
+      const s = server();
+      const bad = s.push({ [name]: 'if ( {\n' });
+      const [said, did] = s.minute();
+      assert.strictEqual(said.split('\n').at(-1), `${bad.slice(0, 7)} 은(는) 문법 오류가 있어 건너뜀`, name);
+      assert.deepStrictEqual([did, s.runs(), s.failed()], [[], s.first, bad], name);
+      assert.deepStrictEqual(s.minute(), ['', []]);
+    }
   },
-  '패키지 설치가 실패하면 되돌리고 예전 패키지로 다시 켠다'() {
+  '패키지를 받지 못하면 봇을 그대로 두고 다음에 다시 시도한다'() {
     const s = server();
-    s.push({ 'package-lock.json': '{"a":1}\n' });
-    s.failNpm(true);
+    const next = s.push({ 'package-lock.json': '{"a":1}\n' });
+    s.set('npmfail');
+    const did = s.minute()[1];
+    assert.ok(!did.includes(RESTART), did.join(' | '));
+    assert.deepStrictEqual([s.runs(), s.failed(), s.modules()], [s.first, null, '{}']);
+    s.set('npmfail', false);
     s.minute();
-    assert.strictEqual(s.runs(), s.first);
+    assert.deepStrictEqual([s.runs(), s.modules()], [next, '{"a":1}']);
+  },
+  '업데이트가 도중에 끊기면 다음에 되돌리고 처음부터 다시 한다'() {
+    const s = server();
+    const next = s.push({ 'index.js': 'console.log(2);\n', 'package-lock.json': '{"a":1}\n' });
+    s.set('cut');
+    s.minute({ cut: true });
+    assert.deepStrictEqual([s.runs(), s.failed()], [next, null]); // 확인하지 못한 새 버전으로 바뀐 채 멈춤
+    const [said, did] = s.minute();
+    assert.ok(said.includes('도중에 끊김') && said.includes(`업데이트: ${s.first.slice(0, 7)} → ${next.slice(0, 7)}`), said);
+    assert.strictEqual(did.at(-1), RESTART);
+    assert.deepStrictEqual([s.runs(), s.modules()], [next, '{"a":1}']);
+    assert.deepStrictEqual(s.minute(), ['', []]);
+    // 끊긴 버전이 고장 난 버전이어도 결국 예전 버전으로 돌아온다
+    const bad = s.push({ 'index.js': '// notready\n', 'package-lock.json': '{"b":1}\n' });
+    s.set('cut');
+    s.minute({ cut: true });
+    s.minute();
+    assert.deepStrictEqual([s.runs(), s.failed(), s.modules()], [next, bad, '{"a":1}']);
+  },
+  '디스코드 장애로 어느 버전도 안 켜지면 새 버전 탓으로 굳히지 않는다'() {
+    const s = server();
+    const next = s.push({ 'index.js': 'console.log(2);\n' });
+    s.set('outage');
+    s.minute();
+    assert.deepStrictEqual([s.runs(), s.failed()], [s.first, null]);
+    s.set('outage', false);
+    s.minute();
+    assert.deepStrictEqual([s.runs(), s.failed()], [next, null]);
   },
   '설명서·테스트만 바뀌면(훅이 고친 version.json 포함) 다시 켜지 않는다'() {
     const s = server();
-    const next = s.push({ 'README.md': 'x', 'tests/x.js': '', 'version.json': '{}' });
+    const next = s.push({ 'README.md': 'x', 'tests/로그테스트.js': '', 'version.json': '{}' });
     const [said, did] = s.minute();
     assert.ok(said.includes('다시 켜지 않음') && did.length === 0 && s.runs() === next, said);
+    assert.deepStrictEqual(s.minute(), ['', []]);
+    // 고장 난 커밋을 되돌리는 커밋이면 봇이 쓰는 파일은 그대로다: 경고도 지운다
+    s.push({ 'index.js': '// dies\n' });
+    s.minute();
+    assert.ok(s.failed());
+    s.push({ 'index.js': 'console.log(1);\n', 'version.json': '{"v":2}' });
+    assert.deepStrictEqual(s.minute()[1], []);
+    assert.strictEqual(s.failed(), null);
   },
   '동시에 두 번 돌지 않는다'() {
     const s = server();

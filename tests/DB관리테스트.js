@@ -115,13 +115,19 @@ const body = (got, name) => got.files.flatMap(p => p.files ?? []).find(f => f.na
   assert.deepStrictEqual(names(got), ['levels.json']);
   assert.match(json(got.panels[0]), /riot-matches\.json/);
 
-  // 여러 파일의 합이 한 메시지 한도(25MiB)를 넘으면 나눠 보낸다
+  // 큰 파일은 한꺼번에 읽지 않고 메시지 하나 분량씩 읽어 보낸다(메모리가 튀지 않게)
   put('levels.json', 'a'.repeat(9e6)); put('tier.json', 'b'.repeat(9e6)); put('N-M.json', 'c'.repeat(9e6));
   store.setSaveNow(() => {});
   ({ it, got } = press({ customId: 'admin:db:data', values: ['levels.json', 'tier.json', 'N-M.json'] }));
+  const followUp = it.followUp;
+  it.followUp = async p => { await followUp(p); fs.rmSync(path.join(DB, 'N-M.json'), { force: true }); }; // 첫 메시지를 보낼 때 마지막 파일은 아직 읽지 않았다
   await db.handleDbSelect(it);
-  assert.ok(got.files.length >= 2 && names(got).length === 3, `메시지 ${got.files.length}개, 파일 ${names(got)}`);
-  for (const p of got.files) assert.ok(p.files.reduce((n, f) => n + f.attachment.length, 0) <= 24 * 1024 * 1024);
+  assert.deepStrictEqual(got.files.map(p => p.files.map(f => f.name)), [['levels.json'], ['tier.json']]);
+  assert.match(json(got.panels[0]), /N-M\.json/);
+  put('levels.json', 'a'.repeat(3e6)); put('tier.json', 'b'.repeat(3e6)); put('N-M.json', 'c'.repeat(3e6));
+  ({ it, got } = press({ customId: 'admin:db:data', values: ['levels.json', 'tier.json', 'N-M.json'] }));
+  await db.handleDbSelect(it);
+  assert.deepStrictEqual(got.files.map(p => p.files.length), [2, 1]);
 
   // 전부 받기: 데이터 파일을 10개씩 나눠 모두 보낸다(서버를 옮길 때). 소유자만.
   for (let i = 0; i < 20; i++) put(`x${String(i).padStart(2, '0')}.json`, [i]);

@@ -177,7 +177,7 @@ function fromGitFiles() {
 function fromVersionFile() {
   try {
     const v = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8'));
-    return v?.subject ? { hash: null, subject: v.subject, date: v.date ?? null } : null;
+    return v?.subject ? { hash: null, subject: v.subject, date: v.date ?? null, at: Math.floor(Date.parse(v.committedAt) / 1000) || null } : null;
   } catch {
     return null;
   }
@@ -192,13 +192,18 @@ function getCommitInfo() {
 }
 
 // /관리 첫 화면의 버전 줄. 예: "버전 `c88276c` · 3시간 전 켜짐"
-// 새 버전이 켜지지 않아 되돌아왔으면(deploy/update.sh 가 .git/update-failed 에 그 커밋을 적어 둠) 둘째 줄로 알린다.
+// 새 버전이 켜지지 않아 되돌아왔거나 문법 오류로 건너뛰었으면(deploy/update.sh 가 .git/update-failed 에 그 커밋을 적어 둠) 둘째 줄로 알린다.
 function versionLine() {
-  const name = COMMIT?.hash ? `\`${COMMIT.hash}\`` : COMMIT?.date ? `${COMMIT.date} 커밋` : '?';
+  const name = COMMIT?.hash ? `\`${COMMIT.hash}\`` : COMMIT?.at ? `<t:${COMMIT.at}:f> 커밋` : '?';
   const line = `버전 ${name} · <t:${STARTED}:R> 켜짐`;
   let failed = '';
   try { failed = fs.readFileSync(path.join(GIT_DIR, 'update-failed'), 'utf8').trim(); } catch { /* 되돌아온 적 없음 */ }
-  return failed ? `${line}\n-# ⚠️ 새 버전 \`${failed.slice(0, 7)}\`이 켜지지 않아 이전 버전으로 돌아왔어요` : line;
+  return failed ? `${line}\n-# ⚠️ 새 버전 \`${failed.slice(0, 7)}\`에 문제가 있어 이전 버전을 쓰고 있어요` : line;
+}
+
+// 시작 준비가 모두 끝났다고 남긴다. deploy/update.sh 가 새 버전이 제대로 켜졌는지 이것으로 확인한다. .git 이 없는 곳에서는 할 일이 없다.
+function markReady() {
+  try { fs.writeFileSync(path.join(GIT_DIR, 'ready'), ''); } catch { /* .git 없음 */ }
 }
 
 // 콘솔에 찍을 한 줄. 예: "📦 실행 중인 커밋: 1961ab2 — 해킹 툴 사용 이모지 테두리를… (11/15 18:40)"
@@ -209,4 +214,4 @@ function commitLine() {
   return `📦 실행 중인 커밋: ${c.hash ?? ''}${c.hash ? subject : subject.replace(/^ — /, '')}${c.date ? ` (${c.date})` : ''}`;
 }
 
-module.exports = { getCommitInfo, commitLine, versionLine };
+module.exports = { getCommitInfo, commitLine, versionLine, markReady };

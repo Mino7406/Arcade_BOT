@@ -399,6 +399,7 @@ async function onReady(c) {
     유형: '봇 상태',
     내용: `봇 시작 — ${c.user.tag}, 서버 ${c.guilds.cache.size}개, 복원된 내전 ${c.naejeonMatches?.size ?? 0}건 / 모집 ${c.mojipMatches?.size ?? 0}건, Node ${process.version}`,
   });
+  require('./handlers/공통/버전').markReady(); // 맨 끝에 둔다: 여기까지 오지 못한 버전은 자동 업데이트가 되돌린다
 }
 client.once(Events.ClientReady, onReady);
 
