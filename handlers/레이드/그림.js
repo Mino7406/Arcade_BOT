@@ -1631,7 +1631,7 @@ function engraved(str, x, y, size, color, opt = {}) {
 }
 // 움직이는 그림(턴연출.js)이 장면을 나눠 그릴 때만 쓰는 값. 평소 그림은 늘 빈 값이다.
 //  clean 고르는 중 표시(준비 리본·예고 상자)를 뺀다 · body: false 몬스터를 뺀다 · fx: false 기술 효과를 뺀다
-//  count 오른쪽에 보여 줄 피해 합계 · turn TURN 배지에 적을 턴 · tick 번개·불길의 모양(같은 값이면 같은 모양이라 장면끼리 겹쳐진다)
+//  count 오른쪽에 보여 줄 피해 합계 · unhurt 맞은 카드에 받은 피해 숫자를 아직 적지 않는다 · turn TURN 배지에 적을 턴 · tick 번개·불길의 모양(같은 값이면 같은 모양이라 장면끼리 겹쳐진다)
 let look = {};
 const holdTick = (n) => { if (look.tick !== undefined) energyTick = look.tick * 1000 + n; }; // 몸이나 효과를 빼고 그려도 나머지 모양이 달라지지 않게 층마다 맞춘다
 const renderBattle = (r) => render(...battleScene(r));
@@ -1970,7 +1970,7 @@ moveArt === 'attack' ? 10 : moveArt === 'smash' || moveArt === 'burst' || moveAr
       if (hit && skillCtx) skillCtx.targets.push({ x, y, w, h });
       if (r.showingResult && last?.minionTargets?.[mem.userId]) drawPixels(MINIONS().BANANA, x + w / 2 + 40, y + 110, 6); // 부하의 바나나 투척에 맞음
       // 받은 피해 숫자도 그 턴의 결과 화면에서만(다음 턴 선택 화면에는 남기지 않는다)
-      if (hit && r.showingResult) text(`-${hit}`, x + w - 38, y + 78, 24, '#ff5a45');
+      if (hit && r.showingResult && !look.unhurt) text(`-${hit}`, x + w - 38, y + 78, 24, '#ff5a45');
       // 독 피해(아군 행동 뒤)는 보라 숫자로 그 아래에
       const poisonHit = r.showingResult && last?.poison?.[mem.userId];
       if (poisonHit) text(`-${poisonHit}`, x + w - 38, y + 108, 22, mem.poisonStatus?.color ? '#ffb070' : '#d7a3ff'); // 화상은 주황

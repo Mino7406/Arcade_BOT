@@ -127,16 +127,16 @@ function bulge(p, i, s) {
     for (let c = 0; c < 3; c++) p.buf[o + c] = (from[n + c] * (1 - a) + from[n + 3 + c] * a) * (1 - b) + (from[n + w + c] * (1 - a) + from[n + w + 3 + c] * a) * b;
   }
 }
-// 잭팟: 띠가 가로지르고 큰 글자가 박혔다가, 위 판으로 올라가 자리를 잡는다
+// 잭팟: 띠가 가로지르고 큰 글자가 박혔다가, 위 판으로 올라가 자리를 잡는다(위 판에 다른 글자가 있는 해킹·블랙월에서는 제자리에서 흩어진다)
 const BANNER = { plain: ['#2a0608', '#ffd23f', ['#fffbe0', '#ffc21f'], '#6a1200'], hack: ['#0a0420', '#3ee6ff', ['#ffffff', '#58ecff'], '#1c1060'], wall: ['#0a0204', '#ff3a4a', ['#fff0c8', '#ff5a4a'], '#3a0208'] };
 const BANNER_MS = 1250;
 function banner(p, u, look) {
   const [band, line, face, rim] = BANNER[look], out = smooth((u - 1000) / 250), wide = 600 * easeOut(u / 120, 2), high = 46 * easeOut(u / 200) * (1 - out);
   if (high > 1) { p.poly([300 - wide / 2, WIN_CY - high, 300 + wide / 2, WIN_CY - high, 300 + wide / 2, WIN_CY + high, 300 - wide / 2, WIN_CY + high], band, 0.86); for (const s of [-1, 1]) p.rect(300 - wide / 2, WIN_CY + s * high - 1.5, wide, 3, line); }
   if (u < 80) return;
-  const v = u - 80, size = (84 + 64 * (1 - easeOut(v / 170, 2)) + 9 * Math.exp(-v / 160) * Math.sin(v / 36)) * (1 - out) + 26 * out, y = WIN_CY + (TOP_PLATE_Y + PLATE_H / 2 - WIN_CY) * out, f = parts.getFont();
-  for (let k = 0; k < 12; k++) p.text(f, 'JACKPOT !', 300 + Math.cos(k / 6 * Math.PI) * size * 0.06, y + Math.sin(k / 6 * Math.PI) * size * 0.06 + size * 0.03, { size, color: rim });
-  p.text(f, 'JACKPOT !', 300, y, { size, color: face });
+  const v = u - 80, size = (84 + 64 * (1 - easeOut(v / 170, 2)) + 9 * Math.exp(-v / 160) * Math.sin(v / 36)) * (look === 'plain' ? 1 - out : 1 + 0.35 * out) + (look === 'plain' ? 26 * out : 0), y = WIN_CY + (look === 'plain' ? (TOP_PLATE_Y + PLATE_H / 2 - WIN_CY) * out : 0), f = parts.getFont(), alpha = look === 'plain' ? 1 : 1 - out;
+  for (let k = 0; k < 12; k++) p.text(f, 'JACKPOT !', 300 + Math.cos(k / 6 * Math.PI) * size * 0.06, y + Math.sin(k / 6 * Math.PI) * size * 0.06 + size * 0.03, { size, color: rim, alpha });
+  p.text(f, 'JACKPOT !', 300, y, { size, color: face, alpha });
   for (let k = 0; k < 7; k++) { const q = ((v / 460 + k * 0.37) % 1), on = Math.sin(q * Math.PI) * (1 - out); twinkle(p, 110 + (k * 137) % 380, WIN_CY + (k % 2 ? 24 : -26) + (k % 3) * 5, 15 * on, '#fff6d0', 1); }
 }
 // 해골(0~1 로 비치게). 크기가 계속 바뀌어 원본 한 장에서 바로 줄여 찍는다

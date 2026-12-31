@@ -116,6 +116,7 @@ function turn(r, part) {
   const calm = () => once('calm', () => draw(ended, true, { fx: false, body: false }));
   const waiting = () => once('waiting', () => draw(ended, true, { fx: false, body: false, count: dealt })); // 반격이 닿기 전
   const after = (tick = 1) => once(`after${tick}`, () => draw(ended, true, { tick })); // 화면을 덮는 기술이 한창인 모습
+  const dawning = tick => once(`dawning${tick}`, () => draw({ ...ended, members: ended.members.map((m, i) => ({ ...m, hp: last.mid?.[i] ?? m.hp })) }, true, { tick, unhurt: true })); // 화면은 덮였지만 카드에는 아직 닿지 않은 모습
   const final = () => (T.rage == null ? calmFull(1) : once('final', () => draw(b, true, { fx: false }))); // 마지막 모습
   // 몸만 오린 것: 파티의 차례 · 기술을 쓰는 자세 · 기술을 쓴 뒤
   const shape = (name, t, make, back) => { const tick = 1 + Math.floor(t / 80) % energy; return once(`${name}${tick}`, () => cut(make(tick), back())); };
@@ -200,7 +201,7 @@ function turn(r, part) {
 
   // ── 3) 몬스터의 차례 ──
   const targets = prev.members.map((m, i) => ({ c: order.indexOf(m.role), uid: m.userId, dmg: last.hits[m.userId] || 0, was: last.mid?.[i] ?? 0, now: b.members[i].hp }));
-  const thrown = targets.filter(x => last.minionTargets?.[x.uid]), aimed = targets.filter(x => x.dmg && !last.minionTargets?.[x.uid]);
+  const thrown = targets.filter(x => last.minionTargets?.[x.uid]), aimed = targets.filter(x => x.dmg && (last.struck ? last.struck.includes(x.uid) : !last.minionTargets?.[x.uid]));
   const hitX = aimed.length === 1 ? cardMid(aimed[0].c) - MX : 0;   // 한 명만 노린 기술이면 그 카드 쪽
   const spot = c => ({ col: c, X: cardMid(c), Y: CARD.y + 86, i: c });
   // 기술연출.js 에 넘기는 것
@@ -299,7 +300,7 @@ function turn(r, part) {
   }
   // 알바트리온의 기술: 입(벼락은 떨어진 자리)에서 번져 화면을 덮고, 일렁이다가, 점점이 걷힌다
   function engulf(t, a) {
-    const off = clamp01((t - (T.end - 300)) / 260), [ox, oy] = T.art === 'albolt' && aimed.length ? [MX + hitX, CARD.y + 20] : [MX, MY + 30], live = after(1 + Math.floor(a / 80) % 3);
+    const off = clamp01((t - (T.end - 300)) / 260), [ox, oy] = T.art === 'albolt' && aimed.length ? [MX + hitX, CARD.y + 20] : [MX, MY + 30], live = (t < T.hit ? dawning : after)(1 + Math.floor(a / 80) % 3);
     if (off > 0) live.copy(p.buf);
     else {
       ready().copy(p.buf);
@@ -373,11 +374,12 @@ function turn(r, part) {
   function falling(t) {
     const u = (t - T.wind) / (T.strike - T.wind), quake = Math.floor(t / STEP) % 2 ? 1 : -1;
     if (T.scene === 'ambush') { // 하늘에서 불꼬리를 끌며 몬스터에게 떨어진다
-      const k = u ** 2;
+      const warned = prev.intent === 'ambush', k = u ** (warned ? 2.6 : 2), [fx, fy] = warned ? [188, -92] : [300, -230], shown = warned ? smooth((t - T.wind) / 180) : 1; // 예고된 별은 떠 있던 자리에서, 아니면 화면 밖에서 떨어지기 시작한다
       once('omen', () => draw({ ...mid(), intent: 'attack' }, false, { clean: true, body: false, count: dealt })).copy(p.buf); // 예고로 떠 있던 별을 지우고 직접 그린다
       wash(p, [150, 14, 6], 0.32 * u);
       stand(p, body(t), { dx: quake * 4 * u, sy: 1 - 0.2 * k, sx: 1 + 0.1 * k, flash: 0.5 * k, tint: [255, 150, 90] });
-      skill.comet(p, MX + 300 * (1 - k), -30 + (MY + 40) * k, 26 + 42 * k, 520, -430, t, u);
+      skill.comet(p, MX + fx * (1 - k), MY + fy + (10 - fy) * k, (warned ? 34 : 26) + (warned ? 34 : 42) * k, 520, warned ? -340 : -430, t, u);
+      if (shown < 1) { const now = Buffer.from(p.buf); sick().copy(p.buf); stand(p, body(t)); fade(p, Buffer.from(p.buf), now, shown); }
     } else { // 하늘의 점이 이쪽으로 다가오며 커진다
       sick().copy(p.buf);
       wash(p, [150, 14, 6], 0.34 * u);

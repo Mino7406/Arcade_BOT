@@ -720,6 +720,7 @@ function resolveTurn(battle, rng = Math.random) {
     // 공격력 증가(우두머리 호령 등)를 이번 턴 대장 공격에 썼으면 부하 투척도 같은 배율
     const mult = (battle.rage ? battle.monster.rage.damageRate : 1) * monsterDamageRate(battle) * (last.powered || 1);
     const parts = [];
+    if (battle.minions?.length) last.struck = Object.keys(last.hits); // 대장이 직접 때린 사람(같은 사람이 부하의 바나나까지 맞을 수 있다)
     for (const minion of battle.minions ?? []) {
       if (minion.hp <= 0 || minion.born >= battle.turn) continue;
       const alive = aliveMembers(battle);
