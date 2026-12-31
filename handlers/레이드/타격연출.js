@@ -7,7 +7,8 @@ const { TAU, RAMP, dots, crescent, ray, ring, chips, orb, blast, blaze, splash, 
 // ── 직업마다의 공격 ───────────────────────────────────────────
 // c: { x, y 맞는 자리 · x0, y0 카드의 아이콘 · dir 때리는 쪽(왼쪽 -1, 오른쪽 1) · u · lead 맞기까지의 시간 · age · seed · miss 빗나감 }
 // front 는 몬스터 앞에, back 은 몬스터 뒤에 그린다
-const SWING = 90, FLIGHT = 110;                // 칼을 휘두르기 시작하고 · 화살을 놓고 맞기까지
+const SWING = 90, FLIGHT = 110;      // 칼과 방패를 휘두르기 시작하고 · 화살을 놓고 맞기까지
+const EDGE = [[16, 24, 58], [30, 46, 104], [52, 78, 150]]; // 방패의 옆면
 const ART = {
   // 큰 칼을 뒤로 젖혔다가 반 바퀴 휘두른다
   sword: {
@@ -82,19 +83,21 @@ const ART = {
       impact(p, c, ramp, { R: 128, n: 32, dir: a, spread: 1.7, drop: 60, turn: a });
     },
   },
-  // 방패로 들이받는다
+  // 방패를 뒤로 젖혔다가 칼처럼 반 바퀴 크게 휘둘러 후려친다
   tank: {
     front(p, c) {
-      const ramp = RAMP.tank, y1 = c.y + 26, k = clamp01((c.u + STEP) / c.lead) ** 2, at = q => [c.x0 + (c.x - c.x0) * q, CARD.y + 40 + (y1 - CARD.y - 40) * q];
-      if (c.age < 0) {
-        const [x, y] = at(k), a = Math.atan2(y1 - CARD.y - 40, c.x - c.x0);
-        for (const off of [-34, 0, 34]) ray(p, x - Math.cos(a) * (60 + 90 * k) - Math.sin(a) * off, y - Math.sin(a) * (60 + 90 * k) + Math.cos(a) * off, x - Math.sin(a) * off * 0.9, y + Math.cos(a) * off * 0.9, ramp, { w0: 2, w1: 6, power: 0.7 * k + 0.2 });
-        weapon(p, 'tank', x, y, { px: 4 + 4.4 * k, sx: 0.92, sy: 1.1, flash: c.u < STEP ? 0.9 : 0 });
-        return;
-      }
-      const back = easeOut((c.age - 80) / 200, 2);
-      weapon(p, 'tank', c.x, y1 + 46 * back, { px: 8.4, sx: c.age < STEP * 2 ? 1.16 : 1, sy: c.age < STEP * 2 ? 0.82 : 1, flash: c.age < STEP ? 0.85 : c.age < STEP * 2 ? 0.3 : 0, melt: clamp01((c.age - 100) / 180) });
-      impact(p, { ...c, y: c.y - 6 }, ramp, { R: 88, n: 18, drop: 80, turn: 0 });
+      const ramp = RAMP.tank, px = c.x + c.dir * 92, py = c.y + 50, flip = a => (c.dir < 0 ? a : Math.PI - a), a0 = -2.5, a1 = 0.62;
+      const hold = (angle, opt) => { // 지나온 쪽에 어두운 면을 겹쳐 두께가 보이게 한다
+        const at = flip(angle), x = px + Math.cos(at) * 104, y = py + Math.sin(at) * 92, look = { turn: -c.dir * (angle + Math.PI / 2) * 0.5, px: 7, ...opt };
+        for (const d of [10, 5]) weapon(p, 'tank', x - c.dir * Math.sin(angle) * d, y - Math.cos(angle) * d, { ...look, mono: EDGE, flash: 0 });
+        weapon(p, 'tank', x, y, look);
+      };
+      if (c.u < 105) return wisp(p, c.x0, c.y0, px + c.dir * 70, py - 60, smooth((c.u + 20) / 125), ramp, c.dir * 20);
+      if (c.age < -SWING) { const k = clamp01((c.u - 105) / (c.lead - SWING - 105)); return hold(a0 - 0.35 * easeOut(k, 2), { flash: k < 0.4 ? 0.9 : 0 }); }
+      const go = smooth(0.12 + 0.88 * clamp01((c.age + SWING) / (SWING + 90))), head = a0 + (a1 - a0) * go, tail = a0 + (a1 - a0) * 0.92 * smooth((c.age - 40) / 240);
+      if (c.age < 300) crescent(p, px, py, flip(tail), flip(head), ramp, { rx: 160, ry: 144, thick: 0.66, fade: clamp01((c.age - 90) / 210), seed: c.seed });
+      hold(head, { melt: clamp01((c.age - 120) / 160) });
+      impact(p, c, ramp, { R: 82, n: 18, dir: flip(0.2), spread: 2.4, turn: 0.4 });
     },
   },
   // 하늘에서 빛기둥이 내린다
@@ -222,7 +225,7 @@ const ART = {
   },
 };
 // 발밑으로 퍼지는 충격파의 크기. 뒤쪽 반은 몬스터 뒤로 지나간다
-const GROUND = { 'sword+': 230, 'archer+': 210, tank: 170, 'tank+': 230, healer: 130, fire: 130, 'fire+': 240, water: 150, thunder: 120, 'thunder+': 220, ice: 110 };
+const GROUND = { 'sword+': 230, 'archer+': 210, 'tank+': 190, healer: 130, fire: 130, 'fire+': 240, water: 150, thunder: 120, 'thunder+': 220, ice: 110 };
 ART['tank+'] = ART.tank; ART['healer+'] = ART.healer; ART['water+'] = ART.water; ART['ice+'] = ART.ice; // 반격처럼 큰 한 방(스킬은 지키거나 회복하는 것이라 따로 그린다)
 
 const LAST = 460;                            // 맞은 뒤 효과가 남는 시간
@@ -232,6 +235,8 @@ function strike(p, beat, t, [x, y], layer = 'front') {
   if (wave && kind === 'hit' && q >= 0 && q < 1) ring(p, x, MY + 66, wave * (0.3 + 0.7 * easeOut(q, 2.4)), RAMP[role], { flat: 0.24, thick: 0.42 * (1 - q) + 0.1, power: 1.15 * (1 - q) ** 0.8, half: layer === 'back' ? -1 : 1 });
   art[layer]?.(p, { x, y, x0: cardMid(col), y0: CARD.y + 60, dir: cardMid(col) < MX ? -1 : 1, u: t - at, lead: land - at, age, seed: step + 1, miss: kind === 'miss' });
 }
+// 방패에 맞은 몬스터가 밀려났다가 돌아온다(맞은 순간부터 ms → 옮겨 갈 거리)
+const shove = ({ role, col }, age) => (role !== 'tank' || age < 0 || age >= 420 ? 0 : (cardMid(col) < MX ? 1 : -1) * 24 * (age < 70 ? easeOut((age + 20) / 90, 2) : 1 - smooth((age - 70) / 350)));
 // 큰 기술이 본 타격 전에 툭툭 치는 때(맞는 순간부터 거꾸로 ms)
 const TAPS = { sword: [278, 64], fire: [160, 80], thunder: [160, 80] };
 const tapsOf = beat => (beat.big && beat.kind === 'hit' ? (TAPS[beat.role] ?? []).map(ms => beat.land - ms) : []);
@@ -300,4 +305,4 @@ function shield(p, col, age, look, seed) {
 // 방어한 카드가 맞는 순간: 막이 다시 켜지며 부딪친 자리에서 물결친다
 const block = (p, col, age) => barrier(p, [cardX(col) + 3, CARD.y + 3, cardX(col) + CARD.w - 3, CARD.y + CARD.h - 3], [cardMid(col), CARD.y + 40], age, RAMP.guard, { life: 460, power: 1.15 });
 
-module.exports = { strike, tapsOf, kindle, heal, shield, block };
+module.exports = { strike, shove, tapsOf, kindle, heal, shield, block };

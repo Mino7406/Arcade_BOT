@@ -13,14 +13,14 @@ const {
   cut, stand, patch, same, tear, fade, label, pop, trail, HP_BAR, ALAT_BAR, memberBar, cardLight,
 } = require('./연출도구');
 const { TAU, RAMP, dots, noise, cloud, ray, chips, flare, ring, orb, bolt, jagged, plus, blaze, weapon, wave, inhale, seep, dissolve } = require('./도트효과');
-const { strike: blow, tapsOf, kindle, heal, shield, block } = require('./타격연출');
+const { strike: blow, shove, tapsOf, kindle, heal, shield, block } = require('./타격연출');
 const skill = require('./기술연출');
 const sky = require('./낙하연출');
 const { ELEMENT } = skill;
 
 const LEAD = 160;                            // 첫 장면(고르던 화면 그대로)을 보여 주는 시간
 // 파티원 한 명의 차례: [준비하는 시간, 다음 사람까지의 시간]. 맞은 뒤의 여운은 다음 사람의 준비와 겹친다
-const BEAT = { hit: [230, 360], big: [440, 660], miss: [230, 340], heal: [160, 340], guard: [80, 200], cast: [160, 340], stance: [160, 460], mend: [260, 960], idle: [40, 160] }; // big 때리는 스킬 · stance 지키는 스킬 · mend 모두를 회복하는 스킬(빛이 다 걷힌 뒤에 넘어간다)
+const BEAT = { hit: [260, 390], big: [440, 660], miss: [260, 370], heal: [160, 340], guard: [80, 200], cast: [160, 340], stance: [160, 460], mend: [260, 960], idle: [40, 160] }; // big 때리는 스킬 · stance 지키는 스킬 · mend 모두를 회복하는 스킬(빛이 다 걷힌 뒤에 넘어간다)
 const POISON = 380;                          // 독·즉사 피해가 뜨는 시간
 const SETTLE = 560, RAGE = 760, DEATH = 1200;
 // 이 파일과 효과가 재는 시간이 실제로 흐르는 빠르기. 때리고 맞는 모습을 눈으로 따라갈 수 있게 천천히 돌린다(1 보다 작으면 느리다)
@@ -161,6 +161,7 @@ function turn(r, part) {
       if (x.kind === 'heal') x.now.members.forEach((hp, i) => { if (hp > x.was.members[i]) trail(p, party(x.step - 1), party(x.step), memberBar(order.indexOf(prev.members[i].role)), q, GAINED); });
       if (x.kind !== 'hit' || x.minion >= 0) continue;
       const k2 = Math.max(0, 1 - age / 240) * (x.big ? 1.5 : 1);
+      dx += shove(x, age);
       flash = Math.max(flash, age < STEP ? 0.9 : age < STEP * 2 ? 0.45 : age < STEP * 3 ? 0.18 : 0); dx += Math.cos(age / 20) * 8 * k2; dy -= 7 * k2;
       squash = Math.max(squash, (x.big ? 0.13 : 0.07) * Math.max(0, 1 - age / 160));
     }
@@ -315,9 +316,9 @@ function turn(r, part) {
     ready().copy(p.buf);
     if (age >= 0) { const early = T.counter != null && t < T.counter; patch(p, early ? waiting() : calm(), 0, 0, W, CARD.y - 8); if (early) patch(p, ready(), 0, 0, W, BOX.y0 - 2); } // 배지·회복량이 생긴다(반격으로 깎일 HP 는 아직 그대로)
     for (const x of targets) card(x, t);
-    const m = a < RETURN ? lunge(t) : {}, c = context(t, m);
+    const jolt = at => { const m = lunge(at); return m && { ...m, dx: (m.dx ?? 0) + recoil(at) }; }, m = a < RETURN ? jolt(t) : {}, c = context(t, m);
     skill.cast(p, c, 'back');
-    if (a < RETURN) put(t, lunge); else stand(p, late(t));
+    if (a < RETURN) put(t, jolt); else stand(p, late(t), { dx: recoil(t) });
     if (a < RETURN && morph()) stand(p, late(t), { ...m, alpha: clamp01((a - STEP) / 200) * (m.alpha ?? 1) });
     skill.cast(p, c, 'front');
     stand(p, bubble());
@@ -388,7 +389,8 @@ function turn(r, part) {
     const alive = MINION_AT.filter((_, i) => (last.steps.at(-1)?.minions[i] ?? prev.minions?.[i]?.hp) > 0);
     thrown.forEach((x, i) => { const x0 = MX + (alive[i % alive.length] ?? 0), x1 = cardMid(x.c) + 40, at = q => [x0 + (x1 - x0) * q, 222 + (CARD.y + 110 - 222) * q - Math.sin(q * Math.PI) * 80]; for (let j = 3; j > 0; j--) if (k - j * 0.06 > 0) orb(p, ...at(k - j * 0.06), 9 - j * 2, RAMP.gold, { power: 0.6 - j * 0.12 }); weapon(p, kit.banana(), ...at(k), { px: 8, turn: k * 11 }); });
   }
-  // 도발한 수호자의 반격: 방패가 몬스터에게 날아가 부딪친다
+  const recoil = t => (T.counter == null ? 0 : shove({ role: 'tank', col: order.indexOf(prev.members.find(m => m.userId === last.reflect.userId).role) }, t - T.counter)); // 반격에 밀려나는 거리
+  // 도발한 수호자의 반격: 방패로 후려친다
   function counter(t) {
     if (T.counter == null || t < T.counter - 200) return;
     const me = prev.members.find(m => m.userId === last.reflect.userId), x = { at: T.counter - 200, land: T.counter, role: me.role, col: order.indexOf(me.role), big: true, step: 2 }, age = t - T.counter;
