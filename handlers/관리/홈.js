@@ -90,6 +90,8 @@ ${xpLine}`,
             new ButtonBuilder().setCustomId('admin:panels').setLabel('패널 게시').setEmoji('📌').setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId('admin:refresh').setLabel('새로고침').setEmoji('🔄').setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId('admin:channel').setLabel('게임모집 관리').setEmoji('🧹').setStyle(ButtonStyle.Secondary),
+          ),
+          new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId('panel:bot_msg_delete:admin').setLabel('봇 메시지 삭제').setEmoji('🤖').setStyle(ButtonStyle.Secondary),
             ...(OWNER_IDS.includes(viewerId) ? [new ButtonBuilder().setCustomId('admin:db').setLabel('DB 관리').setEmoji('🗄️').setStyle(ButtonStyle.Secondary)] : []),
           ),
