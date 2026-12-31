@@ -7,9 +7,26 @@ const { TAU, RAMP, dots, crescent, ray, ring, chips, orb, blast, blaze, splash, 
 // ── 직업마다의 공격 ───────────────────────────────────────────
 // c: { x, y 맞는 자리 · x0, y0 카드의 아이콘 · dir 때리는 쪽(왼쪽 -1, 오른쪽 1) · u · lead 맞기까지의 시간 · age · seed · miss 빗나감 }
 // front 는 몬스터 앞에, back 은 몬스터 뒤에 그린다
-const SWING = 90, FLIGHT = 110;      // 칼과 방패를 휘두르기 시작하고 · 화살을 놓고 맞기까지
+const SWING = 90, FLIGHT = 110;      // 칼을 휘두르기 시작하고 · 화살을 놓고 맞기까지
 const EDGE = [[16, 24, 58], [30, 46, 104], [52, 78, 150]]; // 방패의 옆면
-const LIGHT = RAMP.gold.slice(1), HURT = RAMP.wound.slice(0, 3); // 빛으로 된 방패 · 막아 낸 충격
+const LIT = RAMP.tank.slice(1, 4), LIGHT = RAMP.gold.slice(1), HURT = RAMP.wound.slice(0, 3); // 빛으로 된 방패 · 막아 낸 충격
+// 휘어 날아가는 길(0~1 → 자리)
+const bezier = (a, b, c) => q => [a[0] * (1 - q) ** 2 + 2 * b[0] * q * (1 - q) + c[0] * q * q, a[1] * (1 - q) ** 2 + 2 * b[1] * q * (1 - q) + c[1] * q * q];
+// 지나온 길을 따라 이어지는 빛의 띠. 끝(q1)이 가장 굵고 밝다
+function ribbon(p, at, q0, q1, w, ramp, power = 1.1, n = 14) {
+  if (q1 - q0 < 0.02) return;
+  const pts = Array.from({ length: n + 1 }, (_, i) => at(q0 + (q1 - q0) * i / n)), xs = pts.map(v => v[0]), ys = pts.map(v => v[1]);
+  dots(p, Math.min(...xs) - w, Math.min(...ys) - w, Math.max(...xs) + w, Math.max(...ys) + w, ramp, (X, Y) => {
+    let best = 0;
+    for (let i = 0; i < n; i++) {
+      const [ax, ay] = pts[i], dx = pts[i + 1][0] - ax, dy = pts[i + 1][1] - ay, u = clamp01(((X - ax) * dx + (Y - ay) * dy) / (dx * dx + dy * dy || 1)), k = (i + u) / n, d = Math.hypot(X - ax - dx * u, Y - ay - dy * u) / (w * k ** 0.7 + 0.01);
+      if (d < 1) best = Math.max(best, power * (1.05 - 0.85 * d) * (0.25 + 0.75 * k));
+    }
+    return best;
+  });
+}
+// 두께가 보이는 방패
+const solid = (p, x, y, look, dx = 0, dy = 0) => { for (const d of [2, 1]) weapon(p, 'tank', x + dx * d, y + dy * d, { ...look, mono: EDGE, flash: 0 }); weapon(p, 'tank', x, y, look); };
 const ART = {
   // 큰 칼을 뒤로 젖혔다가 반 바퀴 휘두른다
   sword: {
@@ -84,21 +101,21 @@ const ART = {
       impact(p, c, ramp, { R: 128, n: 32, dir: a, spread: 1.7, drop: 60, turn: a });
     },
   },
-  // 방패를 뒤로 젖혔다가 칼처럼 반 바퀴 크게 휘둘러 후려친다
+  // 방패를 던진다. 돌면서 몬스터를 뚫고 지나갔다가 크게 돌아 카드로 돌아온다
   tank: {
     front(p, c) {
-      const ramp = RAMP.tank, px = c.x + c.dir * 92, py = c.y + 50, flip = a => (c.dir < 0 ? a : Math.PI - a), a0 = -2.5, a1 = 0.62;
-      const hold = (angle, opt) => { // 지나온 쪽에 어두운 면을 겹쳐 두께가 보이게 한다
-        const at = flip(angle), x = px + Math.cos(at) * 104, y = py + Math.sin(at) * 92, look = { turn: -c.dir * (angle + Math.PI / 2) * 0.5, px: 7, ...opt };
-        for (const d of [10, 5]) weapon(p, 'tank', x - c.dir * Math.sin(angle) * d, y - Math.cos(angle) * d, { ...look, mono: EDGE, flash: 0 });
-        weapon(p, 'tank', x, y, look);
-      };
-      if (c.u < 105) return wisp(p, c.x0, c.y0, px + c.dir * 70, py - 60, smooth((c.u + 20) / 125), ramp, c.dir * 20);
-      if (c.age < -SWING) { const k = clamp01((c.u - 105) / (c.lead - SWING - 105)); return hold(a0 - 0.35 * easeOut(k, 2), { flash: k < 0.4 ? 0.9 : 0 }); }
-      const go = smooth(0.12 + 0.88 * clamp01((c.age + SWING) / (SWING + 90))), head = a0 + (a1 - a0) * go, tail = a0 + (a1 - a0) * 0.92 * smooth((c.age - 40) / 240);
-      if (c.age < 300) crescent(p, px, py, flip(tail), flip(head), ramp, { rx: 160, ry: 144, thick: 0.66, fade: clamp01((c.age - 90) / 210), seed: c.seed });
-      hold(head, { melt: clamp01((c.age - 120) / 160) });
-      impact(p, c, ramp, { R: 82, n: 18, dir: flip(0.2), spread: 2.4, turn: 0.4 });
+      const ramp = RAMP.tank, x0 = c.x0, y0 = CARD.y + 22, HOLD = 96, HOME = 270; // HOLD: 던지기까지 · HOME: 맞고 나서 돌아오기까지
+      const out = bezier([x0, y0 - 14], [c.x + c.dir * 300, c.y + 40], [c.x, c.y]), back = bezier([c.x, c.y], [c.x - c.dir * 330, c.y - 30], [x0, y0]);
+      const spun = ([x, y], px) => { const turn = -c.dir * c.u / 34; weapon(p, 'tank', x, y, { turn: turn + c.dir * 0.42, px, alpha: 0.5, mono: LIT }); weapon(p, 'tank', x, y, { turn, px, flash: 0.12 }); }; // 조금 전 모습을 비치게 겹쳐 도는 것이 보이게
+      if (c.u < HOLD) { const k = c.u / HOLD, rise = easeOut(k * 2, 2), pull = Math.sin(k * Math.PI / 2); return solid(p, x0 - c.dir * 26 * pull, y0 - 26 * rise + 16 * pull, { px: 5 + 2 * rise, turn: -c.dir * 0.5 * pull, flash: c.u < STEP ? 0.9 : 0 }, -c.dir * 4, 2); }
+      if (c.age < 0) { const q = ((c.u - HOLD) / (c.lead - HOLD)) ** 1.15; ribbon(p, out, Math.max(0, q - 0.75), q, 26, ramp, 1.15); return spun(out(q), 7.4); }
+      if (c.age < 200) ribbon(p, out, 0.3 + 0.7 * smooth(c.age / 200), 1, 26 * (1 - c.age / 260), ramp, 1.2 * (1 - c.age / 220));
+      impact(p, c, ramp, { R: 88, n: 20, dir: c.dir > 0 ? Math.PI : 0, spread: 2, turn: 0.4 });
+      if (c.age < HOME) { const q = (c.age / HOME) ** 0.92; ribbon(p, back, Math.max(0, q - 0.6), q, 24, ramp, 1.1); return spun(back(q), 7.4 - 1.6 * q); }
+      const k = (c.age - HOME) / 170; // 카드에서 받아 낸다
+      if (k >= 1) return;
+      ring(p, x0, y0, 34 + 46 * easeOut(k, 2), ramp, { thick: 0.3 * (1 - k) + 0.06, power: 1.2 * (1 - k) });
+      solid(p, x0, y0 + 12 * Math.sin(Math.min(1, k * 2) * Math.PI), { px: 5.8, flash: k < 0.25 ? 0.7 : 0, melt: clamp01((k - 0.3) / 0.7) }, 0, 3);
     },
   },
   // 하늘에서 빛기둥이 내린다
@@ -237,7 +254,7 @@ function strike(p, beat, t, [x, y], layer = 'front') {
   art[layer]?.(p, { x, y, x0: cardMid(col), y0: CARD.y + 60, dir: cardMid(col) < MX ? -1 : 1, u: t - at, lead: land - at, age, seed: step + 1, miss: kind === 'miss' });
 }
 // 방패에 맞은 몬스터가 밀려났다가 돌아온다(맞은 순간부터 ms → 옮겨 갈 거리)
-const shove = ({ role, col }, age) => (role !== 'tank' || age < 0 || age >= 420 ? 0 : (cardMid(col) < MX ? 1 : -1) * 24 * (age < 70 ? easeOut((age + 20) / 90, 2) : 1 - smooth((age - 70) / 350)));
+const shove = ({ role, col }, age) => (role !== 'tank' || age < 0 || age >= 420 ? 0 : (cardMid(col) < MX ? 1 : -1) * 22 * (age < 70 ? easeOut((age + 20) / 90, 2) : 1 - smooth((age - 70) / 350)));
 // 도발한 수호자의 반사: 카드 위에 뜬 빛의 방패가 맞은 충격(붉은 빛)을 빨아들여 달아오른 뒤, 금빛 광선으로 몬스터에게 되돌려 보낸다. age 는 광선이 닿은 때부터
 const REBOUND = 420, BEAM = 90;              // 방패가 떠올라 닿기까지 · 광선을 쏘아 닿기까지
 function rebound(p, col, age, [x, y], seed) {
