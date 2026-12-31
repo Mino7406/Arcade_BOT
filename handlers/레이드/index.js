@@ -41,6 +41,7 @@ const {
   isStunned, slowTurnsLeft, isShielded, isPowered, poisonTurnsLeft, poisonStacks, poisonDamage, isConfused, chillStacks, isFeared, isPhased, isStenched, stenchTurnsLeft, minionsAlive, isWeak, weakTurnsLeft, telegraphText, isWarnIntent, minusPct, contribution,
 } = require('./전투');
 const { warmUp } = require('./그림');
+const { turnMs } = require('./턴연출');
 const painter = require('../공통/그림일꾼');
 
 // ── 설정 ────────────────────────────────────────────────────────
@@ -60,6 +61,9 @@ function resultMsFor(battle) {
 const AMBUSH_CALM_MS = 4500;        // 폭발 뒤 마지막(잔잔한) 장면 시간 — 습격 착지 턴의 결과 화면은 둘을 합쳐 보여 준다
 const WARN_HOLD_MS = 5000;           // 모두 행동 불가(기절·빙결)여도 '방어하세요' 예고(습격·필살기) 화면은 이 시간만큼 보여 준 뒤 진행
 const AMBUSH_STAGE_MS = 1000;       // (미사용 상수 유지)
+// 움직이는 그림으로 보여 주는 턴: 사람들 화면에 그림이 뜨기까지(크기만큼 더) + 움직이는 시간 + 다 움직인 뒤 결과를 읽는 시간. 위의 시간보다 짧지는 않게 한다
+const MOVE_LOAD_MS = 600, MOVE_BYTES_PER_MS = 1500, MOVE_READ_MS = 2000, MOVE_CLEAR_MS = 600;
+const UPLOAD_WAIT_MS = 8000;        // 그림이 이 시간 안에 안 올라가면 기다리지 않고 진행한다
 const RESULT_MS = 4500;             // 턴 결과 화면을 보여주는 시간 — 그동안 버튼이 꺼지고, 끝나면 다음 턴 선택 화면으로(3.5초는 짧다는 사용자 요청으로 4.5초)
 const BATTLE_LIMIT_MS = 20 * 60 * 1000; // 전투 제한 시간 — 넘기면 몬스터 도주
 const PARTY_MAX = 4;
@@ -79,7 +83,7 @@ const SCHEDULER_TICK_MS = 60 * 1000;
 // 남은 시간 표시(00:52:30)를 글자만 고쳐 갱신하는 주기. 디스코드는 채널당 메시지 수정이 대략 5초에 5번까지라
 // 1초마다는 불가능하고 버튼 반응까지 밀린다 — 모집(최대 1시간)은 10초, 전투 턴(60초)은 5초마다.
 const COUNTDOWN_TICK_MS = { recruit: 10 * 1000, battle: 5 * 1000 };
-const IMAGE_NAME = 'raid.png';
+const PNG_NAME = 'raid.png', GIF_NAME = 'raid.gif';
 const HELP_DELETABLE_MS = 15 * 60 * 1000; // 디스코드가 비공개 응답을 지우게 해 주는 시간(응답 토큰 유효 15분)
 
 const STATE_PATH = path.join(__dirname, '..', '..', 'DB', 'raid.json');
@@ -193,10 +197,11 @@ function bar(value, max, length) {
 }
 
 // 컨테이너(임베드 창) 하나 안에 그림 → 글자 → 버튼을 담는다. sections: [{ text } | { separator } | { row }]
-// image: { png } 새 그림 첨부 / { url } 지난번 올린 그림 재사용 / null 그림 없음.
+// image: { png } 또는 { gif } 새 그림 첨부 / { url } 지난번 올린 그림 재사용 / null 그림 없음.
 function assemble(accent, image, sections) {
   const container = new ContainerBuilder().setAccentColor(accent);
-  const mediaUrl = image?.png ? `attachment://${IMAGE_NAME}` : image?.url;
+  const file = image?.gif ? [image.gif, GIF_NAME] : image?.png ? [image.png, PNG_NAME] : null;
+  const mediaUrl = file ? `attachment://${file[1]}` : image?.url;
   if (mediaUrl) container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(mediaUrl)));
   for (const s of sections) {
     if (s.text) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(s.text));
@@ -205,23 +210,23 @@ function assemble(accent, image, sections) {
   }
   const payload = { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
   // 새 그림을 올릴 때는 이전 첨부를 지우고 교체한다. 글자만 고칠 때는 첨부를 건드리지 않아 기존 그림이 남는다.
-  if (image?.png) { payload.files = [new AttachmentBuilder(image.png, { name: IMAGE_NAME })]; payload.attachments = []; }
+  if (file) { payload.files = [new AttachmentBuilder(file[0], { name: file[1] })]; payload.attachments = []; }
   else if (image === null) payload.attachments = [];
   return payload;
 }
 
-// redraw면 새로 그리고, 아니면 지난번 그림을 재사용한다. 그림을 못 그리면 null(글자 화면).
+// redraw면 새로 그리고(render: PNG 또는 { gif }), 아니면 지난번 그림을 재사용한다. 그림을 못 그리면 null(글자 화면).
 // 재사용할 때 디스코드 그림 주소를 못 읽어왔으면 첨부 파일 이름으로 가리킨다(첨부는 그대로 남아 있다).
 async function pickImage(r, redraw, render) {
   if (!redraw) {
     // 디스코드가 돌려준 CDN 주소를 다시 넣으면 '외부 링크 그림'으로 취급돼 수정할 때마다 다시 불러와
     // 그림이 깜빡였다(타이머가 5~10초마다 바뀔 때마다). 첨부 파일 이름으로 가리키면 이미 붙어 있는
     // 같은 첨부를 그대로 쓴다(글자만 고칠 때는 attachments를 보내지 않아 첨부가 유지된다).
-    return r.hasImage ? { url: `attachment://${IMAGE_NAME}` } : null;
+    return r.imageFile ? { url: `attachment://${r.imageFile}` } : null;
   }
-  const png = await render();
-  r.hasImage = !!png;
-  return png ? { png } : null;
+  const drawn = await render(), image = Buffer.isBuffer(drawn) ? { png: drawn } : drawn;
+  r.imageFile = !image ? null : image.gif ? GIF_NAME : PNG_NAME;
+  return image;
 }
 
 // 보낸/고친 메시지에서 디스코드가 붙여준 그림 주소를 기억해, 다음 글자만 고치는 응답에 재사용한다.
@@ -415,7 +420,7 @@ function effectLines(b) {
 
 async function battleView(r, { redraw = true } = {}) {
   const b = r.battle;
-  const image = await pickImage(r, redraw, () => painter.paint('raidBattle', r));
+  const image = await pickImage(r, redraw, () => (r.turnGif ? { gif: r.turnGif } : painter.paint('raidBattle', r)));
   const m = b.monster;
   const sections = [];
   if (!image) {
@@ -431,7 +436,8 @@ async function battleView(r, { redraw = true } = {}) {
   }
   // 제목을 크게 바꿔 턴 전환이 눈에 띄게: 결과 화면 '📜 TURN N 종료' → 선택 화면 '⚔️ TURN N+1 · 행동을 고르세요'
   if (r.showingResult) {
-    sections.push({ text: `## 📜 TURN ${b.lastTurn?.turn ?? b.turn - 1} 종료\n-# 잠시 후 TURN ${b.turn}이 시작돼요` });
+    const turn = b.lastTurn?.turn ?? b.turn - 1;
+    sections.push({ text: r.drawing ? `## ⚔️ TURN ${turn} 진행 중\n-# 턴 결과를 준비하고 있어요` : `## 📜 TURN ${turn} 종료\n-# 잠시 후 ${r.ending ? '전투 결과가 나와요' : '다음 턴이 시작돼요'}` });
   } else {
     const pending = b.members.filter(mem => mem.hp > 0 && !mem.choice && !isStunned(b, mem)).map(mem => mem.name);
     const effects = effectLines(b);
@@ -657,6 +663,7 @@ function buildHelpView(monster) {
 // 그림 그리기·PNG 압축도 이 안에서만 일어나 버튼 응답 경로를 막지 않고, 압축은 비동기라 그동안
 // 내전/모집·임시 통화방 같은 다른 기능도 계속 처리된다.
 const RENDER_DEBOUNCE_MS = 300;
+const isDrawing = r => r.phase === 'battle' && !!r.drawing;
 
 function requestRender(r, { image = false, immediate = false } = {}) {
   r.dirty = true;
@@ -673,8 +680,9 @@ async function flush(r) {
   try {
     while (r.dirty) {
       r.dirty = false;
-      const redraw = r.imageDirty;
-      r.imageDirty = false;
+      const drawing = isDrawing(r); // 턴 연출을 그리는 중에는 글자만 고친다(그림을 다시 그리면 결과가 먼저 보인다). 미룬 것은 연출을 올릴 때 한다
+      const redraw = !!r.imageDirty && !drawing;
+      if (!drawing) r.imageDirty = false;
       // 전투 시작 멘션은 화면보다 먼저 보내고, 레이드 메시지를 그 멘션 바로 아래로 다시 올린다.
       if (r.startMention) {
         const ids = r.startMention;
@@ -683,9 +691,9 @@ async function flush(r) {
       }
       // 놀이터 채팅에 묻혔으면(채널의 마지막 메시지가 레이드 메시지가 아니면) 맨 아래로 다시 올린다.
       // 새 메시지에는 그림을 다시 첨부해야 하므로 그림도 새로 그린다. 끝난 레이드(결과 화면)는 그대로 둔다.
-      const buried = r.phase !== 'ended' && (r.forceRepost || isBuried(r));
-      r.forceRepost = false;
-      const payload = await currentView(r, redraw || (buried && r.hasImage));
+      const buried = r.phase !== 'ended' && !drawing && (r.forceRepost || isBuried(r));
+      if (!drawing) r.forceRepost = false;
+      const payload = await currentView(r, redraw || (buried && !!r.imageFile));
       const result = buried ? await repostRaidMessage(r, payload) : await editRaidMessage(r, payload);
       saveActive(r); // 파티 변동·턴 진행 등 바뀐 상태를 저장(바뀐 게 없으면 쓰지 않음)
       // 채널이 없어졌거나 권한이 없으면 화면을 계속 보여줄 수 없으므로 레이드를 끝낸다(XP 정지가 남지 않게).
@@ -808,6 +816,7 @@ function noteChannelMessage(message) {
   if (r.bumpTimer) return;
   r.bumpTimer = setTimeout(() => {
     r.bumpTimer = null;
+    if (r.phase === 'battle' && (r.drawing || r.turnGif)) return; // 턴 연출 중에 다시 올리면 처음부터 다시 움직인다 — 다음 턴 화면이 맨 아래로 올라간다
     if (isCurrent(r) && r.phase !== 'ended' && isBuried(r)) requestRender(r, { immediate: true });
   }, BUMP_DELAY_MS);
 }
@@ -979,49 +988,81 @@ function armTurnTimer(r) {
   }, Math.max(0, r.turnEndsAt - Date.now()));
 }
 
-// 턴을 하나 진행한다. 전투가 끝났으면 결과 화면, 아니면 턴 전환 연출:
-// ① 결과 화면(TURN N 결과 띠, 버튼 꺼짐)을 RESULT_MS 동안 보여주고 ② 다음 턴 선택 화면으로 넘어가며
-// 그때부터 행동 선택 시간을 잰다. 같은 메시지에서 그림만 조금 바뀌면 턴이 넘어간 걸 알아채기 어려워서다.
+// 턴을 하나 진행한다. ① 결과를 보여 주고(그동안 버튼이 꺼진다) ② 전투가 끝났으면 결과 화면, 아니면 다음 턴 선택 화면으로
+// 넘어가며 그때부터 행동 선택 시간을 잰다. 같은 메시지에서 그림만 조금 바뀌면 턴이 넘어간 걸 알아채기 어려워서다.
+// 결과는 한 턴 전체를 움직이는 그림 한 장으로 보여 준다(playTurn). 그림 일꾼이 없거나 못 그리면 멈춘 그림으로(showStill).
 function advanceTurn(r) {
   clearTimer(r);
   deleteStartMention(r); // 시작 멘션은 1턴이 끝나면 지운다
-  const outcome = resolveTurn(r.battle);
+  const prev = painter.running() ? beforeTurn(r.battle) : null;
+  const outcome = resolveTurn(r.battle) || (Date.now() >= r.battleEndsAt ? 'timeout' : null);
   if (r.battle.ambush?.phase === 'landed') r.monster = r.battle.monster; // 습격 착지 — 이제부터 진짜 몬스터
-  if (outcome && r.battle.lastTurn?.escaton) { escFlow().showEscatonEnd(r, outcome); return; } // 에스카톤으로 끝나는 턴(전멸·토벌·시간 초과 모두): 바로 결과로 넘기지 않고 폭발 → 사그라듦 → 소거까지 보여 준다
-  if (outcome) { finishRaid(r, outcome); return; }
-  if (Date.now() >= r.battleEndsAt) { if (r.battle.lastTurn?.escaton) { escFlow().showEscatonEnd(r, 'timeout'); return; } finishRaid(r, 'timeout'); return; }
-  r.showingResult = true;
-  const escTurn = !!r.battle.lastTurn?.escaton;
-  r.escStage = escTurn ? 0 : undefined; // 에스카톤 턴: 폭발(0) → 사그라듦(1)
-  r.ambushStage = (r.battle.lastTurn?.ambushLanded || r.battle.lastTurn?.cometLanded) ? 0 : 3; // 습격 착지 턴이면 충돌 장면(0)부터
-  requestRender(r, { image: true, immediate: true });
-  const turn = r.battle.turn;
-  if (r.ambushStage === 0) { // 폭발이 잦아들고 연기가 흩어지는 과정을 단계마다 한 번씩 더 그린다(갑자기 바뀌어 부자연스럽지 않게)
-    for (const stage of [3]) { // 사용자 요청: 충돌 장면(0)과 잔잔한 마지막(3)만 보여 준다
-      setTimeout(() => {
-        if (!isCurrent(r) || r.phase !== 'battle' || r.battle.turn !== turn || !r.showingResult) return;
-        r.ambushStage = stage;
-        requestRender(r, { image: true, immediate: true });
-      }, AMBUSH_EXPLODE_MS); // 폭발 장면을 보여 준 뒤 마지막 장면으로
-    }
+  r.ending = !!outcome;
+  if (prev) playTurn(r, prev, outcome); else showStill(r, outcome);
+}
+// 결과를 다 보여 준 뒤: 다음 턴
+function nextTurn(r) {
+  r.showingResult = false;
+  // 살아 있는 파티원이 전부 기절이면 고를 사람이 없으니 기다리지 않고 바로 이 턴을 진행한다.
+  if (allChosen(r.battle)) {
+    if (holdWarning(r)) { requestRender(r, { image: true, immediate: true }); return; } // 예고(습격 등)는 보여 주고 진행
+    advanceTurn(r); return;
   }
-  const endResult = () => {
-    if (!isCurrent(r) || r.phase !== 'battle' || r.battle.turn !== turn) return;
-    r.showingResult = false;
-    // 살아 있는 파티원이 전부 기절이면 고를 사람이 없으니 기다리지 않고 바로 이 턴을 진행한다.
-    if (allChosen(r.battle)) {
-      if (holdWarning(r)) { requestRender(r, { image: true, immediate: true }); return; } // 예고(습격 등)는 보여 주고 진행
-      advanceTurn(r); return;
-    }
-    armTurnTimer(r);
-    requestRender(r, { image: true, immediate: true });
-  };
-  if (escTurn && r.ambushStage !== 0) { escFlow().playEscStages(r, turn, endResult); return; } // 에스카톤: 각 장면이 실제로 올라간 뒤부터 정해진 시간만큼 보여 주고, 끝나면 다음 턴(시계 기준 고정 시각이 아니라 올라간 시점 기준 — 업로드가 느려도 장면이 건너뛰어지거나 들쭉날쭉하지 않게)
+  armTurnTimer(r);
+  requestRender(r, { image: true, immediate: true });
+}
+
+// ── 턴 결과: 움직이는 그림 ──
+// 이 턴을 계산하기 전의 전투(턴연출.js 가 파티원의 행동부터 차례로 보여 줄 때 쓴다). 몬스터는 데이터가 커서 복사하지 않는다
+function beforeTurn({ monster, lastTurn, log, ...battle }) { return { ...structuredClone(battle), monster }; }
+async function playTurn(r, prev, outcome) {
+  const { turn } = r.battle, live = () => isCurrent(r) && r.phase === 'battle' && r.battle?.turn === turn && r.showingResult;
+  Object.assign(r, { prev, showingResult: true, drawing: true, turnGif: null });
+  requestRender(r, { immediate: true }); // 그리는 1~3초 동안 버튼을 끄고 글자로 알린다
+  let gif = null, ms = 0;
+  try {
+    gif = await painter.paint('raidTurn', r);
+    ms = turnMs(r);
+  } catch (err) {
+    console.error('레이드 턴 연출을 못 그려 멈춘 그림으로 보여 줍니다:', err?.message ?? err);
+  }
+  Object.assign(r, { prev: null, drawing: false });
+  if (!live()) return;
+  if (!gif) { showStill(r, outcome); return; }
+  r.turnGif = gif;
+  requestRender(r, { image: true, immediate: true });
+  await Promise.race([afterFlush(r), new Promise(done => setTimeout(done, UPLOAD_WAIT_MS))]);
+  if (!live()) return;
+  const wait = MOVE_LOAD_MS + gif.length / MOVE_BYTES_PER_MS + ms + (outcome === 'clear' ? MOVE_CLEAR_MS : MOVE_READ_MS);
+  r.timer = setTimeout(() => {
+    if (!live()) return;
+    r.turnGif = null;
+    if (outcome) finishRaid(r, outcome); else nextTurn(r);
+  }, outcome ? wait : Math.max(wait, resultMsFor(r.battle)));
+}
+
+// ── 턴 결과: 멈춘 그림 ── 습격·혜성과 에스카톤은 장면을 바꿔 가며 보여 준다
+function showStill(r, outcome) {
+  const last = r.battle.lastTurn, { turn } = r.battle;
+  if (outcome && last?.escaton) { escFlow().showEscatonEnd(r, outcome); return; } // 에스카톤으로 끝나는 턴(전멸·토벌·시간 초과 모두): 바로 결과로 넘기지 않고 폭발 → 사그라듦 → 소거까지 보여 준다
+  if (outcome) { finishRaid(r, outcome); return; }
+  r.showingResult = true;
+  r.escStage = last?.escaton ? 0 : undefined; // 에스카톤 턴: 폭발(0) → 사그라듦(1)
+  r.ambushStage = last?.ambushLanded || last?.cometLanded ? 0 : 3; // 습격 착지 턴이면 충돌 장면(0)부터
+  requestRender(r, { image: true, immediate: true });
+  const live = () => isCurrent(r) && r.phase === 'battle' && r.battle.turn === turn, endResult = () => { if (live()) nextTurn(r); };
+  if (r.ambushStage === 0) { // 폭발 장면을 보여 준 뒤 잔잔한 마지막 장면(3)으로 — 사용자 요청: 이 둘만 보여 준다
+    setTimeout(() => {
+      if (!live() || !r.showingResult) return;
+      r.ambushStage = 3;
+      requestRender(r, { image: true, immediate: true });
+    }, AMBUSH_EXPLODE_MS);
+  } else if (last?.escaton) { escFlow().playEscStages(r, turn, endResult); return; } // 에스카톤: 각 장면이 실제로 올라간 뒤부터 정해진 시간만큼 보여 주고, 끝나면 다음 턴(시계 기준 고정 시각이 아니라 올라간 시점 기준 — 업로드가 느려도 장면이 건너뛰어지거나 들쭉날쭉하지 않게)
   r.timer = setTimeout(endResult, r.ambushStage === 0 ? AMBUSH_EXPLODE_MS + AMBUSH_CALM_MS : resultMsFor(r.battle)); // 몬스터가 ui.resultMs 를 정하면 그 시간(??? 는 글리치 연출이 잘 보이게 더 길게)
 }
 
-// 화면 갱신이 끝날 때까지(없으면 바로) 기다린다 — 에스카톤처럼 장면을 단계마다 실제로 올라간 뒤 넘기는 연출이 쓴다.
-function afterFlush(r) { // 지금 요청된 화면 갱신이 끝날 때까지(없으면 바로)
+// 지금 요청된 화면 갱신이 끝날 때까지(없으면 바로) 기다린다 — 그림이 실제로 올라간 뒤부터 시간을 재는 연출이 쓴다.
+function afterFlush(r) {
   if (!r.flushing && !r.flushTimer) return Promise.resolve();
   return new Promise(res => { (r.flushWaiters ||= []).push(res); });
 }
@@ -1048,6 +1089,7 @@ function onPersistentDefeat(r, outcome) {
   r.party = [];
   r.battle = null;
   r.showingResult = false;
+  r.turnGif = null;
   r.phase = 'recruit';
   r.waitSince = Date.now();
   saveActive(r);
@@ -1062,6 +1104,7 @@ function finishRaid(r, outcome) {
   if (r.countdownTimer) { clearTimeout(r.countdownTimer); r.countdownTimer = null; }
   if (r.bumpTimer) { clearTimeout(r.bumpTimer); r.bumpTimer = null; }
   r.phase = 'ended';
+  r.turnGif = null;
   r.outcome = outcome;
   r.endedAt = Date.now();
   if (isCurrent(r)) raids.delete(r.guildId);
@@ -1331,7 +1374,7 @@ async function resumeRaid(client, message, saved) {
     helpReplies: [],
   };
   rememberImageUrl(r, message);
-  r.hasImage = !!r.imageUrl;
+  r.imageFile = !r.imageUrl ? null : r.imageUrl.includes(GIF_NAME) ? GIF_NAME : PNG_NAME;
   if (info.phase === 'battle') {
     r.battle = { ...info.battle, monster: rebindAmbush(info.battle, monster) }; // 습격 중이던 전투는 위장·진짜 몬스터를 다시 맞춘다
     r.battleStartedAt = info.battleStartedAt || now;
@@ -1361,6 +1404,9 @@ async function resumeRaid(client, message, saved) {
     if (r.party.length >= PARTY_MAX) { startBattle(r); return true; }
     r.timer = setTimeout(() => onRecruitEnd(r).catch(err => console.error('레이드 모집 마감 처리 실패:', err)), left);
   } else {
+    // 마지막 턴을 보여 주던 중이었으면 남은 마무리부터 한다.
+    const over = r.battle.hp <= 0 ? 'clear' : r.battle.members.every(m => m.hp <= 0) ? 'wipe' : null;
+    if (over) { finishRaid(r, over); return true; }
     // 결과 화면 도중이었으면 다음 턴 선택 화면부터. 이미 고른 행동은 그대로 두고, 고를 시간은 새로 준다.
     r.showingResult = false;
     if (allChosen(r.battle)) {

@@ -74,7 +74,7 @@ function plan(r) {
 const turnMs = r => plan(r).end;
 
 // ── 한 턴 ─────────────────────────────────────────────────────
-const WASHED = { slowUntil: 0, poisonStacks: 0, poisonUntil: 0, chillStacks: 0, errorUntil: 0, vulnUntil: 0, doomTurn: 0, doomStacks: 0 }; // 치유의 빛이 씻어 내는 것들
+const CURED = { poisonStacks: 0, poisonUntil: 0, chillStacks: 0 }, WASHED = { ...CURED, slowUntil: 0, errorUntil: 0, vulnUntil: 0, doomTurn: 0, doomStacks: 0 }; // 회복약(마신 사람)과 치유의 빛(모두)이 씻어 내는 것들
 const FLOAT_AT = [[-150, -8], [150, -34], [-140, 44], [146, 44]]; // 피해 숫자가 뜨는 자리(몬스터 기준)
 const MINION_AT = [-172, 172, -262];                              // 부하가 서 있는 자리(몬스터 기준)
 const LOST = [255, 232, 196], GAINED = [226, 255, 232], RED = [255, 44, 28];
@@ -91,10 +91,10 @@ function turn(r) {
   const draw = (battle, showingResult, opt, stage = 3) => battleFrame({ ...r, battle, showingResult, escStage: stage, ambushStage: stage }, { turn: N, tick: 1, ...opt });
   // 파티원 k 명이 행동한 뒤의 전투
   const state = (k) => {
-    const did = last.steps.slice(0, k), now = did.at(-1), acted = new Set(did.map(s => s.by)), washed = did.some(s => s.act?.heal && s.act.skill);
+    const did = last.steps.slice(0, k), now = did.at(-1), acted = new Set(did.map(s => s.by)), washed = did.some(s => s.act?.heal && s.act.skill), drank = new Set(did.filter(s => s.act?.heal && !s.act.skill).map(s => s.by));
     return {
       ...prev, hp: now?.hp ?? prev.hp,
-      members: prev.members.map((m, i) => ({ ...m, hp: now?.members[i] ?? m.hp, ...(washed ? WASHED : {}), ...(acted.has(m.userId) ? { cooldown: b.members[i].cooldown, potions: b.members[i].potions } : {}) })),
+      members: prev.members.map((m, i) => ({ ...m, hp: now?.members[i] ?? m.hp, ...(washed ? WASHED : drank.has(m.userId) ? CURED : {}), ...(acted.has(m.userId) ? { cooldown: b.members[i].cooldown, potions: b.members[i].potions } : {}) })),
       minions: (prev.minions ?? []).map((m, i) => ({ ...m, hp: now?.minions[i] ?? m.hp })),
       ...(prev.alat && now?.gauge !== undefined ? { alat: { ...prev.alat, gauge: now.gauge } } : {}),
       lastTurn: { turn: N, acts: Object.fromEntries(did.map(s => [s.by, s.act])), hits: {}, effects: {}, poison: {}, monsterDamage: 0 },

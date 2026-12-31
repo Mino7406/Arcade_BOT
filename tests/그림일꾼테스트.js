@@ -6,6 +6,7 @@ const painter = require(path.join(root, 'handlers', '공통', '그림일꾼.js')
 const { renderLol } = require(path.join(root, 'handlers', '전적', '롤그림.js'));
 const { summarize } = require(path.join(root, 'handlers', '전적', '집계.js'));
 const { ALL_MONSTERS, ROLE_ORDER, createBattle, choose, resolveTurn } = require(path.join(root, 'handlers', '레이드', '전투.js'));
+const { turn } = require(path.join(root, 'handlers', '레이드', '턴연출.js'));
 
 const NOW = 1.8e12;
 const matches = [0, 1, 2, 3, 4].map(i => ({ id: `M${i}`, ts: NOW - (i + 1) * 5e6, dur: 1500, queue: 420, win: i % 2 === 0, champ: 'Ahri', champId: 1, k: 5, d: 3, a: 6, cs: 200, lvl: 16, items: [0, 0, 0, 0, 0, 0, 0], spells: [4, 14], keystone: 0, subStyle: 0, vision: 1, pos: 'MIDDLE', multi: 0, teamKills: 20 }));
@@ -33,6 +34,17 @@ const isPng = b => Buffer.isBuffer(b) && b.subarray(1, 4).toString() === 'PNG';
     assert.ok(isPng(await painter.paint('raidEnd', r, 'clear', party.map(m => ({ userId: m.userId, xp: 100, mvp: false })))), `${monster.name} 결과`);
   }
   assert.deepStrictEqual(complaints, [], '직접 그리기로 넘어간 적이 없어야 한다');
+
+  // 레이드 한 턴의 움직이는 그림: 턴을 계산하기 전의 전투까지 넘어간다. 위장 중에만 있는 습격 기술도 일꾼이 알아본다
+  const boss = ALL_MONSTERS.find(m => m.ambush), slime = ALL_MONSTERS.find(m => m.id === 'slime');
+  for (const [name, options, intent] of [['보통', {}, 'attack'], ['습격', { boss }, 'ambush']]) {
+    const party = ROLE_ORDER.map((role, i) => ({ userId: `u${i}`, name: `유저${i}`, role })), battle = createBattle(slime, party, () => 0.5, options);
+    battle.intent = intent;
+    const { monster, ...rest } = battle, prev = { ...structuredClone(rest), monster };
+    resolveTurn(battle, () => 0.5);
+    const r = { monster: battle.monster, party, battle, prev, showingResult: true, message: { edit() {} } };
+    assert.ok((await painter.paint('raidTurn', r)).equals(turn(r)), `${name} 턴: 일꾼이 그린 것과 직접 그린 것이 같다`);
+  }
 
   // 그리는 동안 봇 스레드가 돌아간다
   let ticks = 0, last = performance.now(), worst = 0;

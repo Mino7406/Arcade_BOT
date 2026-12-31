@@ -269,6 +269,69 @@ let ok4;
     await raidMod.forceEndRaid();
   }
 
+  // 9.5) 움직이는 턴 결과: 그림 일꾼이 돌 때는 한 턴을 움직이는 그림 한 장으로 보여 준다(그림 내용은 tests/레이드연출테스트.js)
+  {
+    const painter = require(path.join(root, 'handlers/공통/그림일꾼.js')), { paint, running } = painter;
+    const GIF = Buffer.from('GIF89a 시험용'), asked = [];
+    let answer = null; // 연출을 다 그리면 부른다(오류를 넘기면 못 그린 것)
+    painter.running = () => true;
+    painter.paint = (kind, r, ...rest) => (kind !== 'raidTurn' ? paint(kind, r, ...rest)
+      : new Promise((done, fail) => { asked.push({ ...r.prev, now: r.battle.hp }); answer = v => (v instanceof Error ? fail(v) : done(v)); }));
+    const shown = []; // 메시지를 올리거나 고칠 때마다 { how, file, url, text }
+    let mid = 0;
+    const chM = { id: 'chM', guildId: 'gMain', name: '놀이터', lastMessageId: null };
+    const note = (how, p) => { current = p; shown.push({ how, file: p.files?.[0]?.name ?? null, url: parts().find(c => c.type === 12)?.items[0].media.url, text: desc(), off: buttons().filter(b => b.custom_id?.startsWith('raid:act:')).every(b => b.disabled) }); };
+    chM.send = async (p) => {
+      const m = { id: `mv${++mid}`, channel: chM, edit: async (pp) => { note('고침', pp); return m; }, delete: async () => {} };
+      if (p.components && !p.reply && !pText(p).includes('레이드 전투 시작!')) note('올림', p);
+      chM.lastMessageId = m.id; return m;
+    };
+    const press = (u, id) => raidMod.handleRaidButton(Object.assign(fakeInteraction(u, id), { message: { id: raidMod.raidForTest('gMain')?.message.id } }));
+    const chat = async () => { chM.lastMessageId = '채팅'; raidMod.noteChannelMessage({ guildId: 'gMain', channelId: 'chM', author: { id: 'u9' }, client }); for (const t of timers.filter(t => !t.cancelled && t.ms === 3000)) { timers.splice(timers.indexOf(t), 1); await t.fn(); } await flushRender(); };
+    const start = async () => { await raidMod.forceSpawnRaid({ guildId: 'other', channel: chM, client }); for (const [u, role] of [['1', 'sword'], ['2', 'archer'], ['3', 'tank'], ['4', 'healer']]) await press(u, `raid:role:${role}`); };
+    const everyone = async (act) => { await Promise.all(['1', '2', '3', '4'].map(u => origHandle(Object.assign(fakeInteraction(u, `raid:act:${act}`), { message: { id: raidMod.raidForTest('gMain').message.id } })))); await flushRender(); }; // 거의 동시에(앞사람의 선택을 그리기 전에 마지막 사람이 고른다)
+    const last = () => shown.at(-1), finish = async (v) => { answer(v); await flushRender(); };
+
+    await start();
+    const full = raidMod.raidForTest('gMain').battle.hp;
+    await everyone('attack');
+    assert(last().how === '고침' && !last().file && last().url === 'attachment://raid.png' && last().text.includes('TURN 1 진행 중') && last().off, '연출: 그리는 동안 지금 그림은 두고 글자만 고쳐 버튼을 끔');
+    assert(asked.length === 1 && asked[0].turn === 1 && asked[0].hp === full && asked[0].now < full && asked[0].monster?.id === 'slime', '연출: 턴을 계산하기 전의 전투를 함께 넘김');
+    let n = shown.length;
+    await chat();
+    assert(shown.length === n, '연출: 그리는 동안에는 채팅에 묻혀도 다시 올리지 않음(결과가 먼저 보이지 않게)');
+    await finish(GIF);
+    assert(last().how === '올림' && last().file === 'raid.gif' && last().url === 'attachment://raid.gif' && last().text.includes('TURN 1 종료') && last().off, '연출: 다 그리면 움직이는 그림으로(묻혀 있었으면 맨 아래에 새로)');
+    n = shown.length;
+    await chat();
+    assert(shown.length === n, '연출: 움직이는 동안에는 다시 올리지 않음(처음부터 다시 움직이지 않게)');
+    assert(raidMod.raidForTest('gMain').timer.ms >= 4500 && raidMod.raidForTest('gMain').timer.ms < 9000, `연출: 다 움직이고 읽을 시간까지 기다림(${Math.round(raidMod.raidForTest('gMain').timer.ms)}ms)`);
+    await runTimers();
+    assert(last().how === '올림' && last().file === 'raid.png' && last().text.includes('TURN 2 · 행동을 고르세요') && !last().off, '연출: 끝나면 다음 턴 선택 화면(묻혔으니 맨 아래로)');
+
+    { const e = console.error; console.error = () => {}; await everyone('guard'); await finish(new Error('못 그림')); console.error = e; }
+    assert(last().file === 'raid.png' && last().text.includes('TURN 2 종료') && last().off, '연출: 못 그리면 멈춘 결과 그림으로');
+    await runTimers();
+    assert(last().text.includes('TURN 3 · 행동을 고르세요'), '연출: 멈춘 그림으로 보여 줘도 다음 턴으로');
+
+    raidMod.raidForTest('gMain').battle.hp = 1;
+    await everyone('attack');
+    await finish(GIF);
+    assert(last().file === 'raid.gif' && last().text.includes('전투 결과가 나와요') && raidMod.getRaidStatus('gMain').active, '연출: 쓰러뜨린 턴도 끝까지 보여 준 뒤에 마무리');
+    assert(JSON.parse(fs.readFileSync(path.join(root, 'DB/raid.json'), 'utf8')).active.gMain.battle.hp === 0, '연출: 보여 주는 동안 꺼져도 이어서 마무리할 수 있게 저장');
+    await runTimers();
+    assert(last().file === 'raid.png' && last().text.includes('RAID CLEAR') && !raidMod.getRaidStatus('gMain').active, '연출: 다 보여 주면 토벌 결과');
+
+    await start();
+    await everyone('attack');
+    await raidMod.forceEndRaid('gMain');
+    n = shown.length;
+    assert(last().file === 'raid.png' && last().text.includes('관리자가'), '연출: 그리는 중에 레이드가 끝나면 바로 결과 화면');
+    await finish(GIF); await runTimers();
+    assert(shown.length === n && !raidMod.getRaidStatus('gMain').active, '연출: 뒤늦게 다 그려도 끝난 화면을 덮지 않음');
+    Object.assign(painter, { paint, running });
+  }
+
   // 10) 서버별 분리: 본서버·테스트 서버 레이드가 동시에, 서로 막지 않음
   {
     const TEST = '1282694117255548960';
@@ -1137,6 +1200,15 @@ let ok4;
     const mB = mkMsg(chB, 'mB', legacyPayload('## ⚔️ TURN 3 · 행동을 고르세요', 'raid:act:attack'));
     mod = await restart({ gMain: { channelId: 'chB', messageId: 'mB' } });
     assert(!mod.isPlaygroundPaused('gMain') && !lv.isRaidXpFrozen() && textOf(mB).includes('봇 점검'), '예전 버전의 전투 메시지는 점검 중단으로 정리');
+
+    // (다-2) 마지막 턴의 연출을 보여 주던 중에 꺼졌으면(몬스터 HP 0) 켜지자마자 토벌로 마무리
+    {
+      const { monster: _, ...won } = E.createBattle(E.MONSTERS[0], [{ userId: '6', name: '유저6', role: 'sword' }]);
+      won.hp = 0; won.turn = 4; won.members[0].manualActions = 3;
+      const chW = mkChannel('chW2', 'gMain'), mW = mkMsg(chW, 'mW2', legacyPayload('## 📜 TURN 3 종료', 'raid:act:attack')), xp = lv.getXp('gMain', '6');
+      mod = await restart({ gMain: { channelId: 'chW2', messageId: 'mW2', monsterId: 'slime', phase: 'battle', recruitEndsAt: 0, party: [{ userId: '6', name: '유저6', role: 'sword' }], battle: won, battleStartedAt: Date.now() - 60_000, battleEndsAt: Date.now() + 600_000 } });
+      assert(textOf(mW).includes('RAID CLEAR') && !mod.isPlaygroundPaused('gMain') && lv.getXp('gMain', '6') > xp, '마지막 턴 도중 재시작: 바로 토벌 결과와 보상');
+    }
 
     // (라) 저장된 전투를 이어가고, 전멸하면 서버 모든 유저 -50~200 XP(무작위) + 문구
     lv.applyXp('gMain', 'p1', 200); lv.applyXp('gMain', 'p2', 60);
