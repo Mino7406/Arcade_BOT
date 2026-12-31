@@ -12,8 +12,8 @@ const TIER_ICON = n => `https://cdn.dak.gg/assets/er/images/rank/full/${n}.png`;
 const TABLE_TTL_MS = 12 * 3600 * 1000;
 const SEASON_TTL_MS = 3600 * 1000;
 const CACHE_MS = 5 * 60 * 1000;
-const CACHE_PLAYERS = 20;
-const CACHE_ENTRIES = 50; // 완성된 그림(200~450KB)을 둘 최대 개수
+const CACHE_PLAYERS = 100;
+const CACHE_ENTRIES = 200; // 완성된 그림(200~450KB)을 둘 최대 개수
 const MAX_PAGES = 12;      // 한 사람에게서 받는 최대 쪽수(120판)
 const STATS_GAMES = 20, LIST_GAMES = 5, DUO_GAMES = 8;
 const CHAR_ROWS = 7, SEASON_CHARS = 3, DUO_ROWS = 8;

@@ -205,7 +205,7 @@ ER_API_KEY=이터널_리턴_Open_API_키                     # /전적 이터널
 npm start
 ```
 
-`npm start`는 `scripts/start.sh`로 `node --max-old-space-size=512 index.js`를 켜고, 어떻게 끝났는지(종료 코드)를 남깁니다. 커맨드 등록(`GUILD_ID`·`TEST_GUILD_IDS`의 각 길드)·앱 이모지 등록·게시물 최신화는 봇이 켜질 때마다 자동으로 하므로, 명령어를 바꾼 뒤에는 재시작만 하면 됩니다. 시작하면 콘솔에 `📦 실행 중인 커밋` 한 줄로 지금 코드의 커밋을 보여 줍니다.
+`npm start`는 `scripts/start.sh`로 `node --max-old-space-size=1536 index.js`를 켜고, 어떻게 끝났는지(종료 코드)를 남깁니다. 커맨드 등록(`GUILD_ID`·`TEST_GUILD_IDS`의 각 길드)·앱 이모지 등록·게시물 최신화는 봇이 켜질 때마다 자동으로 하므로, 명령어를 바꾼 뒤에는 재시작만 하면 됩니다. 시작하면 콘솔에 `📦 실행 중인 커밋` 한 줄로 지금 코드의 커밋을 보여 줍니다.
 
 ### VPS 배포 (Debian, systemd)
 

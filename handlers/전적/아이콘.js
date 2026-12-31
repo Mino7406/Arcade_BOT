@@ -4,8 +4,11 @@ const fs = require('fs');
 const zlib = require('zlib');
 const { decodePng } = require('../공통/이모지그림');
 
-const CACHE_LIMIT = 200; // 줄인 아이콘을 메모리에 둘 최대 개수(서버 RAM 256MB 보호 — 전적 카드 한 장에 약 70개라 두 장 분량이면 충분)
-const cache = new Map();
+// 줄인 아이콘을 메모리에 둘 최대 용량. 크기가 제각각이라(보통 수십 KB, 큰 바탕 그림은 그 몇십 배) 개수가 아니라 용량으로 막는다.
+// 롤 카드 20명분(아이콘 483개)이 8MB 라 200MB 면 거의 버릴 일이 없다.
+const CACHE_BYTES = 200 * 1024 * 1024;
+const cache = new Map(); // 오래 안 쓴 것이 앞에 온다
+let cacheBytes = 0;
 
 // ── PNG 만들기 ────────────────────────────────────────────────
 const CRC_TABLE = (() => {
@@ -68,9 +71,10 @@ function boxResize(data, w, h, outW, outH) {
 }
 
 // 파일의 PNG 를 size×size 로 줄여 돌려준다. circle 이면 바깥을 투명하게 깎는다. 읽기 실패는 null.
-function loadIcon(file, size, { circle = false } = {}) {
+function loadIcon(file, size, { circle = false } = {}, maxBytes = CACHE_BYTES) {
   const key = `${file}|${size}|${circle ? 1 : 0}`;
-  if (cache.has(key)) return cache.get(key);
+  const hit = cache.get(key);
+  if (hit) { cache.delete(key); cache.set(key, hit); return hit; } // 방금 쓴 것으로 갱신
   let icon = null;
   try {
     const src = decodePng(fs.readFileSync(file));
@@ -86,8 +90,13 @@ function loadIcon(file, size, { circle = false } = {}) {
     icon = null;
   }
   if (icon) {
-    if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value); // 가장 오래된 것부터 버린다
     cache.set(key, icon);
+    cacheBytes += icon.byteLength;
+    for (const [k, old] of cache) { // 넘치면 가장 오래 안 쓴 것부터 버린다
+      if (cacheBytes <= maxBytes) break;
+      cache.delete(k);
+      cacheBytes -= old.byteLength;
+    }
   }
   return icon;
 }
@@ -113,4 +122,6 @@ function drawIconFile(p, file, cx, cy, size, opts) {
   drawIcon(p, file ? loadIcon(file, px, opts) : null, cx, cy, px);
 }
 
-module.exports = { encodePng, boxResize, loadIcon, drawIcon, drawIconFile };
+const iconCacheStats = () => ({ count: cache.size, bytes: cacheBytes });
+
+module.exports = { encodePng, boxResize, loadIcon, drawIcon, drawIconFile, iconCacheStats };

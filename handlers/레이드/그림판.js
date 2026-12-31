@@ -175,7 +175,7 @@ function scan(contours, width, height, emit, scale = 1) {
 // ── 글자 모양 캐시 ───────────────────────────────────────────────
 // 같은 글자(폰트·크기·문자열)는 한 번만 윤곽을 칠해 덮인 비율 마스크로 저장하고, 다음부터는 색만
 // 입혀 찍는다. 이름·라벨처럼 턴마다 반복되는 글자가 대부분이라 그림 시간이 크게 준다.
-const MASK_CACHE_MAX = 300;
+const MASK_CACHE_MAX = 5000; // 글자 하나가 보통 몇 KB
 const maskCache = new Map(); // key → { x0, y0, w, h, data }
 let fontIds = new WeakMap(), nextFontId = 1;
 function fontId(font) {

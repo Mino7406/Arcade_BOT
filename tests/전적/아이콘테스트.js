@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const root = path.join(__dirname, '..', '..');
-const { encodePng, loadIcon, drawIcon } = require(path.join(root, 'handlers', '전적', '아이콘.js'));
+const { encodePng, loadIcon, drawIcon, iconCacheStats } = require(path.join(root, 'handlers', '전적', '아이콘.js'));
 const { createStatic } = require(path.join(root, 'handlers', '전적', '정적데이터.js'));
 const { decodePng } = require(path.join(root, 'handlers', '공통', '이모지그림.js'));
 const { Painter } = require(path.join(root, 'handlers', '레이드', '그림판.js'));
@@ -31,6 +31,14 @@ const solid = (w, h, rgba) => { const b = Buffer.alloc(w * h * 4); for (let i = 
   assert.ok(round[(16 * 32 + 16) * 4 + 3] > 0.99, '가운데는 불투명');
   assert.strictEqual(loadIcon(path.join(dir, 'none.png'), 32), null);
   assert.strictEqual(loadIcon(f64, 32), loadIcon(f64, 32), '같은 요청은 캐시');
+  // 캐시는 용량으로 막고, 넘치면 오래 안 쓴 것부터 버린다
+  const bytesOf = n => n * n * 16; // 한 칸 = float 4개(16바이트)
+  const kept = loadIcon(f64, 40), gone = loadIcon(f64, 41);
+  assert.strictEqual(loadIcon(f64, 40), kept); // 다시 써서 41 보다 최근이 된다
+  loadIcon(f64, 42, {}, bytesOf(40) + bytesOf(42));
+  assert.strictEqual(iconCacheStats().bytes, bytesOf(40) + bytesOf(42), '용량을 넘지 않는다');
+  assert.strictEqual(loadIcon(f64, 40), kept, '방금 쓴 것은 남는다');
+  assert.notStrictEqual(loadIcon(f64, 41), gone, '오래 안 쓴 것은 버려서 다시 만든다');
 
   // drawIcon: 그림판에 찍힌다 / null 은 아무것도 안 그린다
   const p = new Painter(20, 20, 1);

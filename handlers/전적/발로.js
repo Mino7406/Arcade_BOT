@@ -11,14 +11,14 @@ const API = 'https://valorant-api.com/v1';
 const TABLE_TTL_MS = 6 * 3600 * 1000;
 const CACHE_MS = 2 * 60 * 1000;
 const CARD_TTL_MS = 6 * 3600 * 1000, CARD_WAIT_MS = 3000; // 플레이어 카드는 오래 두고 쓰고, 늦으면 기다리지 않는다
-const CACHE_PLAYERS = 20, CARD_PLAYERS = 200;
+const CACHE_PLAYERS = 100, CARD_PLAYERS = 200;
 const STATS_GAMES = 20;
 const LIST_GAMES = 5;
 const ICON_SIZE = 128; // 요원 아이콘 원본이 1024×1024 라 줄여서 저장한다
 const HERO_SIZE = 512; // 머리 판에 크게 쓰는 요원 전신 그림(원본 2048×1860)
 const CARD_SIZE = 452; // 플레이어 카드 원본 452×128
 const TAB_LABEL = { all: '전체', comp: '경쟁전', unrated: '일반전', swift: '신속 플레이', spike: '스파이크 돌격', tdm: '팀 데스매치', dm: '데스매치' };
-const CACHE_ENTRIES = 50; // 완성된 그림(200~450KB)을 둘 최대 개수
+const CACHE_ENTRIES = 200; // 완성된 그림(200~450KB)을 둘 최대 개수
 const LAST_RESORT_MESSAGE = '전적을 불러오지 못했어요. 잠시 후 다시 해 주세요.';
 
 function plainText(profile, summary, rows, names, tab) {
