@@ -8,6 +8,7 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } = requ
 const { renderSlot, idleImage } = require('./룰렛그림');
 const { playMs } = require('./룰렛연출');
 const { paint } = require('../공통/그림일꾼');
+const { prepare, media } = require('../공통/미리올리기');
 const { applyXp, getXp, levelFromXp, isLevelsLoaded, isExcludedGuild, announceLevelUp, isMinigameXpFrozen, isRaidXpFrozen } = require('../레벨/레벨링');
 const { isTestGuild } = require('../../config');
 const { kstDateString, timeUntilKstMidnight } = require('../공통/시간');
@@ -138,7 +139,7 @@ const HACK_FOOTER = '⏰ 하루� 한 번�만 돌릴 ▓▒░ [ERR_0x7F]';
 // 해킹 툴을 쓴 횟수 표시(카드 부제)
 const hackLabel = (hacks) => (hacks > 0 ? `${hackUseEmoji()} ${HACK_TOOL_NAME} ${hacks}회 사용` : null);
 
-const SLOT_FILE = 'slot.png';
+const SLOT_FILE = 'slot.png', SPIN_FILE = 'slot.gif';
 const slotFile = (buf) => new AttachmentBuilder(buf, { name: SLOT_FILE });
 const SLOT_URL = `attachment://${SLOT_FILE}`;
 
@@ -188,21 +189,20 @@ function buildLobbyPayload(lobby, extra = {}) {
   return payload(buildLobbyCard(lobby), { keepAttachments: !first, ...rest, ...(withImage ? { files: [slotFile(idleImage())] } : {}) });
 }
 
-// 릴이 도는 중인 카드. gif: 움직이는 그림 한 장. 그리지 못했으면 없이 부르고, 그때는 도는 모습의 멈춘 그림을 보여 준다.
+// 릴이 도는 중인 카드. gif: 움직이는 그림 한 장(Buffer 이거나 미리 올려 둔 것). 그리지 못했으면 없이 부르고, 그때는 도는 모습의 멈춘 그림을 보여 준다.
 function buildSpinningPayload(lobby, bet, { hacks = 0, wall = false, reroll = null, intro = false, reels = [null, null, null] } = {}, gif = null) {
   const look = wall ? { color: WALL_COLOR, icon: gatewayEmoji(), sub: `${gatewayEmoji()} ${GATEWAY_NAME} 사용`, footer: `${gatewayEmoji()} 블랙월 너머에서 결과를 가져오는 중...` }
     : reroll != null ? { color: REROLL_COLOR, icon: rerollEmoji(), sub: `${rerollEmoji()} ${REROLL_NAME} 사용`, footer: `${rerollEmoji()} 역린 발동 중...` }
     : hacks > 0 ? { color: HACK_COLOR, icon: hackToolEmoji(), footer: `${hackToolEmoji()} ${hackToolWith('으로')} ${intro ? '시스템에 침입해 ' : ''}결과를 다시 돌리는 중...` }
     : { color: COLORS.info, icon: '🎰', sub: '릴이 돌아가는 중...', footer: '🎰 두근두근... 릴이 하나씩 멈춰요' };
-  const image = gif ?? renderSlot({ reels, bet, phase: 1, right: '돌리는 중...', rightColor: '#c9b8a0', hacked: hacks > 0 || wall, wall });
-  const name = gif ? 'slot.gif' : SLOT_FILE;
+  const { src, files } = media(gif ?? renderSlot({ reels, bet, phase: 1, right: '돌리는 중...', rightColor: '#c9b8a0', hacked: hacks > 0 || wall, wall }), gif ? SPIN_FILE : SLOT_FILE);
   return payload(card({
     color: look.color,
     header: `${look.icon} 룰렛머신`,
     sub: [`<@${lobby.userId}>`, look.sub, hackLabel(hacks)].filter(Boolean),
-    blocks: [{ image: `attachment://${name}`, divider: true }], // 결과 카드와 같은 자리에 구분선(그림이 위아래로 움직이지 않게)
+    blocks: [{ image: src, divider: true }], // 결과 카드와 같은 자리에 구분선(그림이 위아래로 움직이지 않게)
     footer: look.footer,
-  }), { files: [new AttachmentBuilder(image, { name })] });
+  }), { files });
 }
 
 // 결과 그림에 넘길 값. 움직이는 그림의 마지막 장면도 이것으로 그린다.
@@ -362,6 +362,8 @@ async function startRouletteCommand(interaction) {
     gateways: gatewaysOf(guildId, userId),
     rerolls: rerollsOf(guildId, userId),
     gatewayArmed: false, // 블랙월 게이트웨이 발동 여부(돌리면 이번 판이 100% 잭팟)
+    reels: rollReels(),  // 이 판의 결과. 돌리기를 누르면 바로 보여 주려고 로비를 열 때 정해 두고 미리 그린다
+    spins: new Map(),    // '금액:게이트웨이' → 미리 그려 둔 연출(readySpin)
     interaction,
     timeoutId: null,
   };
@@ -369,18 +371,35 @@ async function startRouletteCommand(interaction) {
 
   // 로비는 본인에게만 보이게(ephemeral) 띄우고, 결과는 스핀 시점에 채널에 공개 메시지로 따로 보낸다.
   await interaction.reply(buildLobbyPayload(lobby, { ephemeral: true, withImage: true }));
+  readyLobby(interaction.client, lobby);
 
   lobby.timeoutId = setTimeout(async () => {
     const l = lobbies.get(lobby.id);
     if (!l) return;
     lobbies.delete(lobby.id);
+    dropSpins(l.spins.values());
     await l.interaction.editReply(notice('⏰ **시간 초과로 룰렛이 취소되었습니다.**')).catch(() => {});
   }, LOBBY_TIMEOUT_MS);
+}
+
+const dropSpins = (spins) => { for (const s of spins) s.clip.drop(); };
+// 로비에서 지금 고른 금액(아직 안 골랐으면 가장 많이 고르는 최대 금액)의 연출을 미리 그려 둔다. 이미 그렸으면 그것을 돌려준다.
+function readyLobby(client, lobby, bet = lobby.bet ?? lobby.maxAvailable, gate = lobby.gatewayArmed) {
+  const key = `${bet}:${gate}`;
+  if (!lobby.spins.has(key)) lobby.spins.set(key, readySpin(client, bet, gate ? jackpotSpin(bet) : rollSpin(bet, lobby.reels), 0));
+  return lobby.spins.get(key);
 }
 
 async function spinLobby(interaction, lobby, lobbies) {
   clearTimeout(lobby.timeoutId);
   lobbies.delete(lobby.id);
+  try {
+    await runLobby(interaction, lobby);
+  } finally {
+    dropSpins(lobby.spins.values());
+  }
+}
+async function runLobby(interaction, lobby) {
 
   // 이후 로직(스핀 계산, XP 정산, 채널 메시지 전송)이 3초를 넘기면 디스코드가 "상호작용 실패"로
   // 처리해버리는데, 그 시점엔 이미 markPlayedToday/applyXp가 끝나 있어 유저는 기회만 날리고
@@ -413,7 +432,7 @@ async function spinLobby(interaction, lobby, lobbies) {
 
   // 블랙월 게이트웨이를 발동해 뒀으면 아이템 1개를 쓰고 이번 판을 잭팟(7️⃣ 트리플)으로 확정한다. 테스트 서버는 무제한(개수 안 줄음).
   const useGate = lobby.gatewayArmed && (hackUnlimited(lobby.guildId) || useGateway(lobby.guildId, lobby.userId));
-  const spin = useGate ? jackpotSpin(bet) : rollSpin(bet);
+  const ready = readyLobby(interaction.client, lobby, bet, useGate), { spin } = ready;
   if (useGate) logSystem({ 유형: '룰렛', 유저: userLabel(lobby.userId), 내용: `${GATEWAY_NAME} 사용 — 잭팟 확정(베팅 ${bet}, x${spin.multiplier})` });
   const net = spin.payout - bet;
 
@@ -430,7 +449,7 @@ async function spinLobby(interaction, lobby, lobbies) {
     await interaction.editReply(notice('🎰 **채널에서 룰렛을 돌리는 중...**')).catch(() => {});
     // interaction.channel은 캐시에 없으면 null일 수 있으므로(재시작 직후 등) fetch로 안전하게 가져온다.
     const channel = interaction.channel ?? await interaction.client.channels.fetch(interaction.channelId);
-    const message = await revealSpin(channel, null, lobby, bet, spin, 0);
+    const message = await revealSpin(channel, null, lobby, ready);
     shown = { channel, message, reels: spin.reels };
   } catch (err) {
     console.error('룰렛 결과 공개 실패:', err);
@@ -457,9 +476,9 @@ function jackpotSpin(bet) {
   return { reels, multiplier, kind, symbol, payout: Math.round(bet * multiplier), gateway: true };
 }
 
+const rollReels = () => [spinReel(), spinReel(), spinReel()];
 // 릴 3개를 돌려 결과와 지급액을 정한다.
-function rollSpin(bet) {
-  const reels = [spinReel(), spinReel(), spinReel()];
+function rollSpin(bet, reels = rollReels()) {
   const { multiplier, kind, symbol } = resolvePayout(reels);
   return { reels, multiplier, kind, symbol, payout: Math.round(bet * multiplier) };
 }
@@ -491,16 +510,22 @@ function resultView(bet, spin, hacks, reroll = null) {
   return { bet, resultLine, netLine, net, reels, multiplier, hacks, gateway: !!spin.gateway, ...(reroll ? { rerolled: reroll.index, rerollNote: reroll.note } : {}) };
 }
 
-// 채널에 릴이 하나씩 멈추는 연출을 보여 주고 결과로 고친다. message 가 있으면(해킹 툴로 다시 돌릴 때) 그 카드를 그대로 다시 돌린다.
-// 결과가 실제로 올라간 메시지를 돌려준다(수정이 끝내 실패해 새로 보냈으면 새 메시지).
+// 결과(spin)를 보여 줄 연출을 미리 그려 올려 둔다. 버튼을 누르기 전에 불러 두면 누르는 즉시 돈다. 쓰지 않게 되면 clip.drop() 을 부른다.
 // prevReels: 해킹 툴로 다시 돌릴 때의 직전 릴. 처음 쓸 때(hacks 1)는 침입하는 장면부터 보여 준다.
 // 블랙월은 도는 동안 잠식되고, 역린은 고른 칸만 타 버리고 다시 돈다.
-async function revealSpin(channel, message, lobby, bet, spin, hacks, prevReels = null, reroll = null) {
+function readySpin(client, bet, spin, hacks, prevReels = null, reroll = null) {
   const view = resultView(bet, spin, hacks, reroll), mode = { hacks, wall: !!spin.gateway, reroll: reroll ? reroll.index : null, intro: hacks === 1 && !!prevReels && !reroll };
   const from = reroll?.prevReels ?? prevReels ?? SYMBOLS.map(s => [Math.random(), s.key]).sort((a, b) => a[0] - b[0]).slice(0, 3).map(v => v[1]); // 처음에 보이는 심볼(서로 다른 셋)
   const play = { reels: spin.reels, from, bet, net: view.net, final: resultSlot(view), hacked: hacks > 0, wall: mode.wall, reroll: mode.reroll, intro: mode.intro, seed: Math.floor(Math.random() * 1e6) };
-  const gif = await paint('slotSpin', play).catch(err => { logError('게임 오류', '룰렛 연출을 그리지 못해 멈춘 그림으로 보여 줌', err); return null; });
-  const turning = buildSpinningPayload(lobby, bet, { ...mode, reels: reroll ? from.map((r, i) => (i === reroll.index ? null : r)) : undefined }, gif);
+  return { bet, spin, view, play, mode: { ...mode, reels: reroll ? from.map((r, i) => (i === reroll.index ? null : r)) : undefined }, clip: prepare(client, () => paint('slotSpin', play), SPIN_FILE) };
+}
+
+// 채널에 릴이 하나씩 멈추는 연출을 보여 주고 결과로 고친다. message 가 있으면(해킹 툴로 다시 돌릴 때) 그 카드를 그대로 다시 돌린다.
+// 결과가 실제로 올라간 메시지를 돌려준다(수정이 끝내 실패해 새로 보냈으면 새 메시지).
+async function revealSpin(channel, message, lobby, { bet, view, play, mode, clip }) {
+  // 미리 그릴 때 일꾼이 바빠 못 그렸으면 한 번 더 그려 본다
+  const gif = await clip.take().catch(() => paint('slotSpin', play)).catch(err => { logError('게임 오류', '룰렛 연출을 그리지 못해 멈춘 그림으로 보여 줌', err); return null; });
+  const turning = buildSpinningPayload(lobby, bet, mode, gif);
   if (message) { try { await message.edit(turning); } catch { message = null; } } // 카드가 지워졌으면 새로 올린다
   if (!message) message = await channel.send(turning);
   await sleep(gif ? playMs(play) + LOAD_MS : STILL_MS);
@@ -533,12 +558,14 @@ async function offerHack(interaction, ctx) {
   if (have <= 0) return false;
   const prompts = getHackPrompts(interaction.client);
   const prompt = { ...ctx, id: interaction.id, guildId: ctx.lobby.guildId, userId: ctx.lobby.userId, interaction, msg: null, timeoutId: null };
+  prompt.spins = [readySpin(interaction.client, ctx.bet, rollSpin(ctx.bet), ctx.hacks + 1, ctx.reels)]; // 쓰겠다고 하면 바로 돌게 확인하는 동안 그려 둔다
   prompts.set(prompt.id, prompt);
   try {
     if (interaction === ctx.root) prompt.msg = await interaction.followUp(buildHackPromptPayload(prompt, have, { ephemeral: true }));
     else await interaction.editReply(buildHackPromptPayload(prompt, have));
   } catch (err) {
     prompts.delete(prompt.id);
+    dropSpins(prompt.spins);
     console.error('해킹 툴 확인 메시지 표시 실패:', err);
     return false;
   }
@@ -554,13 +581,21 @@ async function offerHack(interaction, ctx) {
 // 확인 메시지를 먼저 지워야 답장 표시가 "메시지를 불러올 수 없어요"로 깨지지 않는다.
 // via: 확인 메시지의 버튼을 누른 상호작용(그 메시지를 바로 지울 수 있다). 없으면 확인을 띄운 상호작용으로 지운다.
 async function closePrompt(prompt, via = null) {
+  dropSpins(prompt.spins);
   if (via) await via.deleteReply().catch(() => {});
   else await prompt.interaction.deleteReply(prompt.msg || '@original').catch(() => {});
   await prompt.root.deleteReply().catch(() => {});
 }
 
+// 확인 메시지의 버튼을 처리하고 나면 그 확인에 미리 그려 둔 연출을 치운다(쓰든 안 쓰든).
+const thenDrop = run => async (interaction, action, promptId, ...rest) => {
+  const prompts = getHackPrompts(interaction.client), spins = prompts.get(promptId)?.spins ?? [];
+  try { await run(interaction, action, promptId, ...rest); } finally { if (!prompts.has(promptId)) dropSpins(spins); }
+};
+const handleHackButton = thenDrop(useHack), handleRerollButton = thenDrop(useReel);
+
 // 🛠️ 사용 / 넘기기 버튼
-async function handleHackButton(interaction, action, promptId) {
+async function useHack(interaction, action, promptId) {
   const prompts = getHackPrompts(interaction.client);
   const prompt = prompts.get(promptId);
   if (!prompt || prompt.kind === 'reroll') { // 역린 확인은 rr 버튼만 처리한다
@@ -600,7 +635,7 @@ async function handleHackButton(interaction, action, promptId) {
 
   const { lobby, bet } = prompt;
   const hacks = prompt.hacks + 1;
-  const spin = rollSpin(bet);
+  const [ready] = prompt.spins, { spin } = ready;
   // 꽝으로 이미 베팅만큼 빠졌으므로 이번 지급액을 그대로 더하면 그날 손익이 (지급 - 베팅)이 된다(또 꽝이면 0).
   let result = { leveledUp: false };
   if (!isTestGuild(prompt.guildId) && spin.payout > 0) {
@@ -610,7 +645,7 @@ async function handleHackButton(interaction, action, promptId) {
 
   let message = null;
   try {
-    message = await revealSpin(prompt.channel, prompt.message, lobby, bet, spin, hacks, prompt.reels);
+    message = await revealSpin(prompt.channel, prompt.message, lobby, ready);
   } catch (err) {
     console.error('룰렛 해킹 툴 결과 공개 실패:', err);
     logError('게임 오류', `룰렛 ${HACK_TOOL_NAME} 결과 채널 공개 실패 — ${userLabel(prompt.userId)}에게만 결과 표시`, err);
@@ -635,6 +670,10 @@ async function offerReroll(interaction, ctx) {
   if (have <= 0) return false;
   const prompts = getHackPrompts(interaction.client);
   const prompt = { ...ctx, kind: 'reroll', id: interaction.id, guildId: ctx.lobby.guildId, userId: ctx.lobby.userId, interaction, msg: null, timeoutId: null };
+  prompt.spins = [0, 1, 2].map(index => { // 어느 칸을 고를지 몰라 세 가지를 모두 그려 둔다
+    const spin = rerollReel(ctx.spin, index, ctx.bet);
+    return readySpin(interaction.client, ctx.bet, spin, ctx.hacks, null, { index, prevReels: ctx.spin.reels, note: `${index + 1}번 릴: ${ctx.spin.reels[index]} → ${spin.reels[index]} · ${spinLabel(ctx.spin)} → ${spinLabel(spin)}` });
+  });
   prompts.set(prompt.id, prompt);
   try {
     // 처음엔 결과 카드 아래 후속 메시지로, 해킹 툴 재도전 뒤에는 같은 확인 메시지 자리(버튼을 누른 메시지)를 고쳐 쓴다.
@@ -642,6 +681,7 @@ async function offerReroll(interaction, ctx) {
     else await interaction.editReply(buildRerollPromptPayload(prompt, have));
   } catch (err) {
     prompts.delete(prompt.id);
+    dropSpins(prompt.spins);
     console.error('역린 확인 메시지 표시 실패:', err);
     return false;
   }
@@ -654,7 +694,7 @@ async function offerReroll(interaction, ctx) {
 }
 
 // 🔁 릴 고르기(rr) / 넘기기(rrkeep) 버튼
-async function handleRerollButton(interaction, action, promptId, indexStr) {
+async function useReel(interaction, action, promptId, indexStr) {
   const prompts = getHackPrompts(interaction.client);
   const prompt = prompts.get(promptId);
   if (!prompt || prompt.kind !== 'reroll') {
@@ -697,7 +737,7 @@ async function handleRerollButton(interaction, action, promptId, indexStr) {
   const left = rerollsOf(prompt.guildId, prompt.userId);
   await interaction.update(notice(`${rerollEmoji()} **${REROLL_NAME}을 사용했어요!** 다시 돌리는 중...\n-# 남은 ${REROLL_NAME} ${rerollHaveText(left)}`, { color: REROLL_COLOR }));
 
-  const spin = rerollReel(prompt.spin, index, bet);
+  const ready = prompt.spins[index], { spin } = ready;
   // 이미 이전 결과의 지급액까지 정산돼 있으므로 차액(음수 포함)만 반영해 그날 손익이 (새 지급 - 베팅)이 되게 한다.
   const diff = spin.payout - prompt.spin.payout;
   let result = { leveledUp: false };
@@ -708,11 +748,11 @@ async function handleRerollButton(interaction, action, promptId, indexStr) {
 
   let message = null;
   try {
-    message = await revealSpin(prompt.channel, prompt.message, lobby, bet, spin, prompt.hacks, null, { index, prevReels: prompt.spin.reels, note: `${index + 1}번 릴: ${prompt.spin.reels[index]} → ${spin.reels[index]} · ${spinLabel(prompt.spin)} → ${spinLabel(spin)}` });
+    message = await revealSpin(prompt.channel, prompt.message, lobby, ready);
   } catch (err) {
     console.error('룰렛 역린 결과 공개 실패:', err);
     logError('게임 오류', `룰렛 ${REROLL_NAME} 결과 채널 공개 실패 — ${userLabel(prompt.userId)}에게만 결과 표시`, err);
-    await interaction.followUp(buildResultPayload(lobby, resultView(bet, spin, prompt.hacks, { index, note: `${index + 1}번 릴: ${prompt.spin.reels[index]} → ${spin.reels[index]} · ${spinLabel(prompt.spin)} → ${spinLabel(spin)}` }), { ephemeral: true })).catch(() => {});
+    await interaction.followUp(buildResultPayload(lobby, ready.view, { ephemeral: true })).catch(() => {});
   }
   if (result.leveledUp) announceLevelUp(interaction.client, prompt.guildId, prompt.userId, result.newLevel).catch(() => {});
 
@@ -753,6 +793,7 @@ async function handleRouletteButton(interaction) {
       return;
     }
     lobby.bet = amount;
+    readyLobby(interaction.client, lobby);
     await interaction.update(buildLobbyPayload(lobby));
     return;
   }
@@ -761,12 +802,14 @@ async function handleRouletteButton(interaction) {
     if (!(lobby.gateways > 0)) { await interaction.reply(notice(`⚠️ **${GATEWAY_NAME}가 없어요.**`, { ephemeral: true })); return; }
     lobby.gatewayArmed = !lobby.gatewayArmed;
     if (lobby.gatewayArmed && lobby.maxAvailable >= MIN_BET) lobby.bet = lobby.maxAvailable; // 사용하면 걸 수 있는 최댓값으로 자동 베팅(바로 🎰 돌리기가 켜짐)
+    readyLobby(interaction.client, lobby);
     await interaction.update(buildLobbyPayload(lobby));
     return;
   }
 
   if (action === 'max') {
     lobby.bet = lobby.maxAvailable;
+    readyLobby(interaction.client, lobby);
     await interaction.update(buildLobbyPayload(lobby));
     return;
   }
@@ -783,6 +826,7 @@ async function handleRouletteButton(interaction) {
   if (action === 'cancel') {
     clearTimeout(lobby.timeoutId);
     lobbies.delete(lobby.id);
+    dropSpins(lobby.spins.values());
     await interaction.update(notice('❌ **룰렛이 취소되었습니다.**'));
     return;
   }

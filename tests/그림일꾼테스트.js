@@ -43,7 +43,7 @@ const isPng = b => Buffer.isBuffer(b) && b.subarray(1, 4).toString() === 'PNG';
     const { monster, ...rest } = battle, prev = { ...structuredClone(rest), monster };
     resolveTurn(battle, () => 0.5);
     const r = { monster: battle.monster, party, battle, prev, showingResult: true, message: { edit() {} } };
-    assert.ok((await painter.paint('raidTurn', r)).equals(turn(r)), `${name} 턴: 일꾼이 그린 것과 직접 그린 것이 같다`);
+    assert.ok((await painter.paint('raidTurn', r)).equals(Buffer.concat([0, 1, 2].map(k => turn(r, [k, 3])))), `${name} 턴: 세 일꾼이 나눠 그린 것과 직접 그린 것이 같다`);
   }
 
   // 그리는 동안 봇 스레드가 돌아간다

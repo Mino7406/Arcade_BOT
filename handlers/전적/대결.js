@@ -5,8 +5,9 @@
 //   record:vs / record:vs_pick                 — 고르는 카드 / 대결할 멤버 고르기
 //   record:vs:<게임>:<왼쪽>:<오른쪽>            — 게임을 누름. 나와 상대면 신청을 보내고, XP 를 걸 수 없거나 남의 둘이면 바로 대결
 //   record:duel:<ok|no|see>:<게임>:<신청한 사람>:<상대> — 신청 글의 버튼. 이 글자와 글을 올린 때만으로 이어지므로 봇이 다시 켜져도 눌린다
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, UserSelectMenuBuilder, AttachmentBuilder, escapeMarkdown } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, UserSelectMenuBuilder, escapeMarkdown } = require('discord.js');
 const { card, payload, notice } = require('../공통/카드');
+const { prepare, media } = require('../공통/미리올리기');
 const { buildCompare, addArt } = require('./비교');
 const { compareRows } = require('./비교집계');
 const { leader } = require('./비교그림').parts;
@@ -24,7 +25,7 @@ const versus = pair => `<@${pair[0]}>  vs  <@${pair[1]}>`;
 // games: 게임 표, services: 게임별 조회, rules: createDuelRules(), memberNames: (서버, 유저 id 들) → Map<id, 별명>, parts: 전적 검색과 같이 쓰는 글자·이름 함수(index.js)
 function createCompareFlow({ games, services, getLinked, memberNames, rules, compare, compareSpin, wait, announce, now, canSearchHere, parts }) {
   const { gameTag, requesterLine, requesterOf, firstTab, renamedMessage, zoomFooter } = parts;
-  const waiting = new Map(); // 신청한 사람 → 답을 기다리는 신청(한 사람이 한 번에 하나)
+  const waiting = new Map(); // 신청한 사람 → 답을 기다리는 신청 { message, made, links }(한 사람이 한 번에 하나)
   const asked = new Map();   // '신청한 사람:상대' → 신청한 때(같은 사람을 연달아 부르지 못하게)
   const closed = new Set();  // 이미 답한 신청 글(거의 동시에 두 번 누른 것을 거른다)
 
@@ -60,7 +61,7 @@ function createCompareFlow({ games, services, getLinked, memberNames, rules, com
   // ── 그림 ──
   const busyCard = (game, pair) => payload(card({ color: 'info', header: `${gameTag(game)} 전적 대결 준비 중...`, sub: `${game.name} · 잠시만 기다려 주세요`, blocks: [versus(pair)] }));
   const noSpin = err => { console.error('전적 대결 연출을 못 그려 멈춘 그림만 올립니다:', err?.message ?? err); return null; };
-  // 두 사람의 기록을 받아 그림까지 만든다 → { view, png, gif, names }, 안 되면 { problem: 안내 }
+  // 두 사람의 기록을 받아 그림까지 만든다 → { view, png, clip(움직이는 그림. 미리올리기.js), names }, 안 되면 { problem: 안내 }
   async function make(i, game, pair) {
     const targets = pair.map(id => getLinked(id)?.[game.id]);
     const missing = pair.find((_, n) => !targets[n]); // 버튼을 띄워 둔 사이에 연결이 풀린 경우
@@ -71,25 +72,38 @@ function createCompareFlow({ games, services, getLinked, memberNames, rules, com
     const view = buildCompare(game.id, found[0].view, found[1].view);
     if (view.empty !== undefined) return { problem: `<@${pair[view.empty]}>님은 겨룰 **${game.name}** 기록이 없어요.` };
     await addArt(view, services[game.id].art);
-    const [png, gif] = await Promise.all([compare(view), compareSpin(view).catch(noSpin)]);
+    const clip = prepare(i.client, () => compareSpin(view).catch(noSpin), 'compare.gif'), png = await compare(view);
     const names = pair.map(id => (known.has(id) ? escapeMarkdown(known.get(id)) : `<@${id}>`));
-    return png ? { view, png, gif, names } : { problem: '그림을 만들지 못했어요. 잠시 후 다시 해 주세요.' };
+    if (png) return { view, png, clip, names };
+    clip.drop();
+    return { problem: '그림을 만들지 못했어요. 잠시 후 다시 해 주세요.' };
+  }
+  // 신청을 보내면 답을 기다리는 동안 미리 만들어 둔다. 그 사이 계정을 바꿨거나 만들지 못했으면 수락한 뒤에 다시 만든다
+  const linksOf = (game, pair) => JSON.stringify(pair.map(id => getLinked(id)?.[game.id] ?? null));
+  const discard = asking => asking?.made?.then(made => made?.clip?.drop());
+  async function makeOrReuse(i, game, pair, asking) {
+    const ready = asking?.made && asking.links === linksOf(game, pair) ? await asking.made : null;
+    if (ready?.png) return ready;
+    discard(asking);
+    return make(i, game, pair);
   }
   // 그림을 올리고, 다 재생되면 결과 글과 선명한 그림으로 바꾼다(미리 바꾸면 결과를 먼저 알게 된다). XP 도 그때 준다.
   // post: 처음 올리기, edit: 그 글 고치기, settle: 이긴 사람 번호 → { xp } | { why }
-  async function play(i, game, pair, { view, png, gif, names }, { post, edit, settle }) {
+  async function play(i, game, pair, { view, png, clip, names }, { post, edit, settle }) {
+    const gif = await clip.take();
     const top = pair.includes(i.user.id) ? undefined : requesterLine(requesterOf(i)), small = s => `-# ${s ?? `${game.name} 전적 대결`}`;
     // 제목 한 줄과 그 아래 한 줄. 재생 중과 결과의 줄 수를 같게 해서 결과로 바뀔 때 그림 자리가 튀지 않는다
-    const screen = (file, name, title, line) => ({
-      ...payload(card({ color: game.color, top, header: `${title}\n${line}`, blocks: [{ image: `attachment://${name}`, divider: true }], footer: zoomFooter })),
-      files: [new AttachmentBuilder(file, { name })],
-    });
+    const screen = (file, name, title, line) => {
+      const { src, files } = media(file, name);
+      return { ...payload(card({ color: game.color, top, header: `${title}\n${line}`, blocks: [{ image: src, divider: true }], footer: zoomFooter })), files };
+    };
     const start = [`⚔️ ${names.join(' vs ')}`, small()];
     await post(gif ? screen(gif, 'compare.gif', ...start) : screen(png, 'compare.png', ...start));
     if (gif) await wait(SPIN_LOAD_MS + gif.length / SPIN_BYTES_PER_MS + playMs(view));
     const winner = leader(compareRows(...view.sides).score), got = settle(winner, view.games);
     const end = [winner === null ? '🤝 비겼어요' : `🏆 ${names[winner]} 승리!`, got.xp ? `**+${got.xp} XP** 획득` : small(got.why)];
     await edit(screen(png, 'compare.png', ...end)).catch(err => console.error('전적 대결 결과를 고치지 못해 움직이는 그림의 마지막 장면을 남깁니다:', err?.message ?? err));
+    clip.drop();
     if (got.leveledUp) await announce(i.client, i.guildId, pair[winner], got.newLevel);
   }
   const cantPost = err => { console.error('전적 대결 이미지를 올리지 못함:', err); return '이미지를 올리지 못했어요.\n봇이 이 채널에 파일을 올릴 수 있는지 확인해 주세요.'; };
@@ -133,9 +147,12 @@ function createCompareFlow({ games, services, getLinked, memberNames, rules, com
       return i.editReply(pickCard(i, pair, { note: '신청을 올리지 못했어요.\n봇이 이 채널에 글을 쓸 수 있는지 확인해 주세요.' }));
     }
     asked.set(key, now());
+    mine.links = linksOf(game, pair);
+    mine.made = make(i, game, pair).catch(() => null);
     wait(INVITE_MS).then(() => {
       if (waiting.get(from) !== mine) return;
       waiting.delete(from);
+      discard(mine);
       close(mine.message.id);
       return mine.message.edit(expired(pair));
     }).catch(() => {}); // 그 사이 지워진 글
@@ -154,12 +171,15 @@ function createCompareFlow({ games, services, getLinked, memberNames, rules, com
     }
     if (closed.has(id)) return i.deferUpdate();
     close(id);
-    if (waiting.get(from)?.message?.id === id) waiting.delete(from);
-    if (now() - i.message.createdTimestamp > INVITE_MS) return i.update(expired(pair));
+    const asking = waiting.get(from)?.message?.id === id ? waiting.get(from) : null; // 봇이 다시 켜졌으면 없다
+    if (asking) waiting.delete(from);
+    const late = now() - i.message.createdTimestamp > INVITE_MS;
+    if (late || action === 'no') discard(asking);
+    if (late) return i.update(expired(pair));
     if (action === 'no') return i.update(notice(me === to ? `❌ **<@${to}>님이 전적 대결을 거절했어요.**` : `❌ **<@${from}>님이 전적 대결 신청을 취소했어요.**`));
     if (action === 'ok') asked.delete(pair.join(':'));
     await i.update(busyCard(game, pair));
-    const made = await make(i, game, pair);
+    const made = await makeOrReuse(i, game, pair, asking);
     const failed = problem => i.editReply(payload(card({ color: 'warn', header: '⚠️ 대결하지 못했어요', sub: `${game.name} 전적 대결`, blocks: [`${versus(pair)}\n${problem}`] })));
     if (made.problem) return failed(made.problem);
     let posted = false;

@@ -5,7 +5,7 @@
 // 필요한 것: r.prev(이 턴을 계산하기 전의 전투) · battle.lastTurn.steps·mid(전투.js 가 남기는 행동 순서). 없으면 null
 const { battleFrame, kit } = require('./그림');
 const { rolesOfMonster, moveFx } = require('./전투');
-const { createGif } = require('../공통/움짤');
+const { record } = require('../공통/움짤');
 const { WHITE, clamp01, smooth, easeOut, mix, wash, shake, frameLight, rays } = require('../공통/연출');
 const {
   W, H, S, PW, PH, CARD, STEP, MX, MY, BOX, cardX, cardMid, rgb, painter,
@@ -79,7 +79,7 @@ const FLOAT_AT = [[-150, -8], [150, -34], [-140, 44], [146, 44]]; // 피해 숫�
 const MINION_AT = [-172, 172, -262];                              // 부하가 서 있는 자리(몬스터 기준)
 const LOST = [255, 232, 196], GAINED = [226, 255, 232], RED = [255, 44, 28];
 
-function turn(r) {
+function turn(r, part) {
   const { prev, battle: b } = r, last = b?.lastTurn;
   if (!prev || !last?.steps || !kit.load()) return null;
   const T = plan(r), p = painter(), n = last.steps.length, order = rolesOfMonster(prev.monster), N = last.turn;
@@ -388,20 +388,21 @@ function turn(r) {
 
   // ── 그림으로 묶기 ──
   // 화면 색이 통째로 바뀌는 기술은 그 순간부터 색표를 다시 고른다. 화면 전체를 쓰는 장면은 두 배 간격으로 그려 크기를 줄인다
-  const gif = createGif(PW, PH, { lossy: 60 }), last1 = T.death == null ? [final(), final()] : [];
+  const last1 = () => (T.death == null ? [final(), final()] : []);
   const sample = times => times.filter(t => t != null && t < T.end).map(t => { compose(t); return Buffer.from(p.buf); }), from = (t, ...later) => (t == null ? [] : later.map(ms => t + ms));
   const split = T.scene ? T.wind : ['wave', 'glitch'].includes(T.spread) ? T.strike : null;
   const before = [0, ...T.beats.map(x => x.land + STEP), ...from(T.poison, 160), ...from(T.wind, 160)], ending = [...from(T.rage, 320), ...from(T.death, 520)];
   const strike = T.scene ? [T.strike - STEP * 2, ...from(T.strike, 160, 700, 1500, 2300)] : [...from(T.strike, STEP), ...from(T.hit, STEP, 300)];
   const slow = t => T.scene && t >= T.wind && t < T.strike + SCENE[T.scene][1] && !(t >= T.strike && t < T.strike + 160);
-  gif.palette(split == null ? [...sample([...before, ...strike, ...ending]), ...last1] : sample(before));
-  for (let t = 0, turned = split == null, ms; t < T.end; t += ms) {
-    if (!turned && t >= split) { turned = true; gif.palette([...sample([split + 80, ...strike, ...ending]), ...last1]); }
+  const shots = [], looks = [[0, () => (split == null ? [...sample([...before, ...strike, ...ending]), ...last1()] : sample(before))]];
+  for (let t = 0, ms; t < T.end; t += ms) {
+    if (split != null && t >= split && looks.length === 1) looks.push([shots.length, () => [...sample([split + 80, ...strike, ...ending]), ...last1()]]);
+    const at = t;
     ms = Math.min(slow(t) ? 100 : STEP, T.end - t);
-    compose(t); gif.add(p.buf, ms);
+    shots.push([ms, () => { compose(at); return p.buf; }]);
   }
-  if (T.death == null) gif.add(final(), STEP);
-  return gif.done();
+  if (T.death == null) shots.push([STEP, final]);
+  return record(PW, PH, { lossy: 60, part }, shots, looks);
 }
 
 module.exports = { plan, turnMs, turn };

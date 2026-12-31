@@ -24,15 +24,15 @@ const views = { 'P-나': viewOf('나', 12), 'P-너': viewOf('너', 8), 'P-비김
 const acc = name => ({ lol: { name, tag: 'KR1', puuid: `P-${name}` } });
 
 function open({ spin = Buffer.alloc(300_000), lookup, png = Buffer.from('png'), linkProblem = () => null } = {}) {
-  const t = { now: NOON, given: [], waits: [], announced: [], expire: null, nextId: 100 };
+  const t = { now: NOON, given: [], waits: [], announced: [], expire: null, nextId: 100, made: 0, links: {} };
   const xp = { isMinigameXpFrozen: () => !!t.frozen, isRaidXpFrozen: () => false, isUserXpFrozen: () => false, isExcludedGuild: () => false, isLevelsLoaded: () => true, applyXp: (g, id, n) => { t.given.push([id, n]); return { leveledUp: !!t.levelUp, newLevel: 5 }; } };
   t.handlers = createRecordHandlers({
     owners: { get() {}, set() {}, del() {} }, canUse: () => true, canUseHere: (g, c) => g === 'TEST' || c === 'MAIN', canCompareHere: (g, c) => g === 'TEST' || c === 'PLAY',
-    getLinked: id => ({ U1: { ...acc('나'), er: { name: '나' } }, U2: acc('너'), U3: acc('새내기'), U4: {}, U5: acc('비김'), U6: acc('입문') })[id] ?? null, setLinked() {}, save() {},
+    getLinked: id => t.links[id] ?? ({ U1: { ...acc('나'), er: { name: '나' } }, U2: acc('너'), U3: acc('새내기'), U4: {}, U5: acc('비김'), U6: acc('입문') })[id] ?? null, setLinked() {}, save() {},
     memberNames: async () => new Map([['U1', '하나_별'], ['U2', '둘'], ['U5', '다섯']]), // U3 · U6 은 이름을 모른다(서버를 나감)
     lol: { lookup: lookup ?? (async x => ({ ok: true, png: Buffer.from('png'), text: 't', puuid: x.puuid, view: views[x.puuid] })) },
     compare: async view => { t.view = view; return png; },
-    compareSpin: async () => { if (spin instanceof Error) throw spin; return spin; },
+    compareSpin: async () => { t.made++; if (spin instanceof Error) throw spin; return spin; },
     wait: ms => { t.waits.push(ms); return ms === 10 * MINUTE ? new Promise(done => { t.expire = () => { done(); return new Promise(setImmediate); }; }) : Promise.resolve(); },
     rules: createDuelRules({ file: path.join(root, '없는파일.json'), xp, linkProblem, now: () => t.now }), announce: async (...a) => { t.announced.push(a.slice(1)); }, now: () => t.now,
   });
@@ -99,7 +99,9 @@ function open({ spin = Buffer.alloc(300_000), lookup, png = Buffer.from('png'), 
     i = await t.press(user, action, m);
     assert.ok(i.steps.join() === 'reply' && isEph(i.last) && textOf(i.last).includes('누를 수 있어요'), `${user} 는 ${action} 을 못 누른다`);
   }
+  assert.strictEqual(t.made, 1, '답을 기다리는 동안 움직이는 그림을 미리 만들어 둔다');
   i = await t.press('U2', 'ok', m);
+  assert.strictEqual(t.made, 1, '수락하면 만들어 둔 것을 쓴다');
   assert.deepStrictEqual(i.steps, ['update', 'editReply', 'editReply'], '신청 글이 그 자리에서 진행 중 → 움직이는 그림 → 결과로 바뀐다');
   assert.ok(!idsOf(i.get('update')).length, '진행 중에는 버튼이 없다');
   assert.deepStrictEqual(t.view.sides.map(s => s.name), ['나', '너']);
@@ -151,6 +153,11 @@ function open({ spin = Buffer.alloc(300_000), lookup, png = Buffer.from('png'), 
   assert.ok(/🏆 하나.*승리!/.test(titleOf(i.last)) && !textOf(i.last).includes('+100') && textOf(i.last).includes('XP는 없어요') && !t.given.length, 'XP 없이 보기');
   await t.expire();
   assert.ok(!m.edits.length, '이미 답한 신청은 나중에 닫지 않는다');
+  // 기다리는 사이 연결한 계정을 바꾸면 새 계정으로 다시 만든다
+  t.now += 11 * MINUTE; t.made = 0;
+  m = await t.invite(); t.links.U2 = acc('비김');
+  await t.press('U1', 'see', m);
+  assert.deepStrictEqual([t.made, t.view.sides[1].name], [2, '비김']);
   // 봇이 다시 켜졌을 때: 기억은 없어도 글의 버튼은 이어지고, 오래된 글은 닫힌다
   const again = open();
   i = await again.press('U2', 'ok', { id: 'OLD', createdTimestamp: again.now - 5 * MINUTE });

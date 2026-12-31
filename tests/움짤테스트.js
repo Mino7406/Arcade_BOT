@@ -1,7 +1,7 @@
 // GIF 만들기 테스트: node tests/움짤테스트.js
 const assert = require('assert');
 const path = require('path');
-const { createGif, pickColors } = require(path.join(__dirname, '..', 'handlers', '공통', '움짤.js'));
+const { createGif, record, pickColors } = require(path.join(__dirname, '..', 'handlers', '공통', '움짤.js'));
 const { readGif } = require('./움짤읽기.js');
 
 let seed = 5;
@@ -53,6 +53,19 @@ const far = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.m
   assert.ok(Math.abs(total - (500 + 40)) <= 20, `나눠 담느라 길어지지 않는다(${total}ms)`);
   const spread = zones => { let sum = 0; const last = make(zones).at(-1).rgb; for (let i = 0; i < last.length; i++) sum += Math.abs(last[i] - first[i]); return sum / last.length; };
   assert.ok(spread(cuts) < spread([]) * 0.75, `구역을 나누면 더 선명하다(차이 ${spread([]).toFixed(1)} → ${spread(cuts).toFixed(1)})`);
+}
+// 토막 내 그리기: 토막을 이어 붙이면 온전한 GIF 한 장이고, 한 번에 그린 것과 장면·시간이 같다
+for (const cuts of [[], [30, 70]]) {
+  const W = 100, H = 50, early = k => scene(W, H, (x, y) => [x >> 4 << 5, y >> 4 << 6, k * 20]), late = k => scene(W, H, (x, y) => [k * 13, 200 - (x >> 4 << 5), y >> 4 << 6]);
+  const shots = Array.from({ length: 20 }, (_, i) => [i === 7 ? 190 : 100, () => (i < 12 ? early(i) : late(i))]), looks = [[0, () => Array.from({ length: 12 }, (_, i) => early(i))], [12, () => Array.from({ length: 8 }, (_, i) => late(12 + i))]];
+  const make = part => record(W, H, { cuts, part }, shots, looks), whole = readGif(make()).frames, time = frames => frames.slice(0, -1).reduce((t, f) => t + f.ms, 0);
+  for (const n of [2, 3, 7]) {
+    const { frames, w, h } = readGif(Buffer.concat(Array.from({ length: n }, (_, k) => make([k, n]))));
+    assert.deepStrictEqual([w, h, time(frames), frames.at(-1).ms], [W, H, time(whole), whole.at(-1).ms], `${n}토막: 크기와 길이가 같다`);
+    let t = 0; const at = ms => { let s = 0; return whole.find(f => (s += f.ms) > ms) ?? whole.at(-1); };
+    for (const f of frames) { t += f.ms; if (f.ms > 40) assert.ok(far(f.rgb, at(t - 1).rgb) <= 40, `${n}토막: ${t}ms 의 장면이 같다`); }
+    assert.ok(far(frames.at(-1).rgb, late(19)) <= 12, `${n}토막: 마지막 장면이 같다`);
+  }
 }
 assert.ok(pickColors([scene(64, 64, (x, y) => [x * 4, y * 4, 0])]).length === 255 && pickColors([scene(4, 4, () => [1, 2, 3])]).length === 1);
 console.log('움짤 테스트 통과');

@@ -356,6 +356,7 @@ async function onReady(c) {
   await reconcileTempChannels(c); // 재시작 전 만들어둔 임시 음성채널 중 빈 방 정리
   await reconcileMatchBonusMessages(c); // 봇이 꺼져있던 동안 인증 채널에 올라와 예약이 빠진 메시지 복구
   require('./handlers/공통/그림일꾼').start(); // 전적·레이드 그림을 별도 스레드에서 그린다(그리는 동안 다른 버튼이 멈추지 않게)
+  require('./handlers/공통/미리올리기').sweep(c); // 미리 올려 둔 움직이는 그림 가운데 꺼지면서 지우지 못한 것 정리(기다리지 않음)
   startQuizScheduler(c); // 놀이터 채널에 하루 한 번 무작위 시각으로 상식퀴즈를 출제
   require('./handlers/레벨/주간결산').startWeeklyScheduler(c); // 월요일 낮에 놀이터에 지난주 결산을 올림
   startRaidScheduler(c); // 하루~이틀마다(무작위) 놀이터에 레이드 몬스터 출현

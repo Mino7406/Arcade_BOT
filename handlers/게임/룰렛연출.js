@@ -2,7 +2,7 @@
 // 릴이 세로로 흐르다 하나씩 덜컥 멈추고, 앞의 두 칸이 같으면 마지막 릴을 오래 끌고, 맞으면 칸이 번쩍이며 금액이 올라간다.
 // 해킹 툴(침입) · 블랙월(잠식) · 역린(용의 불길)도 회전과 한 그림으로 이어진다.
 // 마지막 장면이 룰렛그림.js 의 결과 그림과 같아서, 카드가 결과로 바뀔 때 튀지 않는다.
-const { createGif } = require('../공통/움짤');
+const { record } = require('../공통/움짤');
 const { WHITE, clamp01, smooth, easeOut, mix, dice, wash, shake, frameLight, rays } = require('../공통/연출');
 const { paintSlot, SYMBOLS, parts } = require('./룰렛그림');
 
@@ -134,8 +134,9 @@ function skull(p, cx, cy, size, alpha) {
  * @param {boolean} [view.wall]    블랙월: 돌고 있는 룰렛이 잠식되며 7️⃣만 남는다
  * @param {number} [view.reroll]   역린: 이 칸만 타 버리고 다시 돈다
  * @param {number} [view.seed]     심볼 순서와 조각이 흩어지는 모양
+ * @param {[number, number]} [part] 토막 [몇 번째, 몇 개](움짤.js record)
  */
-function spin(view) {
+function spin(view, part) {
   const { reels, from, bet, net, final, hacked = false, wall = false, reroll = null, intro = false, seed = 1 } = view;
   const { lead, tease, stops, last, end } = timeline(view);
   const p = parts.getPainter(), rand = dice(seed), look = wall ? 'wall' : hacked ? 'hack' : 'plain', skin = SKIN[look], keep = () => Buffer.from(p.buf);
@@ -277,8 +278,9 @@ function spin(view) {
   const bits = Array.from({ length: wins.length ? (big ? 54 : 26) : 0 }, (_, k) => { const i = wins[k % wins.length], a = rand() * Math.PI * 2, v = 90 + rand() * 260; return { x: WIN_X[i] + WIN_W / 2 + Math.cos(a) * 58, y: WIN_CY + Math.sin(a) * 50, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, r: 1.6 + rand() * 2.6, life: 450 + rand() * 450, color: [hexOf(skin.win), skin.coin[0], '#ffffff'][k % 3] }; });
   const coins = Array.from({ length: big ? (final.jackpot ? 44 : 16) : 0 }, () => ({ x: 20 + rand() * 560, at: rand() * (final.jackpot ? 1300 : 420), vy: 60 + rand() * 120, vx: (rand() - 0.5) * 60, r: 7 + rand() * 5, turn: rand() * 6, spin: 6 + rand() * 8 }));
   const money = k => (net === 0 ? final.right : `${net > 0 ? '+' : ''}${Math.round(net * k)} XP`);
-  let before = null;
+  let before = null; // 결과가 나오기 직전의 장면
   const result = u => {
+    if (!before) { scene(last + SETTLE - STEP); before = keep(); }
     const k = easeOut(u / (big ? 900 : 520), 2);
     paintSlot({ ...final, right: money(k), badge: u > 90 ? final.badge : '' });
     if (wins.length) {
@@ -310,18 +312,16 @@ function spin(view) {
     return p.buf;
   };
 
-  const gif = createGif(p.w, p.h, { lossy: 300 });
   const cuts = [...new Set([0, lead, wall ? ERODE[1] : 0, reroll != null ? IGNITE : 0, last + SETTLE, end])].sort((a, b) => a - b); // 분위기가 바뀌는 자리마다 색을 새로 고른다
+  const copy = t => Buffer.from(scene(t)), shots = [], looks = [];
   for (let c = 0; c + 1 < cuts.length; c++) {
     const [a, b] = [cuts[c], cuts[c + 1]];
-    if (a >= last + SETTLE) { scene(a - STEP); before = keep(); }
-    gif.palette([0, 0.06, 0.2, 0.35, 0.5, 0.65, 0.8, 1].map(k => Buffer.from(scene(k === 1 ? (b === end ? end : b - STEP) : a + (b - a) * k))));
-    for (let t = a; t < b; t += STEP) gif.add(scene(t), Math.min(STEP, b - t));
+    looks.push([shots.length, () => [0, 0.06, 0.2, 0.35, 0.5, 0.65, 0.8, 1].map(k => copy(k === 1 ? (b === end ? end : b - STEP) : a + (b - a) * k))]);
+    for (let t = a; t < b; t += STEP) shots.push([Math.min(STEP, b - t), () => scene(t)]);
   }
-  const finish = Buffer.from(scene(end));
-  gif.palette([finish]); // 가장 오래 보이는 장면이라 색을 따로 고른다
-  gif.add(finish, STEP);
-  return gif.done();
+  looks.push([shots.length, () => [copy(end)]]); // 가장 오래 보이는 장면이라 색을 따로 고른다
+  shots.push([STEP, () => scene(end)]);
+  return record(p.w, p.h, { lossy: 300, part }, shots, looks);
 }
 const hexOf = c => `#${c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')}`;
 

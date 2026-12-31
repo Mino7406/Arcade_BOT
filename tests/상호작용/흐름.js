@@ -1129,21 +1129,24 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     lv.loadLevels(); lv.applyXp('g1', 'u1', 800, 'test');
     const s = mkInteraction({ user: 'u1', command: '룰렛' });
     await roulette.startRouletteCommand(s);
-    const lobbyId = s.id;
-    await roulette.handleRouletteButton(mkInteraction({ user: 'u1', customId: `roulette:bet:${lobbyId}:50`, message: s._reply }));
+    const lobbyId = s.id, lobby = client.rouletteLobbies.get(lobbyId), drawnBets = () => plays.map(p => p.bet).join();
+    assert(drawnBets() === String(lobby.maxAvailable), `로비를 열면 최대 금액의 연출을 미리 그린다(${drawnBets()})`);
+    await roulette.handleRouletteButton(mkInteraction({ user: 'u1', customId: `roulette:bet:${lobbyId}:10`, message: s._reply }));
     await roulette.handleRouletteButton(mkInteraction({ user: 'u1', customId: `roulette:max:${lobbyId}`, message: s._reply }));
+    assert(drawnBets() === `${lobby.maxAvailable},10` && plays[0].reels.join() === plays[1].reels.join(), `다른 금액을 고르면 같은 결과로 한 번만 더 그린다(${drawnBets()})`);
     const spin = mkInteraction({ user: 'u1', customId: `roulette:spin:${lobbyId}`, message: s._reply });
     // 카드는 두 번만 움직인다: 움직이는 그림으로 올리고 → 그 길이만큼 기다렸다가 결과로 고친다
     const steps = [], send = channel.send.bind(channel);
-    channel.send = async p => { const m = await send(p); steps.push(p); const edit = m.edit.bind(m); m.edit = async q => { steps.push(q); return edit(q); }; return m; };
+    channel.send = async p => { const m = await send(p); if (/미리 올려/.test(p.content)) return m; steps.push(p); const edit = m.edit.bind(m); m.edit = async q => { steps.push(q); return edit(q); }; return m; };
     waited = 0;
     await roulette.handleRouletteButton(spin);
     channel.send = send;
     const card = channel.sent.find(m => JSON.stringify(m.components || []).includes('룰렛머신'));
     assert(card, '룰렛 결과 카드가 채널에 안 올라옴');
+    assert(plays.length === 2, '돌리기를 누른 뒤에는 새로 그리지 않는다');
     assert(steps.length === 2 && steps[0].files[0].name === 'slot.gif' && steps[1].files[0].name === 'slot.png', `움직이는 그림 → 결과 그림(${steps.map(p => p.files?.[0]?.name)})`);
     assert(JSON.stringify(steps[0].components).includes('attachment://slot.gif') && !/꽝|매칭|JACKPOT/.test(JSON.stringify(steps[0].components)), '도는 동안에는 글로 결과를 알리지 않는다');
-    const play = plays.at(-1);
+    const play = plays[0];
     assert(new Set(play.from).size === 3 && play.final.reels.join() === play.reels.join() && !play.hacked && !play.wall && play.reroll === null, '처음에는 서로 다른 심볼에서 돌기 시작한다');
     assert(waited >= slotShow.playMs(play) + 1000, `그림이 다 돌 때까지 기다린다(${waited}ms)`);
     const s2 = mkInteraction({ user: 'u2', command: '룰렛' });
@@ -1237,11 +1240,12 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
       hack.grantHackTool('g1', 'h1');
       const xp0 = lv.getXp('g1', 'h1');
       const s = mkInteraction({ user: 'h1', command: '룰렛' });
+      queue.push(0.1, 0.4, 0.6); // 🍒 🍋 🍇 → 꽝(결과는 로비를 열 때 정해진다)
       await roulette.startRouletteCommand(s);
       assert(JSON.stringify(s._reply.components).includes('1/2개'), '로비에 해킹 툴 보유 수가 안 보임');
       await roulette.handleRouletteButton(mkInteraction({ user: 'h1', customId: `roulette:bet:${s.id}:10`, message: s._reply }));
       const spin = mkInteraction({ user: 'h1', customId: `roulette:spin:${s.id}`, message: s._reply });
-      queue.push(0.1, 0.4, 0.6); // 🍒 🍋 🍇 → 꽝
+      queue.push(0.1, 0.1, 0.1); // 해킹 툴을 쓰면 🍒 트리플 ×2 → 지급 20, 그날 손익 +10(확인을 띄울 때 정해진다)
       await roulette.handleRouletteButton(spin);
       assert(lv.getXp('g1', 'h1') === xp0 - 10, `꽝인데 XP가 ${lv.getXp('g1', 'h1') - xp0} 바뀜`);
       const prompt = client.rouletteHacks?.get(spin.id);
@@ -1254,7 +1258,6 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
       await roulette.handleRouletteButton(mkInteraction({ user: 'u2', customId: `roulette:hack:${spin.id}`, message: s._reply }));
       assert(hack.getHackTools('g1', 'h1') === 1, '남이 눌렀는데 해킹 툴이 쓰임');
 
-      queue.push(0.1, 0.1, 0.1); // 🍒 트리플 ×2 → 지급 20, 그날 손익 +10
       const use = mkInteraction({ user: 'h1', customId: `roulette:hack:${spin.id}`, message: prompt.msg });
       await roulette.handleRouletteButton(use);
       assert(hack.getHackTools('g1', 'h1') === 0, '해킹 툴이 안 줄어듦');
@@ -1270,10 +1273,10 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
       lv.applyXp('g1', 'h2', 800, 'test');
       hack.grantHackTool('g1', 'h2');
       const s2 = mkInteraction({ user: 'h2', command: '룰렛' });
+      queue.push(0.1, 0.4, 0.6);
       await roulette.startRouletteCommand(s2);
       await roulette.handleRouletteButton(mkInteraction({ user: 'h2', customId: `roulette:bet:${s2.id}:10`, message: s2._reply }));
       const spin2 = mkInteraction({ user: 'h2', customId: `roulette:spin:${s2.id}`, message: s2._reply });
-      queue.push(0.1, 0.4, 0.6);
       await roulette.handleRouletteButton(spin2);
       const p2 = client.rouletteHacks.get(spin2.id);
       const keep2 = mkInteraction({ user: 'h2', customId: `roulette:keep:${spin2.id}`, message: p2.msg });
@@ -1284,19 +1287,19 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
       // 테스트 서버: 해킹 툴이 없어도 무제한으로 쓸 수 있고 개수가 줄지 않는다
       const TG = '1282694117255548960';
       const s3 = mkInteraction({ user: 'h3', command: '룰렛', guildId: TG });
+      queue.push(0.1, 0.4, 0.6);
       await roulette.startRouletteCommand(s3);
       assert(JSON.stringify(s3._reply.components).includes('무제한'), '테스트 서버 로비에 무제한 표시가 없음');
       await roulette.handleRouletteButton(mkInteraction({ user: 'h3', customId: `roulette:bet:${s3.id}:10`, message: s3._reply, guildId: TG }));
       const spin3 = mkInteraction({ user: 'h3', customId: `roulette:spin:${s3.id}`, message: s3._reply, guildId: TG });
-      queue.push(0.1, 0.4, 0.6);
       await roulette.handleRouletteButton(spin3);
       // 테스트 서버는 역린도 무제한이라 결과 직후 재회전 확인이 먼저 뜬다 — 넘기면 이어서 해킹 툴 확인
       const rp3 = client.rouletteHacks.get(spin3.id); // 재회전 확인(본인 전용 메시지) — 넘기면 같은 자리가 해킹 툴 확인으로 바뀐다
       const keep3 = mkInteraction({ user: 'h3', customId: `roulette:rrkeep:${spin3.id}`, message: rp3.msg, guildId: TG });
+      queue.push(0.1, 0.4, 0.6); // 해킹 툴을 써도 또 꽝 → 또 물어봐야 한다
       await roulette.handleRouletteButton(keep3);
       const p3 = client.rouletteHacks.get(keep3.id);
       assert(p3 && JSON.stringify(rp3.msg.components).includes(`roulette:hack:${keep3.id}`) && JSON.stringify(rp3.msg.components).includes('무제한'), '테스트 서버에서 꽝인데 해킹 툴을 안 물어봄');
-      queue.push(0.1, 0.4, 0.6); // 또 꽝 → 또 물어봐야 한다
       const use3 = mkInteraction({ user: 'h3', customId: `roulette:hack:${keep3.id}`, message: rp3.msg, guildId: TG });
       await roulette.handleRouletteButton(use3);
       assert(hack.getHackTools(TG, 'h3') === 0 && client.rouletteHacks.has(use3.id), '테스트 서버에서 또 꽝인데 다시 안 물어봄');
@@ -1319,12 +1322,14 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     const queue = [];
     Math.random = () => (queue.length ? queue.shift() : realRandom());
     const TG = '1282694117255548960';
-    const play = async (user, reels, guildId = 'g1', bet = 10) => {
+    // reels: 이번 판의 릴, next: 역린으로 다시 돌리면 나올 릴(세 칸 모두 확인을 띄울 때 정해진다. 사이의 0 은 연출 모양에 쓰는 값)
+    const play = async (user, reels, next = null, guildId = 'g1', bet = 10) => {
       const s = mkInteraction({ user, command: '룰렛', guildId });
+      queue.push(...reels);
       await roulette.startRouletteCommand(s);
       await roulette.handleRouletteButton(mkInteraction({ user, customId: `roulette:bet:${s.id}:${bet}`, message: s._reply, guildId }));
       const spin = mkInteraction({ user, customId: `roulette:spin:${s.id}`, message: s._reply, guildId });
-      queue.push(...reels);
+      if (next !== null) queue.push(next, 0, next, 0, next, 0);
       await roulette.handleRouletteButton(spin);
       return spin;
     };
@@ -1332,19 +1337,20 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
       // ① 역린 1개: 본인 전용 확인에 릴 버튼 3개 + 넘기기, 한 릴만 바뀌고 아이템 1개 소모, 차액만 정산
       lv.applyXp('g1', 'rr1', 800, 'test'); rr.grantReroll('g1', 'rr1');
       const xp0 = lv.getXp('g1', 'rr1');
-      const spin = await play('rr1', [0.1, 0.1, 0.4]); // 🍒 🍒 🍋 → 더블
+      const spin = await play('rr1', [0.1, 0.1, 0.4], 0.1); // 🍒 🍒 🍋 → 더블
       const prompt = client.rouletteHacks.get(spin.id);
       const ids = (JSON.stringify(prompt?.msg?.components ?? '').match(new RegExp(`roulette:rr:${spin.id}:[012]`, 'g')) ?? []);
       assert(prompt?.kind === 'reroll' && ids.length === 3 && JSON.stringify(prompt.msg.components).includes(`roulette:rrkeep:${spin.id}`), '역린이 있으면 결과 직후 릴 3개 + 넘기기 확인이 뜸');
       assert(!spin.replyDeleted, '확인이 떠 있는 동안 "돌리는 중" 안내를 지우지 않음');
       const paidBefore = prompt.spin.payout;
-      queue.push(0.1); // 2번 릴이 🍒 → 🍒🍒🍒 트리플
+      const drawn = plays.length; // 2번 릴이 🍒 → 🍒🍒🍒 트리플
       const use = mkInteraction({ user: 'rr1', customId: `roulette:rr:${spin.id}:2`, message: prompt.msg });
       await roulette.handleRouletteButton(use);
       assert(rr.getRerolls('g1', 'rr1') === 0, '역린이 1개 줄어듦');
       const newPay = roulette.rerollReel({ reels: ['🍒', '🍒', '🍋'], payout: 0 }, 2, 10, () => '🍒').payout;
       assert(lv.getXp('g1', 'rr1') === xp0 - 10 + newPay, `재회전 뒤 손익 = 새 지급 ${newPay} - 베팅 10 (실제 ${lv.getXp('g1', 'rr1') - xp0})`);
       assert(newPay > paidBefore, '재회전으로 지급이 늘어남');
+      assert(plays.length === drawn, '고른 뒤에는 새로 그리지 않는다');
       assert(plays.at(-1).reroll === 2 && plays.at(-1).from.join() === '🍒,🍒,🍋' && plays.at(-1).final.rerolled === 2, '고른 칸만 직전 결과에서 다시 돌아야 함');
       assert(use.replyDeleted && spin.replyDeleted, '끝나면 확인 메시지와 "돌리는 중" 안내가 지워짐');
       // 연타: 같은 버튼을 또 누르면 아무 일도 없다
@@ -1375,17 +1381,15 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
 
       // ⑤ 재회전 결과가 더 나빠도 차액(음수)만큼만 정산
       lv.applyXp('g1', 'rr5', 800, 'test'); rr.grantReroll('g1', 'rr5');
-      const spin5 = await play('rr5', [0.1, 0.1, 0.1]); // 🍒 트리플
+      const spin5 = await play('rr5', [0.1, 0.1, 0.1], 0.6); // 🍒 트리플. 2번 릴 🍇 → 🍒🍒🍇
       const xp5 = lv.getXp('g1', 'rr5');
       const worse = roulette.rerollReel({ reels: ['🍒', '🍒', '🍒'], payout: 20 }, 2, 10, () => '🍇');
-      queue.push(0.6); // 2번 릴 🍇 → 🍒🍒🍇
       await roulette.handleRouletteButton(mkInteraction({ user: 'rr5', customId: `roulette:rr:${spin5.id}:2`, message: client.rouletteHacks.get(spin5.id).msg }));
       assert(worse.payout < 20 && lv.getXp('g1', 'rr5') === xp5 + (worse.payout - 20), `더 나쁜 결과: 차액 ${worse.payout - 20} 만 반영(실제 ${lv.getXp('g1', 'rr5') - xp5})`);
 
       // ⑥ 재회전 뒤에도 꽝이고 해킹 툴이 있으면 해킹 툴 확인이 이어서 뜬다
       lv.applyXp('g1', 'rr6', 800, 'test'); rr.grantReroll('g1', 'rr6'); hack.grantHackTool('g1', 'rr6');
-      const spin6 = await play('rr6', [0.1, 0.4, 0.6]); // 꽝
-      queue.push(0.1); // 0번 릴이 다시 🍒 → 여전히 꽝
+      const spin6 = await play('rr6', [0.1, 0.4, 0.6], 0.1); // 꽝. 0번 릴이 다시 🍒 → 여전히 꽝
       const use6 = mkInteraction({ user: 'rr6', customId: `roulette:rr:${spin6.id}:0`, message: client.rouletteHacks.get(spin6.id).msg });
       await roulette.handleRouletteButton(use6);
       const hp6 = client.rouletteHacks.get(use6.id);
@@ -1397,10 +1401,10 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
       const spin8 = await play('rr8', [0.1, 0.4, 0.6]); // 꽝 → 역린 확인
       const rpMsg8 = client.rouletteHacks.get(spin8.id).msg; // 확인 메시지(넘기면 같은 자리가 해킹 툴 확인으로 바뀐다)
       const keep8 = mkInteraction({ user: 'rr8', customId: `roulette:rrkeep:${spin8.id}`, message: rpMsg8 });
+      queue.push(0.1, 0.1, 0.4); // 해킹 툴 재도전: 🍒🍒🍋 → 더블(꽝 아님)
       await roulette.handleRouletteButton(keep8); // 역린은 넘기고 → 해킹 툴 확인
       const hp8 = client.rouletteHacks.get(keep8.id);
       assert(hp8 && hp8.kind !== 'reroll', '역린을 넘기면 해킹 툴 확인이 이어서 뜸');
-      queue.push(0.1, 0.1, 0.4); // 해킹 툴 재도전: 🍒🍒🍋 → 더블(꽝 아님)
       const hk8 = mkInteraction({ user: 'rr8', customId: `roulette:hack:${keep8.id}`, message: rpMsg8 });
       await roulette.handleRouletteButton(hk8);
       const rp8 = client.rouletteHacks.get(hk8.id);
@@ -1408,8 +1412,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
       if (rp8) { clearTimeout(rp8.timeoutId); client.rouletteHacks.delete(hk8.id); }
 
       // ⑦ 테스트 서버: 역린이 줄지 않는다
-      const spin7 = await play('rr7', [0.1, 0.4, 0.6], TG);
-      queue.push(0.4);
+      const spin7 = await play('rr7', [0.1, 0.4, 0.6], 0.4, TG);
       await roulette.handleRouletteButton(mkInteraction({ user: 'rr7', customId: `roulette:rr:${spin7.id}:0`, message: client.rouletteHacks.get(spin7.id).msg, guildId: TG }));
       assert(rr.getRerolls(TG, 'rr7') === 0, '테스트 서버: 아이템 없이도 쓸 수 있고 개수는 그대로(0)');
       for (const [k, v] of client.rouletteHacks) { clearTimeout(v.timeoutId); client.rouletteHacks.delete(k); }

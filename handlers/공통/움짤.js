@@ -4,6 +4,7 @@
 // 쓰는 법: const g = createGif(w, h); g.palette([대표 장면들]); g.add(장면, ms)...; g.done()   (장면은 그림판의 RGB 버퍼)
 // 사진이 큰 그림은 cuts 로 세로 구역을 나누면 구역마다 색 255개를 따로 써서 훨씬 선명하다. 한 장면에서 구역 둘이 바뀌면 20ms 간격으로 두 번에 나눠 담긴다.
 // 자동 재생을 끈 사람에게는 첫 장면만 보이므로, 구역을 나눠도 첫 장면은 통째로 한 번 담고 시작한다.
+// 여러 일꾼이 한 장을 토막 내 그릴 때는 record 를 쓴다. 토막마다 첫 장면을 통째로 담으므로 그대로 이어 붙이면 한 장이 된다.
 // 크기 줄이기: 앞 장면과 같은 칸은 투명으로 비워 두고, lossy 만큼 비슷한 색은 같은 색으로 갈음해 더 길게 묶는다(빠르게 움직이는 장면에서는 티가 나지 않는다).
 const COLORS = 255, CLEAR_INK = 255; // 256칸 가운데 하나는 "앞 장면 그대로"
 const HOLD_MS = 60_000;
@@ -127,11 +128,12 @@ function lzw(out, ink, n, dist, limit) {
 
 const GAP = 2; // 한 장면을 구역마다 나눠 담을 때의 간격(1/100초). 더 짧으면 브라우저가 0.1초로 늘려 버린다
 
-function createGif(w, h, { lossy = 0, cuts = [] } = {}) {
+// head · tail: 그림의 첫머리와 끝을 담을지(토막 낸 그림의 가운데 토막은 둘 다 없다)
+function createGif(w, h, { lossy = 0, cuts = [], head = true, tail = true } = {}) {
   const out = bytes(), shown = new Uint8Array(w * h), ink = new Uint8Array(w * h);
   const zoneOf = (from, to, local) => ({ from, to, table: null, look: null, near: null, dist: null, local, fresh: true });
-  const zones = [0, ...cuts].map((from, i) => zoneOf(from, cuts[i] ?? w, cuts.length > 0));
-  let started = false, delayAt = 0, last = 0, owed = 0;
+  const zones = [0, ...cuts].map((from, i) => zoneOf(from, cuts[i] ?? w, cuts.length > 0 || !head));
+  let started = !head, delayAt = 0, last = 0, owed = 0;
 
   // 이 뒤의 장면이 쓸 색을 정한다. 장면 분위기가 크게 바뀔 때(번쩍임 등) 다시 부르면 그때부터 새 색을 쓴다
   function palette(samples) {
@@ -200,6 +202,7 @@ function createGif(w, h, { lossy = 0, cuts = [] } = {}) {
   }
 
   function done(hold = HOLD_MS) {
+    if (!tail) return out.out();
     out.patch(delayAt, Math.min(65535, Math.max(last, Math.round(hold / 10))));
     out.byte(0x3b);
     return out.out();
@@ -207,4 +210,20 @@ function createGif(w, h, { lossy = 0, cuts = [] } = {}) {
   return { palette, add, done };
 }
 
-module.exports = { createGif, pickColors };
+/**
+ * 장면 목록을 그림 한 장으로 담는다. part [k, n] 을 주면 n 토막 가운데 k 번째만 담고, 0 번부터 이어 붙이면 온전한 GIF 가 된다.
+ * @param {Array<[number, () => Buffer]>} shots   [보여 주는 시간(ms), 장면을 그리는 함수]. 어느 장면부터 그려도 같은 그림이 나와야 한다
+ * @param {Array<[number, () => Buffer[]]>} looks [이 번호의 장면부터, 색을 고를 대표 장면들]. 첫 번째는 0 번부터
+ */
+function record(w, h, { part: [k, n] = [0, 1], ...options }, shots, looks) {
+  const cut = i => Math.round(shots.length * i / n), from = cut(k), to = cut(k + 1), gif = createGif(w, h, { ...options, head: k === 0, tail: k === n - 1 });
+  gif.palette(looks.findLast(([at]) => at <= from)[1]());
+  for (let i = from; i < to; i++) {
+    const look = i > from && looks.find(([at]) => at === i);
+    if (look) gif.palette(look[1]());
+    gif.add(shots[i][1](), shots[i][0]);
+  }
+  return gif.done();
+}
+
+module.exports = { createGif, record, pickColors };

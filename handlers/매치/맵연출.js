@@ -6,7 +6,7 @@ const path = require('path');
 const { Painter } = require('../레이드/그림판');
 const { decodePng } = require('../공통/이모지그림');
 const { decodeJpg } = require('../공통/jpg');
-const { createGif } = require('../공통/움짤');
+const { record } = require('../공통/움짤');
 const { WHITE, clamp01, smooth, easeOut, mix, dice, wash, frameLight, rays } = require('../공통/연출');
 const { mapResultFile, SPIN } = require('./맵');
 
@@ -81,7 +81,7 @@ function reel(p, game, strip, offset, step, { side = 1, pop = 0 } = {}) {
 
 // 카드 줄(strip)이 흘러가 stop 번째(당첨 맵)에서 멈추는 연출 → GIF Buffer. 길이는 맵.js 의 SPIN
 // shift: 당첨 맵에서 이만큼 떨어진 곳에 먼저 멈췄다가 제자리를 찾아간다(+ 지나쳤다 돌아옴, − 앞 카드에서 멈추는 척)
-function spin(game, { strip, stop, shift = 0 }) {
+function spin(game, { strip, stop, shift = 0 }, part) {
   const key = strip[stop], accent = ACCENT[game] ?? ACCENT.overwatch, hex = `#${accent.map(v => v.toString(16).padStart(2, '0')).join('')}`;
   const p = new Painter(W, H, 1), back = load(path.join(ASSET, '연출', `배경_${game}.png`));
   p.clear('#0c0f16');
@@ -89,7 +89,6 @@ function spin(game, { strip, stop, shift = 0 }) {
   const empty = Buffer.from(p.buf), ground = () => empty.copy(p.buf);
   const box = pop => ({ cx: CX, cy: CY, w: CW * (1 + GROW + pop) + 4, h: CH * (1 + GROW + pop) + 4 });
   const glide = SPIN.roll - SPIN.settle, where = t => (stop + shift) * easeOut(clamp01(t / glide) ** 1.2, 3) - shift * smooth((t - glide) / SPIN.settle); // 빠르게 흐르다 마지막 한 장은 천천히
-  const gif = createGif(W, H, { lossy: SPIN.lossy });
 
   // 1) 흘러가다 느려진다
   const rolling = (t, dt) => {
@@ -122,13 +121,12 @@ function spin(game, { strip, stop, shift = 0 }) {
     return p.buf;
   };
 
-  const copy = buf => Buffer.from(buf);
-  gif.palette([0.1, 0.25, 0.4, 0.55, 0.75, 1].map(u => copy(rolling(u * SPIN.roll, 0))).concat(copy(locking(0)), copy(locking(SPIN.lock * 0.4))));
-  for (let t = 0; t < SPIN.roll; t += SPIN.step) gif.add(rolling(t, SPIN.step), SPIN.step);
-  for (let t = 0; t < SPIN.lock; t += SPIN.step) gif.add(locking(t), SPIN.step);
-  gif.palette([0, 0.25, 1, 1].map(u => copy(showing(u * SPIN.show))));
-  for (let t = 0; t <= SPIN.show; t += SPIN.step) gif.add(showing(t), SPIN.step);
-  return gif.done();
+  const copy = buf => Buffer.from(buf), shots = [], looks = [[0, () => [0.1, 0.25, 0.4, 0.55, 0.75, 1].map(u => copy(rolling(u * SPIN.roll, 0))).concat(copy(locking(0)), copy(locking(SPIN.lock * 0.4)))]];
+  for (let t = 0; t < SPIN.roll; t += SPIN.step) shots.push([SPIN.step, () => rolling(t, SPIN.step)]);
+  for (let t = 0; t < SPIN.lock; t += SPIN.step) shots.push([SPIN.step, () => locking(t)]);
+  looks.push([shots.length, () => [0, 0.25, 1, 1].map(u => copy(showing(u * SPIN.show)))]);
+  for (let t = 0; t <= SPIN.show; t += SPIN.step) shots.push([SPIN.step, () => showing(t)]);
+  return record(W, H, { lossy: SPIN.lossy, part }, shots, looks);
 }
 
 module.exports = { spin };

@@ -1,7 +1,7 @@
 // 비교연출.js — 전적 대결을 움직이는 그림(GIF) 한 장으로 보여 준다.
 // 항목이 하나씩 뜨며 숫자가 올라가고, 이긴 숫자에서 나온 빛이 점수로 날아가 1점을 올리고, 마지막에 이긴 사람의 카드가 금테를 두르고 왕관을 쓴다.
 // 마지막 장면은 비교그림.js 의 그림과 같아서, 재생이 끝난 뒤 선명한 그림(PNG)으로 바꿔도 튀지 않는다.
-const { createGif } = require('../공통/움짤');
+const { record } = require('../공통/움짤');
 const { clamp01, smooth, easeOut, dice } = require('../공통/연출');
 const { decorTools, GOLD, WHITE, mix } = require('../공통/장식');
 const { Painter } = require('../레이드/그림판');
@@ -56,7 +56,7 @@ function lapOf(x, y) {
 }
 
 /** 한 판의 움직이는 그림(GIF Buffer). view 는 비교.js 의 buildCompare 가 만든 것. */
-function spin(view) {
+function spin(view, part) {
   const d = decorTools(), { p } = d, { rows, score } = compareRows(...view.sides), winner = leader(score), cast = castOf(view), rand = dice(view.sides[0].name.length * 97 + view.sides[1].name.length + 11);
   const keep = () => Buffer.from(p.buf), show = buf => buf.copy(p.buf), end = lengthOf(rows, winner), finaleAt = INTRO + rows.length * ROW + PAUSE;
   const stage = first => { drawStage(d, view, cast); cast.forEach((s, i) => drawCard(d, s, i, first === i)); drawFooter(d, view); };
@@ -168,11 +168,10 @@ function spin(view) {
     if (t >= end) { p.clear('#000000'); draw(d, view); } else if (t < INTRO) intro(t); else if (n < rows.length) row(n, t, t - INTRO - n * ROW); else if (t < finaleAt) settled(t); else finale(t - finaleAt);
     return p.buf;
   };
-  const gif = createGif(p.w, p.h, { lossy: 260, cuts: CUTS });
-  gif.palette([0, INTRO, INTRO + ROW * 2.95, finaleAt - 40, ...(winner === null ? [] : [finaleAt + RUN * 0.6, finaleAt + RUN + 100, finaleAt + RUN + 600]), end].map(t => Buffer.from(scene(t))));
-  for (let t = 0; t < end; t += STEP) gif.add(scene(t), Math.min(STEP, end - t));
-  gif.add(scene(end), STEP);
-  return gif.done();
+  const shots = [], look = () => [0, INTRO, INTRO + ROW * 2.95, finaleAt - 40, ...(winner === null ? [] : [finaleAt + RUN * 0.6, finaleAt + RUN + 100, finaleAt + RUN + 600]), end].map(t => Buffer.from(scene(t)));
+  for (let t = 0; t < end; t += STEP) shots.push([Math.min(STEP, end - t), () => scene(t)]);
+  shots.push([STEP, () => scene(end)]);
+  return record(p.w, p.h, { lossy: 260, cuts: CUTS, part }, shots, [[0, look]]);
 }
 
 module.exports = { spin, playMs, roll };

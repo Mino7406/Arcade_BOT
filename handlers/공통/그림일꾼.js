@@ -3,7 +3,7 @@
 //
 // 쓰는 법: const png = await paint('lol', view)
 //  - start() 를 부르기 전(테스트 등)이나 일꾼이 죽었을 때·너무 늦을 때는 지금 스레드에서 바로 그린다. 그림이 안 나오는 일은 없다.
-//  - 움직이는 그림(MOVING)만은 오래 걸려서, 일꾼이 못 그리면 오류를 던진다. 부른 쪽은 연출 없이 넘어가면 된다.
+//  - 움직이는 그림(MOVING)은 오래 걸려서 쉬는 일꾼들이 토막을 나눠 그린다(움직이는 그림 함수의 마지막 인자 part). 일꾼이 못 그리면 오류를 던지고, 부른 쪽은 연출 없이 넘어가면 된다.
 //  - 자료는 복사되어 넘어간다(보낸 뒤에 바뀌어도 그림은 보낸 순간 그대로). 함수는 넘길 수 없어서 레이드의 몬스터는 id 로 바꿔 보낸다.
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 
@@ -21,13 +21,13 @@ const PAINTERS = {
   ow: view => require('../전적/오버그림').renderOw(view),
   maple: view => require('../전적/메이플그림').renderMaple(view),
   compare: view => require('../전적/비교그림').renderCompare(view),
-  compareSpin: view => require('../전적/비교연출').spin(view),
-  mapSpin: (game, plan) => require('../매치/맵연출').spin(game, plan),
-  slotSpin: view => require('../게임/룰렛연출').spin(view),
+  compareSpin: (view, part) => require('../전적/비교연출').spin(view, part),
+  mapSpin: (game, plan, part) => require('../매치/맵연출').spin(game, plan, part),
+  slotSpin: (view, part) => require('../게임/룰렛연출').spin(view, part),
   raidRecruit: raid('renderRecruit'),
   raidBattle: raid('renderBattle'),
   raidEnd: raid('renderEnd'),
-  raidTurn: r => require('../레이드/턴연출').turn(restoreMonsters(r)),
+  raidTurn: (r, part) => require('../레이드/턴연출').turn(restoreMonsters(r), part),
 };
 const isRaid = kind => kind.startsWith('raid');
 const MOVING = new Set(['mapSpin', 'slotSpin', 'raidTurn', 'compareSpin']);
@@ -120,18 +120,28 @@ function send(slot, kind, args) {
   });
 }
 
+// 움직이는 그림 한 장(GIF Buffer): 쉬는 일꾼 수만큼 토막을 내 함께 그리고 이어 붙인다. 모두 바쁘면 가장 덜 밀린 일꾼이 혼자 그린다.
+async function paintMoving(kind, args) {
+  const free = pool.filter(s => s.worker).sort((a, b) => a.jobs.size - b.jobs.size), idle = free.filter(s => !s.jobs.size);
+  if (!free.length) throw new Error('쉬는 그림 일꾼이 없음');
+  if (free[0].jobs.size >= MOVING_WAIT) throw new Error('그림이 많이 밀려 있음');
+  const team = idle.length ? idle : free.slice(0, 1), parts = await Promise.all(team.map((slot, k) => send(slot, kind, [...args, [k, team.length]])));
+  return parts.every(Boolean) ? Buffer.concat(parts) : null;
+}
+
 // 그림 한 장(PNG Buffer). 폰트를 못 읽는 등 그릴 수 없으면 null.
 async function paint(kind, ...args) {
-  const slot = !pool ? null : isRaid(kind) ? pool[0] : pool.filter(s => s.worker).sort((a, b) => a.jobs.size - b.jobs.size || b.index - a.index)[0];
-  if (slot?.worker && MOVING.has(kind) && slot.jobs.size >= MOVING_WAIT) throw new Error('그림이 많이 밀려 있음');
+  if (!pool) return PAINTERS[kind](...args);
+  const packed = isRaid(kind) ? [packRaid(args[0]), ...args.slice(1)] : args;
+  if (MOVING.has(kind)) return paintMoving(kind, packed);
+  const slot = isRaid(kind) ? pool[0] : pool.filter(s => s.worker).sort((a, b) => a.jobs.size - b.jobs.size || b.index - a.index)[0];
   if (slot?.worker) {
     try {
-      return await send(slot, kind, isRaid(kind) ? [packRaid(args[0]), ...args.slice(1)] : args);
+      return await send(slot, kind, packed);
     } catch (err) {
-      if (MOVING.has(kind)) throw err;
       console.error(`그림 일꾼이 ${kind} 그림을 못 그려 직접 그립니다:`, err?.message ?? err);
     }
-  } else if (pool && MOVING.has(kind)) throw new Error('쉬는 그림 일꾼이 없음');
+  }
   return PAINTERS[kind](...args);
 }
 
