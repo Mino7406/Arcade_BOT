@@ -70,7 +70,7 @@
 - [discord.js](https://discord.js.org/) ^14.16.3 — 화면은 전부 컴포넌트 V2 카드(`handlers/공통/카드.js`)
 - [dotenv](https://www.npmjs.com/package/dotenv) ^16.4.7 — `env` 파일 로드
 - [opentype.js](https://www.npmjs.com/package/opentype.js) 1.3.4 — 그림 속 글자 윤곽선(저메모리 모드)
-- **그림**: 네이티브 이미지 라이브러리 없이 순수 JS 그림판(`handlers/레이드/그림판.js`)이 RGB 버퍼에 직접 그리고 `zlib`로 PNG 인코딩 — 256MB 호스팅에서 `@napi-rs/canvas`는 로드만으로 RSS +133MB라 교체함
+- **그림**: 네이티브 이미지 라이브러리 없이 순수 JS 그림판(`handlers/레이드/그림판.js`)이 RGB 버퍼에 직접 그리고 `zlib`로 PNG 인코딩 (`@napi-rs/canvas`는 불러오기만 해도 메모리를 133MB 더 써서 교체함)
 - **저장**: DB 엔진 없이 `fs` 기반 JSON 파일, 전부 `DB/` 폴더(원자적 저장)
 - **에셋 제작용(봇 실행에는 불필요)**: `scripts/*.py`(Python + Pillow)로 맵 결과·연출 이미지를 미리 만들어 커밋
 
@@ -82,12 +82,7 @@
 Arcade_BOT/
 ├─ index.js                 # 엔트리: 클라이언트·인텐트, 상호작용/메시지/음성 라우팅, 복원, 30초 자동 저장, 종료 처리
 ├─ config.js                # 서버·채널·관리자·이모지 ID 등 배포 환경 상수(비밀값 아님, 다른 모듈을 require 하지 않음)
-├─ deploy-commands.js       # 슬래시 커맨드를 GUILD_ID 길드에 등록(봇 시작 때도 자동 등록됨)
-├─ clear-guild-commands.js  # 길드에 등록된 커맨드 전체 삭제
-├─ migrate.js               # 예전 루트의 JSON 저장 파일을 DB/로 이동(index.js 가 켤 때마다 먼저 호출, 여러 번 실행해도 안전)
-├─ version.json             # 마지막 커밋 제목·시각 — post-commit 훅이 갱신(.git 없는 호스팅에서 실행 중인 버전 표시용)
-├─ .githooks/               # post-commit → version.json. scripts/훅설치.js 가 npm install·테스트 때 core.hooksPath 를 설정
-├─ deploy/                  # VPS 설치(install.sh)·자동 업데이트(update.sh)·systemd 파일
+├─ deploy/                  # VPS 설치(install.sh)·자동 업데이트(update.sh)·매일 백업(backup.sh)·systemd 파일
 ├─ commands/                # 슬래시 커맨드 정의만(파일당 data + execute). 로직은 handlers/
 │  ├─ 관리.js                #   /관리 → handlers/관리/홈.js
 │  ├─ 매치/                  #   /내전 · /모집 · /불러오기 · /티어
@@ -172,7 +167,7 @@ Arcade_BOT/
 │     ├─ 아이콘원본.json    # 아이콘 원본
 │     └─ 아이콘원본.png
 ├─ assets/                  # 폰트·썸네일·앱 이모지 원본·티어 그림·맵 그림
-├─ scripts/                 # 훅설치.js · 아이콘변환.js · 맵결과이미지.py · 맵연출이미지.py
+├─ scripts/                 # start.sh(봇 켜기) · 아이콘변환.js · 맵결과이미지.py · 맵연출이미지.py
 ├─ tests/                   # 테스트·시뮬레이션(아래 테스트 참고)
 ├─ DB/                      # JSON 저장 파일(자동 생성, gitignore)
 └─ env                      # 비밀값(gitignore, 아래 참고)
@@ -204,19 +199,13 @@ ER_API_KEY=이터널_리턴_Open_API_키                     # /전적 이터널
 > [!WARNING]
 > Discord Developer Portal → Bot → Privileged Gateway Intents에서 **Server Members Intent**와 **Message Content Intent**를 켜야 합니다. `/랭킹`의 대량 멤버 조회와 채팅 입력 게임(끝말잇기·오목·퀴즈·채팅 팀 글)에 필요하며, 안 켜면 로그인이 "Used disallowed intents"로 실패합니다.
 
-커맨드 등록(`GUILD_ID`의 각 길드). 봇이 켜질 때마다 같은 대상에 자동으로 다시 등록하므로, 명령어를 바꾼 뒤에는 재시작만 해도 반영됩니다.
-
-```bash
-npm run deploy
-```
-
 실행:
 
 ```bash
 npm start
 ```
 
-`npm start`는 256MB 호스팅에 맞춰 `MALLOC_ARENA_MAX=2 node --max-old-space-size=160 --max-semi-space-size=8 index.js`로 실행합니다. 셸 없이 시작/재시작 버튼만 있는 호스팅을 기준으로, 예전 저장 파일 이동(`migrate.js`)·커맨드 등록·앱 이모지 등록·게시물 최신화가 모두 봇 시작 때 자동으로 처리됩니다. 시작하면 콘솔에 `📦 실행 중인 커밋` 한 줄로 지금 코드의 커밋을 보여 줍니다.
+`npm start`는 `scripts/start.sh`로 `node --max-old-space-size=512 index.js`를 켜고, 어떻게 끝났는지(종료 코드)를 남깁니다. 커맨드 등록(`GUILD_ID`·`TEST_GUILD_IDS`의 각 길드)·앱 이모지 등록·게시물 최신화는 봇이 켜질 때마다 자동으로 하므로, 명령어를 바꾼 뒤에는 재시작만 하면 됩니다. 시작하면 콘솔에 `📦 실행 중인 커밋` 한 줄로 지금 코드의 커밋을 보여 줍니다.
 
 ### VPS 배포 (Debian, systemd)
 
@@ -236,6 +225,16 @@ ssh <서버> 'apt-get update -qq && apt-get install -y -qq curl ca-certificates 
 - 그 뒤로는 `main`이 바뀌면 서버가 1분 안에 받아 봇을 다시 켭니다(`arcade-bot-update.timer` → `deploy/update.sh`). 문법 오류가 있는 버전은 봇을 끄지 않고 건너뛰고, 3분 안에 준비를 끝내지 못하거나 그 뒤 30초를 못 버티는 버전은 이전 버전으로 되돌린 뒤 다음 커밋이 올라올 때까지 건너뜁니다. 그 사실은 `/관리` 첫 화면에 나옵니다
 - README·테스트만 바뀌면 다시 켜지 않습니다
 - 로그: `journalctl -u arcade-bot -f`, 업데이트 기록: `journalctl -u arcade-bot-update`, 자동 업데이트 끄기: `systemctl disable --now arcade-bot-update.timer`
+- 매일 새벽 4시에 `DB/`를 `/opt/arcade-bot-backup/<날짜>.tar.gz`로 묶고 최근 30개만 남깁니다(`arcade-bot-backup.timer`). 같은 서버에 두는 것이라 서버가 사라지면 함께 없어지므로, 가끔 `/관리` → DB 관리로 따로 받아 둡니다. 지금 바로 백업: `systemctl start arcade-bot-backup`
+
+백업으로 되돌리기(지금 `DB/`는 이름을 바꿔 남겨 둡니다):
+
+```bash
+systemctl stop arcade-bot
+mv /opt/arcade-bot/DB /opt/arcade-bot/DB.old
+tar -xzf /opt/arcade-bot-backup/<날짜>.tar.gz -C /opt/arcade-bot
+systemctl start arcade-bot
+```
 
 ---
 
@@ -562,7 +561,7 @@ DB 엔진 없이 `DB/` 폴더의 JSON 파일에 저장합니다. 모든 저장�
 | `node tests/카드테스트.js` | 컴포넌트 V2 카드 규칙 검사 |
 | `node tests/로그테스트.js` · `맵테스트.js` · `패치노트테스트.js` · `이리소식테스트.js` · `랭킹동시테스트.js` | 개별 모듈 |
 | `node tests/전적/*테스트.js` | 전적 검색(가짜 API 응답 `tests/전적/fixtures/`) |
-| `node tests/DB관리테스트.js` · `버전테스트.js` · `배포테스트.js` | DB 파일 받기 · 버전 표시 · 자동 업데이트(`deploy/update.sh`, 리눅스에서만) |
+| `node tests/DB관리테스트.js` · `버전테스트.js` · `배포테스트.js` | DB 파일 받기 · 버전 표시 · 자동 업데이트와 매일 백업(`deploy/`, 리눅스에서만) |
 | `node tests/카드화면.js` | 카드 화면 미리보기 페이지 생성 |
 
 ---
@@ -573,7 +572,7 @@ DB 엔진 없이 `DB/` 폴더의 JSON 파일에 저장합니다. 모든 저장�
 - **화면은 컴포넌트 V2 카드** — `handlers/공통/카드.js`의 `card()`/`notice()`/`payload()`로 만듭니다. 한 번 V2로 보낸 메시지는 수정할 때도 계속 `payload()`로 만들어야 합니다
 - **비공개 응답은 `flags: MessageFlags.Ephemeral`** — `ephemeral: true`는 deprecated입니다. `update`/`editReply`에는 넣지 않습니다
 - **저장은 `writeJsonIfChanged`**, 시간은 `handlers/공통/시간.js`(KST), 표시 이름은 `handlers/공통/이름.js`를 씁니다
-- **256MB 호스팅 기준** — 네이티브 의존성 없이, 큰 버퍼는 재사용하고 결과물은 바로 버립니다. 새 패키지는 신중하게
+- **CPU를 아낍니다** — 서버가 CPU를 여럿이 나눠 쓰는 공유형이라, 네이티브 의존성 없이 큰 버퍼는 재사용하고 무거운 그림은 잘게 나눠 그립니다. 새 패키지는 신중하게
 - 각 파일 맨 위 주석에 그 파일의 역할과 설계 이유를 적습니다
 - 앱 이모지(`assets/이모지/`, `assets/썸네일/`, `assets/티어/`)는 봇 시작 때 없는 것만 등록합니다. 그림을 바꾸면 이름의 `_v` 숫자를 올립니다
 

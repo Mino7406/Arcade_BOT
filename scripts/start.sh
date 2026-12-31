@@ -4,9 +4,8 @@
 #   139 = SIGSEGV(네이티브 모듈 크래시), 134 = SIGABRT
 # 서버(컨테이너)째 꺼지면 이 셸도 같이 죽어 아무것도 못 남긴다 → 다음 시작 때 "기록 없음"으로 그 경우를 구분한다.
 # 다음 시작 때 handlers/공통/종료기록.js 가 읽고 지운다.
-export MALLOC_ARENA_MAX=2
 export EXIT_LOG_WRAPPER=1
-node --max-old-space-size=160 --max-semi-space-size=8 index.js &
+node --max-old-space-size=512 index.js &
 pid=$!
 # 호스트의 정상 종료 신호는 node 에 그대로 넘긴다(node 가 정상 종료 기록을 남기도록)
 trap 'kill -TERM "$pid" 2>/dev/null' TERM

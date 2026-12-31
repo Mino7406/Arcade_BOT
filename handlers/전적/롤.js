@@ -17,8 +17,8 @@ const POSITION_DIR = path.join(__dirname, '..', '..', 'assets', '티어');
 const STATS_GAMES = 20;
 const LIST_GAMES = 5;
 const CACHE_MS = 60 * 1000;   // 계정·랭크·경기 목록·완성된 그림을 잠시 두고 쓴다(탭을 바꿔도 호출이 늘지 않게)
-const CACHE_ENTRIES = 8;      // 종류별로 최대 8개(그림 한 장이 200~450KB 라 서버 메모리 보호)
-const MATCH_FETCH_CONCURRENCY = 3; // 처음 보는 경기 원본(한 판 수십~백수십 KB)을 한꺼번에 받지 않고 3개씩만(메모리가 순간적으로 튀지 않게)
+const CACHE_ENTRIES = 50;     // 종류별 최대 개수(그림 한 장이 200~450KB)
+const MATCH_FETCH_CONCURRENCY = 10; // 처음 보는 경기를 동시에 받는 수(라이엇 호출 한도는 요청대기열.js 가 지킨다)
 const LAST_RESORT_MESSAGE = '전적을 불러오지 못했어요. 잠시 후 다시 해 주세요.';
 
 function rankOf(entries, queueType) {

@@ -3,7 +3,7 @@
 const fs = require('fs');
 const { writeJsonIfChanged } = require('../공통/저장');
 
-function createMatchStore({ file, keep = 100, maxPlayers = 60 }) {
+function createMatchStore({ file, keep = 100, maxPlayers = 200 }) {
   let data = {}; // { [puuid]: { [matchId]: compact } }
   let dirty = false; // 마지막 저장 뒤 바뀌었나(자동 저장이 큰 JSON 을 매번 직렬화하지 않게)
 
@@ -34,7 +34,7 @@ function createMatchStore({ file, keep = 100, maxPlayers = 60 }) {
     if (ids.length > keep) {
       ids.sort((x, y) => mine[y].ts - mine[x].ts).slice(keep).forEach(id => delete mine[id]);
     }
-    // 사람 수에도 상한을 둔다(닉네임 조회가 쌓여 서버 메모리를 먹지 않게): 가장 오래 안 쓴 사람(가장 최근 경기가 제일 오래된 사람)부터 지운다
+    // 사람 수에도 상한을 둔다(바뀔 때마다 파일을 통째로 다시 쓰므로 끝없이 커지지 않게): 가장 오래 안 쓴 사람(가장 최근 경기가 제일 오래된 사람)부터 지운다
     const players = Object.keys(data);
     if (players.length > maxPlayers) {
       const newest = id => Math.max(0, ...Object.values(data[id]).map(m => m.ts));

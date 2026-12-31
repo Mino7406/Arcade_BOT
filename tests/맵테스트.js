@@ -69,7 +69,6 @@ for (const game of ['valorant', 'overwatch']) {
   assert.deepStrictEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [720, 405], '프레임 크기');
   assert.ok(!png.equals(reel.frame('overwatch', a.strip, a.offsets[3])), '위치가 다르면 그림도 달라야 함');
   assert.ok(png.length < 2 * 1024 * 1024, '프레임이 2MB 를 넘음');
-  reel.clearReelCache();
   assert.ok(a.strip.join() !== b.strip.join(), '뽑을 때마다 카드 순서가 달라야 함(랜덤)');
 }
 // 이름이 박힌 결과 이미지(scripts/맵결과이미지.py 로 만든다): 모든 맵에 있고 400KB 이하

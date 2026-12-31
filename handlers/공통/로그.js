@@ -46,7 +46,6 @@ function purgeExcluded() {
 // 파일 편집기(2MB 초과 파일은 못 엶)에서 열 수 없게 됐고, 클릭마다 2MB를 통째로 다시 쓰는 부담도 컸다.
 // 지금은 오늘 파일만 메모리에 들고 그 파일만 다시 쓴다. 파일 안에서는 최신 기록이 맨 위(내림차순).
 const LOG_DIR = path.join(__dirname, '..', '..', 'DB', 'log');
-const LEGACY_PATH = path.join(__dirname, '..', '..', 'DB', 'log.json'); // 예전 단일 파일 — 처음 한 번 날짜별로 옮기고 지운다
 fs.mkdirSync(LOG_DIR, { recursive: true });
 
 // 하루 기록이 이만큼을 넘으면 같은 날짜의 다음 파일(2026-11-12_2.json, _3 …)로 이어 쓴다.
@@ -65,7 +64,6 @@ function nowKstStr() {
   return `${YYYY}-${MM}-${DD} ${HH}:${mm}:${ss}`;
 }
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FILE_RE = /^(\d{4}-\d{2}-\d{2})(?:_(\d+))?\.json$/;
 const partPath = (date, part) => path.join(LOG_DIR, part > 1 ? `${date}_${part}.json` : `${date}.json`);
 const serialize = (arr) => JSON.stringify(arr, null, 2); // 사람이 읽는 감사 로그라 pretty-print 유지
@@ -98,37 +96,6 @@ function writeAtomicSync(file, arr, tmpSuffix = '.tmp') {
 function writeTextAtomicSync(file, text, tmpSuffix = '.tmp') {
   fs.writeFileSync(file + tmpSuffix, text, 'utf8');
   fs.renameSync(file + tmpSuffix, file);
-}
-
-// 오래된 순으로 정렬된 하루치 기록을 PART_MAX씩 끊어 날짜 파일(들)로 쓴다. 각 파일 안은 최신이 위.
-function writeDayParts(date, entriesAsc) {
-  for (let i = 0; i * PART_MAX < entriesAsc.length; i++) {
-    writeAtomicSync(partPath(date, i + 1), entriesAsc.slice(i * PART_MAX, (i + 1) * PART_MAX).reverse());
-  }
-}
-
-// 예전 DB/log.json을 날짜별 파일로 옮긴다. 다 옮긴 뒤에만 지우므로, 도중에 꺼지면 다음 시작 때
-// 처음부터 다시 옮긴다(그 사이 반쯤 써진 날짜 파일은 지우고 새로 씀 — 옛 파일이 원본이라 겹치지 않게).
-function migrateLegacy() {
-  if (!fs.existsSync(LEGACY_PATH)) return;
-  const old = readArray(LEGACY_PATH);
-  // 옛 파일은 최신→오래된 순(아주 옛날 형식은 반대). 시각 오름차순으로 맞춘다(같은 초는 원래 순서 유지).
-  if (old.length >= 2 && String(old[0]?.시각) > String(old[old.length - 1]?.시각)) old.reverse();
-  old.sort((a, b) => String(a?.시각).localeCompare(String(b?.시각)));
-  const byDate = new Map();
-  for (const e of old) {
-    const date = String(e?.시각 ?? '').slice(0, 10);
-    if (!DATE_RE.test(date)) continue;
-    if (!byDate.has(date)) byDate.set(date, []);
-    byDate.get(date).push(e);
-  }
-  const existing = listLogFiles();
-  for (const [date, entries] of byDate) {
-    for (const f of existing) if (f.date === date) fs.unlinkSync(path.join(LOG_DIR, f.name));
-    writeDayParts(date, entries);
-  }
-  fs.unlinkSync(LEGACY_PATH);
-  console.log(`로그 이전: DB/log.json ${old.length}개 → DB/log/ 날짜별 ${byDate.size}개 날짜`);
 }
 
 // 지금 쓰고 있는 날짜 파일 하나만 메모리에 둔다: { date, part, count(기록 수), body(직렬화된 본문, 최신이 맨 앞) }.
@@ -212,7 +179,6 @@ function writeEntry(entry) {
   if (isExcludedEntry(entry)) return; // 제외 유저(config.LOG_EXCLUDE_IDS)는 남기지 않는다
   if (!initialized) {
     initialized = true;
-    try { migrateLegacy(); } catch (err) { console.error('예전 로그(DB/log.json) 이전 실패:', err); }
     try { purgeExcluded(); } catch (err) { console.error('제외 유저 로그 정리 실패:', err); }
   }
   const date = String(entry.시각).slice(0, 10);

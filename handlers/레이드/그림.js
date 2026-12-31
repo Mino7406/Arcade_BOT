@@ -25,32 +25,17 @@ const C = {
 const FONT_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
 const FONT_FILES = { regular: 'NanumGothic-Regular.ttf', bold: 'NanumGothic-Bold.ttf' };
 
-// 서버(256MB)에서 그림이 메모리를 얼마나 쓰는지 확인하기 위한 콘솔 기록. 로드 전후와
-// 처음 몇 장·이후 10장마다 RSS와 그리는 시간을 남긴다.
-const rssMb = () => Math.round(process.memoryUsage().rss / 1048576);
-let renderCount = 0;
-let warming = false; // 미리 데우기 중에 그린 그림은 기록하지 않는다
-function logRender(scene, drawMs, pngMs, bytes) {
-  if (warming) return;
-  renderCount++;
-  if (renderCount > 3 && renderCount % 10 !== 0) return;
-  console.warn(`🎨 레이드 그림 #${renderCount}(${scene}) 그리기 ${drawMs.toFixed(0)}ms + 압축 ${pngMs.toFixed(0)}ms · ${Math.round(bytes / 1024)}KB · RSS ${rssMb()}MB`);
-}
-
 let fonts = null;
 let painter = null;
 let unavailable = false; // 한 번 실패하면 다시 시도하지 않는다
 function load() {
   if (painter || unavailable) return painter;
-  const before = rssMb();
-  const startedAt = Date.now();
   try {
     fonts = {
       regular: loadFont(path.join(FONT_DIR, FONT_FILES.regular)),
       bold: loadFont(path.join(FONT_DIR, FONT_FILES.bold)),
     };
     painter = new Painter(W, H, RENDER_SCALE);
-    console.warn(`🎨 레이드 그림 엔진 로드 — RSS ${before}→${rssMb()}MB, ${Date.now() - startedAt}ms`);
   } catch (err) {
     unavailable = true;
     console.error('레이드 그림 기능을 쓸 수 없어 글자 화면으로 대신합니다:', err.message);
@@ -1547,16 +1532,12 @@ async function render(scene, draw, monster = null) {
   if (corrupt) { Object.assign(C, CORRUPT().CORRUPT_C); RIBBON.pending.fill = '#b81c2a'; themeKey = ':corrupt'; }
   if (alatTheme) { Object.assign(C, ALAT().ALAT_C); RIBBON.pending.fill = '#a8662c'; themeKey = ':alat'; }
   try {
-    const t0 = process.hrtime.bigint();
     skillCtx = null; rageGlitch = false; alatThemeEl = null; alatCalm = false;
     draw();
     if (corrupt && skillCtx && SKILL_FX.includes(skillCtx.fx)) CORRUPT().skillGlitch(skillCtx, (skillCtx.fx.length * 977 + 13) >>> 0);
     if (corrupt) CORRUPT().corruptPost(scene, scene.length * 31 + 7 + (rageGlitch ? rageGlitch * 53 : 0), !!rageGlitch); // 분노는 턴마다 깨진 모양이 달라진다
     if (alatTheme && scene !== '모집' && !alatCalm) ALAT().alatPost(scene, alatThemeEl ?? 'none', !!alatThemeRage); // 속성이 없는 결과 화면은 무속성 테두리, 대기 로비(모집)는 테두리 효과 없음
-    const t1 = process.hrtime.bigint();
-    const png = painter.png();
-    logRender(scene, Number(t1 - t0) / 1e6, Number(process.hrtime.bigint() - t1) / 1e6, png.length);
-    return png;
+    return painter.png();
   } catch (err) {
     console.error(`레이드 ${scene} 그림 실패:`, err);
     return null;
@@ -2264,9 +2245,9 @@ function warmUpLabels(monsters) {
   // 마지막으로 장면마다 한 장씩 실제로 그려 본다. 배경·글자 모양만 데워 두니 서버에서 첫 모집 그림이 여전히
   // 그리기 412ms + 압축 298ms(이벤트 루프 지연 826ms)였다 — 글자·픽셀 붙이기와 PNG 만들기 반복문이 처음 돌 때
   // 느린 탓이라, 봇이 한가한 시작 직후에 한 번씩 돌려 둔다. 결과 그림은 버리고 콘솔 기록도 남기지 않는다.
-  for (const scene of sampleScenes(monsters[0])) jobs.push(() => { warming = true; try { scene(); } finally { warming = false; } });
+  for (const scene of sampleScenes(monsters[0])) jobs.push(scene);
   const alatM = monsters.find(mm => mm.alat); // 에스카톤 방출·식음·여운은 처음 계산이 1초 넘게 걸려, 전투 중에 처음 나오면 다음 단계가 밀리므로 시작할 때 미리 계산해 둔다(저장된 칸 목록으로 이후엔 빠르다)
-  if (alatM) for (const st of [1, 2, 3]) jobs.push(() => { warming = true; try { ALAT().escWarmScene(alatM, st); } finally { warming = false; } });
+  if (alatM) for (const st of [1, 2, 3]) jobs.push(() => ALAT().escWarmScene(alatM, st));
   return jobs;
 }
 
@@ -2295,7 +2276,7 @@ function warmUp(monsters) {
   const step = () => {
     const job = jobs.shift();
     if (!job) {
-      console.warn(`🎨 레이드 그림 미리 데우기 완료 — ${Date.now() - startedAt}ms(잘게 나눠 실행) · RSS ${rssMb()}MB`);
+      console.warn(`🎨 레이드 그림 미리 데우기 완료 — ${Date.now() - startedAt}ms(잘게 나눠 실행)`);
       return;
     }
     try { job(); } catch (err) { console.error('레이드 그림 미리 데우기 실패:', err); return; }
@@ -2356,12 +2337,4 @@ const NO_MINIONS = { drawMinions: () => false };
 let minionsArt = null;
 function MINIONS() { if (minionsArt) return minionsArt; const make = findMonsterExport('연출', 'minions'); return make ? (minionsArt = make(MINIONS_SCOPE)) : NO_MINIONS; }
 
-// 레이드가 모두 끝난 뒤 그 레이드에서만 쓰던 그림 캐시를 비운다(메모리 절약 — 다음에 필요하면 처음처럼 다시 만든다).
-// 테마(오염·알바트리온) 배경은 몬스터가 바뀌면 다시 안 쓰고, 에스카톤 칸 목록(pixCache)은 장면당 수백 KB라 들고 있을 이유가 없다.
-// 기본 배경(테마 없음)은 모든 레이드가 함께 쓰므로 남긴다.
-function releaseRaidArtCaches() {
-  pixCache.clear();
-  for (const key of [...backgrounds.keys()]) if (key.includes(':')) backgrounds.delete(key);
-}
-
-module.exports = { renderRecruit, renderBattle, renderEnd, warmUp, releaseRaidArtCaches };
+module.exports = { renderRecruit, renderBattle, renderEnd, warmUp };
