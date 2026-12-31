@@ -57,7 +57,7 @@ function buildWeeklyView({ week, since, users }, names, { end = weekly.weekStart
 }
 
 // ── 프로필 사진 ── 그림을 그리는 동안만 임시 폴더에 둔다. 못 받은 사람은 첫 글자로 나온다.
-const PHOTO = { extension: 'png', forceStatic: true, size: 256 };
+const photoOpt = big => ({ extension: 'png', forceStatic: true, size: big ? 512 : 128 }); // 1·2·3위는 카드에 크게 들어간다
 async function download(url, file) {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS) });
@@ -75,7 +75,7 @@ async function draw(guild, view) {
     dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'arcade-weekly-')); // 폴더 이름이 매번 달라 지난번 사진이 캐시에서 나오지 않는다
     const people = [...view.top, ...view.awards.filter(a => a.id)];
     const members = people.length ? await guild.members.fetch({ user: [...new Set(people.map(p => p.id))] }).catch(() => null) : null;
-    const photos = new Map(await Promise.all([...(members ?? [])].map(async ([id, m]) => [id, m.displayAvatarURL ? await download(m.displayAvatarURL(PHOTO), path.join(dir, `${id}.png`)) : null])));
+    const photos = new Map(await Promise.all([...(members ?? [])].map(async ([id, m]) => [id, m.displayAvatarURL ? await download(m.displayAvatarURL(photoOpt(view.top.some(t => t.id === id))), path.join(dir, `${id}.png`)) : null])));
     for (const p of people) p.photo = photos.get(p.id) ?? null;
   } catch (err) {
     console.error('주간 결산 사진 준비 실패(사진 없이 그림):', err);

@@ -25,6 +25,12 @@ function rgb(hex) {
   return c;
 }
 
+// 색 목록을 고르게 늘어놓은 그러데이션에서 자리 t(0~1)의 색
+function colorAt(stops, t) {
+  const v = Math.max(0, Math.min(1, t)) * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(v)), a = stops[i], b = stops[i + 1];
+  return a.map((x, n) => x + (b[n] - x) * (v - i));
+}
+
 // ── 폰트 ───────────────────────────────────────────────────────
 // lowMemory: 글자 모양을 전부 미리 읽지 않고 쓸 때 읽는다(전체 파싱이면 폰트 하나에 힙 +28MB).
 // 나눔고딕 파일에서 처져 있는 영문과 올려 줄 높이(글자 크기 1000 기준). 옆 글자와 같은 줄에 놓이게 한다.
@@ -352,7 +358,7 @@ class Painter {
     return advanceOf(font, cleanText(font, s), size);
   }
 
-  // y는 글자 줄의 세로 가운데. maxWidth를 넘으면 글자 크기를 줄여 맞춘다.
+  // y는 글자 줄의 세로 가운데. maxWidth를 넘으면 글자 크기를 줄여 맞춘다. color 가 색 목록이면 위에서 아래로 이어지는 그러데이션.
   text(font, s, x, y, { size = 16, color = '#ffffff', align = 'center', maxWidth, alpha = 1 } = {}) {
     const str = cleanText(font, s);
     if (!str) return;
@@ -367,10 +373,11 @@ class Painter {
     const left = align === 'center'
       ? Math.round(x * k - (m.x0 + (m.w - 1) / 2))
       : Math.round((align === 'right' ? x - w : x) * k);
-    const c = rgb(color);
+    const stops = Array.isArray(color) ? color.map(rgb) : null, solid = stops ? null : rgb(color), cap = size * k * 0.72; // cap: 기준선에서 큰 글자 꼭대기까지
     for (let my = 0; my < m.h; my++) {
       const py = baseline + m.y0 + my;
       if (py < 0 || py >= this.h) continue;
+      const c = solid ?? colorAt(stops, (m.y0 + my + cap) / cap);
       for (let mx = 0; mx < m.w; mx++) {
         const a = m.data[my * m.w + mx];
         if (!a) continue;

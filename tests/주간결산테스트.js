@@ -36,7 +36,7 @@ const textOf = p => JSON.stringify(p.components.map(c => c.toJSON()));
   const G = 'G1';
   applyXp(G, 'a', 700); applyXp(G, 'a', 50, "완료 보너스(주최자) '내전'"); applyXp(G, 'a', 100, '오목 내기 승리'); applyXp(G, 'a', 20, '끝말잇기 봇전 승리');
   applyXp(G, 'b', 300); applyXp(G, 'b', -100, '오목 내기 패배'); applyXp(G, 'b', 900, '룰렛 (베팅 10)'); applyXp(G, 'c', 60, "퀴즈 정답 '정답'"); applyXp(G, 'c', 200, "레이드 토벌 '슬라임' (MVP)");
-  applyXp(G, 'd', -40, '룰렛 (베팅 40)'); applyXp(G, 'e', 30); applyXp(G, 'f', 10); applyXp(G, 'gone', 99999);
+  applyXp(G, 'd', -40, '룰렛 (베팅 40)'); for (const w of ['하나', '둘']) applyXp(G, 'e', 15, `퀴즈 정답 '${w}'`); applyXp(G, 'f', 10); applyXp(G, 'gone', 99999);
   for (let i = 0; i < 135; i++) weekly.recordVoice(G, 'c');
   const { users } = weekly.guildWeek(G);
   assert.deepStrictEqual(users.a, { xp: 870, levels: 4, match: 1, win: 2 });
@@ -61,7 +61,7 @@ const textOf = p => JSON.stringify(p.components.map(c => c.toJSON()));
   assert.ok(json.includes('12월 31일 ~ 1월 3일') && json.includes('6명 참여'), '중간에 시작한 첫 주는 시작한 날부터, 나간 사람은 뺀다');
   assert.deepStrictEqual(sent[0].allowedMentions, { parse: [] });
   assert.ok(sent[0].files[0].attachment.length > 10_000);
-  assert.deepStrictEqual([...new Set(asked)].sort(), ['a', 'b', 'c'].map(u => `https://example.test/${u}.png?size=256`), '그림에 나오는 사람 사진만 받는다');
+  assert.deepStrictEqual([...new Set(asked)].sort(), [['a', 512], ['b', 512], ['c', 512], ['e', 128]].map(([u, size]) => `https://example.test/${u}.png?size=${size}`), '그림에 나오는 사람 사진만, 1·2·3위는 크게 받는다');
   assert.deepStrictEqual(leftovers(), [], '받은 사진은 그린 뒤 지운다');
   assert.deepStrictEqual(weekly.guildWeek(G).users, {}, '새 주는 빈 채로');
 

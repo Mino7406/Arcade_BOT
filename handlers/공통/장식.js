@@ -9,6 +9,8 @@ const W = 1120, H = 712, SCALE = 0.8;
 const FONT_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
 const INK = { bg: '#0a0d14', text: '#ffffff', label: '#b4bdcf', dim: '#8892a6', gold: '#ffd873', up: '#86e6b0' };
 const METAL = { gold: '#e8b84a', silver: '#aeb9cc', bronze: '#c98352' };
+// 숫자에 입히는 위→아래 그러데이션
+const GOLD = ['#fff1c2', '#ffd76a', '#f0ab35'], WHITE = ['#ffffff', '#f3f6fc', '#c5cee0'], STEEL = ['#97a2b8', '#7d889f', '#667189'];
 
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const mix = (a, b, t) => { const x = rgb(a), y = rgb(b); return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('')}`; };
@@ -111,8 +113,12 @@ function createDecor(p, fonts) {
     });
     const grid = grids[0].map((v, i) => {
       const n = Math.floor(i / 3), u = (n % cols) / (cols - 1), t = Math.floor(n / cols) / (rows - 1), m = grids[1] ? smooth((u - 0.34) / 0.32) : 0;
-      return (v * (1 - m) + (grids[1]?.[i] ?? 0) * m) * dim(u, t) + 7;
+      return (v * (1 - m) + (grids[1]?.[i] ?? 0) * m) * dim(u, t);
     });
+    for (let i = 0; i < grid.length; i += 3) { // 흐리게 하면 탁해지므로 색을 다시 진하게
+      const gray = grid[i] * 0.3 + grid[i + 1] * 0.59 + grid[i + 2] * 0.11;
+      for (let c = 0; c < 3; c++) grid[i + c] = Math.max(0, gray + (grid[i + c] - gray) * 1.5) + 7;
+    }
     for (let y = 0; y < p.h; y++) {
       const v = y / (p.h - 1) * (rows - 1), j = Math.min(rows - 2, Math.floor(v)), ty = v - j;
       for (let x = 0; x < p.w; x++) {
@@ -122,16 +128,46 @@ function createDecor(p, fonts) {
     }
   }
 
+  // ── 빛 ──
+  // (cx, cy) 에서 퍼져 나가는 부드러운 빛줄기
+  function rays(cx, cy, reach, color, alpha, count = 11) {
+    const out = [...rgb(color), 0];
+    p.shade([[0, 0, W, 0, W, H, 0, H]], (px, py) => {
+      const dx = px / p.s - cx, dy = py / p.s - cy, r = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+      const beam = 0.5 + 0.5 * Math.sin(a * count + 0.9) * Math.cos(a * 3 + 0.4);
+      out[3] = r >= reach ? 0 : alpha * beam * beam * (1 - r / reach) ** 1.4 * smooth(r / 60);
+      return out;
+    });
+  }
+  // 네 갈래로 반짝이는 별
+  function sparkle(cx, cy, r, color) {
+    glow(cx - r * 0.2, cy - r * 0.2, r * 0.4, r * 0.4, r * 0.2, r * 1.3, color, 0.5);
+    p.poly(Array.from({ length: 8 }, (_, i) => { const a = i * Math.PI / 4, d = i % 2 ? r * 0.16 : r; return [cx + Math.sin(a) * d, cy - Math.cos(a) * d]; }).flat(), mix(color, '#ffffff', 0.55));
+  }
+  // 양 끝이 사라지는 가로 띠. peak: 가장 진한 자리(0~1). h 를 2px 로 주면 줄이 된다
+  function streak(x, y, w, h, color, alpha, peak = 0.5) {
+    const out = [...rgb(color), 0], y0 = Math.round(y * p.s) / p.s, h0 = Math.max(1, Math.round(h * p.s)) / p.s; // 줄마다 굵기가 같게 픽셀에 맞춘다
+    p.shade([[x, y0, x + w, y0, x + w, y0 + h0, x, y0 + h0]], px => {
+      const t = ((px + 0.5) / p.s - x) / w;
+      out[3] = alpha * smooth(t < peak ? t / peak : (1 - t) / (1 - peak));
+      return out;
+    });
+  }
+
   // ── 부품 ──
   function crown(cx, cy, s) {
     const shape = [-1, 0.72, -1, -0.42, -0.48, 0.12, 0, -0.74, 0.48, 0.12, 1, -0.42, 1, 0.72].map((n, i) => (i % 2 ? cy : cx) + n * s);
     grad([shape], [[0, '#ffe5a8'], [1, '#e0ab45']], cy - s, cy + s * 0.8);
     for (const [x, y] of [[-1, -0.5], [0, -0.84], [1, -0.5]]) p.circle(cx + x * s, cy + y * s, s * 0.17, '#ffe09a');
   }
-  function medal(cx, cy, r, n, color) {
+  // 금속 고리를 두른 동그란 판. face: 안쪽 색(위, 아래)
+  function plate(cx, cy, r, color, face, ring = 4) {
     glow(cx - r, cy - r, 2 * r, 2 * r, r, 14, '#000000', 0.55, 3);
     grad([disc(cx, cy, r)], metal(color), (cx + cy) / 2 - r * 0.7, (cx + cy) / 2 + r * 0.7, true);
-    grad([disc(cx, cy, r - 4)], [[0, mix(color, '#ffffff', 0.25)], [1, mix(color, '#000000', 0.2)]], cy - r, cy + r);
+    grad([disc(cx, cy, r - ring)], [[0, face[0]], [1, face[1]]], cy - r, cy + r);
+  }
+  function medal(cx, cy, r, n, color) {
+    plate(cx, cy, r, color, [mix(color, '#ffffff', 0.25), mix(color, '#000000', 0.2)]);
     text(n, cx, cy, { size: r * 1.15, color: '#20160a' });
   }
   // 동그란 사진. 사진이 없으면 이름 첫 글자
@@ -151,6 +187,7 @@ function createDecor(p, fonts) {
     grad(shape, [[0, '#05070c', 0], [shade, '#05070c', 0], [shade + (1 - shade) * 0.56, '#05070c', 0.78], [1, '#05070c', 0.96]], y, y + h);
     frame(x, y, w, h, 20, 5, metal(first ? METAL.gold : color));
     frame(x + 9, y + 9, w - 18, h - 18, 12, 1.5, [[0, '#ffffff', 0.45], [0.5, '#ffffff', 0.08], [1, '#ffffff', 0.3]]);
+    grad([[x + w * 0.52, y + 5, x + w * 0.86, y + 5, x + w * 0.3, y + h * 0.62, x + 5, y + h * 0.62, x + 5, y + h * 0.56]], [[0, '#ffffff', 0.1], [1, '#ffffff', 0]], y, y + h * 0.6); // 비스듬히 비치는 빛
     if (first) { glow(mid - 14, y - 12, 28, 18, 9, 26, '#ffcf5c', 0.5); crown(mid, y - 6, 27); }
   }
   // 어두운 유리 같은 판
@@ -160,7 +197,7 @@ function createDecor(p, fonts) {
     frame(x, y, w, h, 22, 1.5, [[0, '#ffffff', 0.28], [0.5, '#ffffff', 0.06], [1, '#ffffff', 0.18]]);
   }
 
-  return { p, text, soft, width, fit, grad, glow, frame, picture, emblem, backdrop, crown, medal, portrait, card, glass };
+  return { p, text, soft, width, fit, grad, glow, frame, picture, emblem, backdrop, rays, sparkle, streak, crown, plate, medal, portrait, card, glass };
 }
 
 // draw(장식, view) 로 그림 한 장을 만드는 함수를 돌려준다. 폰트를 못 읽거나 그리다 실패하면 null(부른 쪽이 글자로 대신한다).
@@ -183,4 +220,4 @@ function decorRenderer(name, draw) {
   };
 }
 
-module.exports = { decorRenderer, W, H, INK, METAL, mix, smooth };
+module.exports = { decorRenderer, W, H, INK, METAL, GOLD, WHITE, STEEL, mix, smooth };

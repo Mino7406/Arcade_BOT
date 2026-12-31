@@ -3,7 +3,7 @@
 // 한 사람: {
 //   name, tier, emblem, circle(엠블럼 대신 동그란 얼굴),
 //   hero: { key, file, opt, big }     가장 많이 한 캐릭터. file 은 큰 그림을 받기 전까지 쓸 작은 그림, big 은 큰 그림을 놓는 법
-//     { size: 그림 폭이 카드 폭의 몇 배, focus: 그림에서 카드의 at 자리에 올 지점('head' 면 전신 그림의 머리), fade: 아래쪽이 지워지는 구간 }
+//     { size: 그림 폭이 카드 폭의 몇 배, focus: 그림에서 카드의 at 자리에 올 지점('head' 면 전신 그림의 머리, 'top' 이면 그림이 시작하는 줄), fade: 아래쪽이 지워지는 구간 }
 //   stats: [{ label, value, text, low(낮을수록 좋음) }] 다섯
 // }
 const path = require('path');
@@ -44,7 +44,7 @@ const GAMES = {
   er: {
     source: '데이터: 이터널 리턴 공식 API · 그림: dak.gg · Nimble Neuron이 보증하지 않음', games: v => v.summary.games,
     side(v) {
-      const s = v.summary, icons = v.icons, art = { size: 1.6, focus: [0.5, 0.42], at: [0.5, 0.4], fade: [0.62, 0.9] };
+      const s = v.summary, icons = v.icons, art = { size: 1.62, focus: 'top', at: [0.5, 0], fade: [0.6, 0.88] };
       return {
         name: v.player.name, tier: v.tier.text.split(' · ')[0], emblem: icons.tier,
         hero: { key: v.heroArt ?? v.hero, file: icons.arts?.[v.hero], opt: art, big: art },
