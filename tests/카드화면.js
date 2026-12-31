@@ -434,7 +434,7 @@ async function buildScreens() {
       const sides = [['Mino', 9], ['Yunsoo', 6]].map(([name, wins], n) => ({ name, solo: { tier: n ? 'GOLD' : 'EMERALD', rank: 'II', lp: 40, wins: 60, losses: 50 }, flex: null, icons: {}, names: {}, summary: summarize(sampleMatches.concat(sampleMatches).map((m, i) => ({ ...m, win: i < wins, k: m.k + n }))) }));
       const { buildCompare } = req('handlers/전적/비교.js');
       const shots = [];
-      const vs = createRecordHandlers({ canUse: () => true, canUseHere: () => true, setLinked() {}, save() {}, getLinked: id => ({ lol: { name: id, tag: 'KR1', puuid: id } }), lol: { lookup: async t => ({ ok: true, png: lolPng, text: 'x', puuid: t.puuid, view: sides[t.puuid === '1' ? 0 : 1] }) }, compare: async v => req('handlers/전적/비교그림.js').renderCompare(v) });
+      const vs = createRecordHandlers({ canUse: () => true, canUseHere: () => true, setLinked() {}, save() {}, getLinked: id => ({ lol: { name: id, tag: 'KR1', puuid: id } }), lol: { lookup: async t => ({ ok: true, png: lolPng, text: 'x', puuid: t.puuid, view: sides[t.puuid === '1' ? 0 : 1] }) }, compare: async v => req('handlers/전적/비교그림.js').renderCompare(v), compareSpin: async () => null }); // 움직이는 그림이 끝난 뒤의 모습
       await vs.handleRecordSelect({ ...shotBase, customId: 'record:vs_pick', values: ['2'], update: async p => shots.push(p) });
       await vs.handleRecordButton({ ...shotBase, customId: 'record:vs:lol:1:2', channel: { send: async p => shots.push(p) } });
       if (!buildCompare('lol', ...sides).sides || shots.length !== 2) throw new Error('전적 비교 화면을 만들지 못함');
