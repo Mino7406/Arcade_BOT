@@ -1381,7 +1381,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     await home.openAdminHome(s);
     const msg = s._reply;
     assert(msg, '/관리 홈이 안 뜸');
-    for (const cid of ['admin:home', 'admin:patch:toggle', 'admin:patch:check', 'admin:patch:test', 'admin:quiz', 'admin:home', 'admin:db', 'admin:db:page:0', 'admin:home', 'admin:panels', 'admin:home', 'admin:channel', 'panel:menu:admin', 'admin:home']) {
+    for (const cid of ['admin:home', 'admin:patch:toggle', 'admin:patch:check', 'admin:patch:test', 'admin:quiz', 'admin:home', 'admin:db', 'admin:db:page:0', 'admin:db:up', 'admin:db:undo', 'admin:db:apply', 'admin:home', 'admin:panels', 'admin:home', 'admin:channel', 'panel:menu:admin', 'admin:home']) {
       const it = mkInteraction({ user: ADMIN, customId: cid, message: msg });
       if (cid.startsWith('panel:')) await panel.handlePanelButton(it);
       else await home.handleAdminButton(it);

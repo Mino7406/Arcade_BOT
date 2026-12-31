@@ -1,15 +1,18 @@
-// /관리 → DB 관리 — 저장 파일(DB/*.json)과 로그(DB/log/날짜.json)를 디스코드에서 바로 받는 화면.
-// 서버에 접속하지 않고도 파일을 꺼낼 수 있게 한다. 받기 직전에 지금 상태를 저장하므로 파일은 항상 최신이다.
+// /관리 → DB 관리 — 저장 파일(DB/*.json)과 로그(DB/log/날짜.json)를 디스코드에서 바로 받고, 저장 파일을 올려서 갈아끼우는 화면.
+// 서버에 접속하지 않고도 파일을 꺼내고 바꿀 수 있게 한다. 받기 직전에 지금 상태를 저장하므로 파일은 항상 최신이다.
+// 갈아끼우기: 파일 올리기(모달) → 검사 결과와 확인 → 봇을 다시 켜면서 바뀐다(공통/DB교체.js).
 // 퀴즈 정답·연결한 게임 계정이 들어 있어 소유자(config.js 의 OWNER_IDS)만 쓸 수 있고, 파일은 누른 사람에게만 보인다.
 // 토큰·API 키가 든 env 는 DB/ 밖에 있어 여기에 나오지 않는다.
 
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, MessageFlags, StringSelectMenuBuilder } = require('discord.js');
+const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, FileUploadBuilder, LabelBuilder, MessageFlags, ModalBuilder, StringSelectMenuBuilder } = require('discord.js');
 const { OWNER_IDS } = require('../../config');
 const { menu, notice } = require('../공통/카드');
 const { saveNow } = require('../공통/저장');
+const swap = require('../공통/DB교체');
+const { LABELS, knownName, checkFile } = require('../공통/DB파일');
 const { flushLogs, listLogFiles, logAction } = require('../공통/로그');
 const { backRow } = require('./홈');
 
@@ -20,32 +23,8 @@ const FILES_PER_MESSAGE = 10;         // 디스코드 메시지 하나에 붙일
 const MESSAGE_MAX = 8 * 1024 * 1024;  // 메시지 하나에 모아 보낼 크기(한꺼번에 읽어 메모리가 튀지 않게). 이보다 큰 파일은 혼자 보낸다
 const FILE_MAX = 20 * 1024 * 1024;    // 요청 하나는 25MiB 까지라 여유를 둔다
 const DEFAULT_FILE_MAX = 10 * 1024 * 1024;
+const UPLOAD_MAX = 50 * 1024 * 1024;  // 올린 파일 하나를 메모리에 받을 크기
 
-// 메뉴에 보일 이름(보이는 순서). 여기 없는 파일은 파일 이름 그대로 뒤에 붙는다.
-const LABELS = {
-  'levels.json': '레벨 · XP',
-  'tier.json': '티어',
-  'N-M.json': '진행 중인 내전 · 모집',
-  'match-recovery.json': '삭제한 내전 · 모집 기록',
-  'riot-accounts.json': '전적 — 연결한 계정',
-  'riot-matches.json': '전적 — 받아 둔 경기',
-  'riot-owners.json': '전적 — 이미지 띄운 사람',
-  'raid.json': '레이드 일정 · 진행 상태',
-  'hacktool.json': '해킹 툴 보유량',
-  'gateway.json': '블랙월 게이트웨이 보유량',
-  'reroll.json': '역린 보유량',
-  'roulette.json': '룰렛 플레이 기록',
-  'botmatch-xp.json': '봇전 하루 보상 누적',
-  'xp-state.json': 'XP 스위치 · 지급 정지',
-  'quiz.json': '퀴즈(정답 포함)',
-  'patchnote.json': '소식 — 이미 알린 글',
-  'dm-pref.json': 'DM 알림을 끈 유저',
-  'panels.json': '게시한 패널 위치',
-  'cobblemon_panels.json': '코블몬 패널 위치',
-  'realm_roster.json': '렐름 승인 명단',
-  'voiceRooms.json': '임시 음성채널',
-  'test.tier.json': '티어(테스트 인원)',
-};
 const HIDDEN = new Set(['heartbeat.json']); // 종료 원인 기록용 임시 상태 — 다른 서버로 옮기면 오히려 잘못된 종료 기록이 남는다
 
 const sizeText = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
@@ -84,6 +63,16 @@ function selectRow(customId, placeholder, files) {
   );
 }
 
+// 마지막 갈아끼우기가 어떻게 됐는지 한 줄
+function swapText() {
+  const r = swap.last();
+  if (!r) return '받은 파일을 고쳐서 올리면 지금 데이터와 바꿔요';
+  const what = `${r.names.map(n => `\`${n}\``).join(', ')} · <t:${Math.floor(r.at / 1000)}:R>`;
+  if (r.state === 'done') return `✅ ${what} 갈아끼웠어요`;
+  if (r.state === 'restored') return `⚠️ ${what} 올린 파일로는 봇이 켜지지 않아 원래 파일로 되돌렸어요`;
+  return `⏳ ${what} 봇이 다시 켜지면 바뀌어요`;
+}
+
 // page: 로그 메뉴의 쪽(0부터). note: 방금 한 조작의 결과 한 줄.
 function buildDbPanel({ page = 0, note } = {}) {
   const data = listDataFiles();
@@ -95,7 +84,7 @@ function buildDbPanel({ page = 0, note } = {}) {
 
   return menu({
     header: '🗄️ DB 관리',
-    sub: `고른 파일을 JSON으로 받아요 · 한 번에 ${FILES_PER_MESSAGE}개까지 · 나에게만 보여요`,
+    sub: `저장 파일을 JSON으로 받거나 올려서 바꿔요 · 한 번에 ${FILES_PER_MESSAGE}개까지 · 나에게만 보여요`,
     note,
     blocks: [
       {
@@ -103,6 +92,13 @@ function buildDbPanel({ page = 0, note } = {}) {
         button: data.length ? new ButtonBuilder().setCustomId('admin:db:all').setLabel('전부 받기').setEmoji('📦').setStyle(ButtonStyle.Success) : undefined,
       },
       data.length ? { rows: selectRow('admin:db:data', '받을 데이터 파일 고르기', data.slice(0, PER_PAGE)) } : null,
+      { text: `### 🔁 갈아끼우기\n${swapText()}` },
+      {
+        rows: new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('admin:db:up').setLabel('파일 올리기').setEmoji('⬆️').setStyle(ButtonStyle.Primary),
+          ...(swap.last()?.state === 'done' ? [new ButtonBuilder().setCustomId('admin:db:undo').setLabel('되돌리기').setEmoji('↩️').setStyle(ButtonStyle.Secondary)] : []),
+        ),
+      },
       { text: `### 📜 로그\n${logs.length ? `파일 ${logs.length}개 · ${total(logs)}${pages > 1 ? ` · ${at + 1}/${pages}쪽` : ''}` : '저장된 로그가 없어요'}` },
       logs.length ? { rows: selectRow(`admin:db:log:${at}`, '받을 로그 날짜 고르기', logs.slice(at * PER_PAGE, (at + 1) * PER_PAGE)) } : null,
       pages > 1 ? { rows: new ActionRowBuilder().addComponents(pageButton(at - 1, '◀ 최근'), pageButton(at + 1, '이전 ▶')) } : null,
@@ -118,9 +114,19 @@ async function denyUnlessOwner(interaction) {
 }
 
 // 'admin:db'(열기) · 'admin:db:page:<쪽>' · 'admin:db:all'(데이터 전부 받기 — 서버를 옮길 때)
+// 'admin:db:up'(올리기 창) · 'admin:db:undo'(되돌리기 확인) · 'admin:db:apply'(확인한 파일로 바꾸기)
 async function handleDbButton(interaction) {
   if (await denyUnlessOwner(interaction)) return;
-  if (interaction.customId === 'admin:db:all') { await sendFiles(interaction, { kind: 'data' }); return; }
+  const action = interaction.customId.split(':')[2];
+  if (action === 'all') { await sendFiles(interaction, { kind: 'data' }); return; }
+  if (action === 'up') { await interaction.showModal(buildUploadModal()); return; }
+  if (action === 'apply') { await applyUpload(interaction); return; }
+  pending = null; // 다른 화면으로 가면 올려 둔 파일은 잊는다
+  if (action === 'undo') {
+    pending = swap.originals();
+    await interaction.update(buildUploadPanel({ files: pending, title: '↩️ 마지막으로 바꾸기 전 파일로 되돌리기' }));
+    return;
+  }
   await interaction.update(buildDbPanel({ page: Number(interaction.customId.split(':')[3]) || 0 }));
 }
 
@@ -184,4 +190,81 @@ async function sendFiles(interaction, { kind, wanted, page = 0 }) {
   await interaction.editReply(buildDbPanel({ page, note }));
 }
 
-module.exports = { buildDbPanel, handleDbButton, handleDbSelect };
+// ── 올려서 갈아끼우기 ─────────────────────────────────────────
+let pending = null; // 검사를 통과해 확인을 기다리는 파일: [{ name, data }]
+
+function buildUploadModal() {
+  return new ModalBuilder().setCustomId('admin:db:up_modal').setTitle('DB 파일 올리기').addLabelComponents(
+    new LabelBuilder()
+      .setLabel('바꿀 데이터 파일(.json 또는 .json.gz)')
+      .setDescription('DB 관리에서 받은 파일과 이름이 같아야 해요. 로그는 올릴 수 없어요. 바로 바뀌지 않고 먼저 확인해요.')
+      .setFileUploadComponent(new FileUploadBuilder().setCustomId('files').setMinValues(1).setMaxValues(FILES_PER_MESSAGE)),
+  );
+}
+
+// 올린 파일 하나를 내려받아 검사한다: { name, data } 또는 { name, error }
+async function takeUpload(attachment) {
+  const name = knownName(attachment.name);
+  if (!name) return { name: attachment.name, error: '모르는 파일이에요(이름을 `levels.json`처럼 원래대로 맞춰 주세요)' };
+  if (attachment.size > UPLOAD_MAX) return { name, error: `너무 커요(${sizeText(attachment.size)})` };
+  try {
+    const res = await fetch(attachment.url, { signal: AbortSignal.timeout(60_000) });
+    if (!res.ok) return { name, error: `내려받지 못했어요(HTTP ${res.status})` };
+    return { name, ...checkFile(name, Buffer.from(await res.arrayBuffer())) };
+  } catch (err) {
+    return { name, error: `내려받지 못했어요(${err.cause?.code ?? err.message})` };
+  }
+}
+
+// 확인 화면: 파일마다 지금 크기 → 새 크기, 못 쓰는 파일은 이유
+function buildUploadPanel({ files, failed = [], title = '⬆️ 올린 파일 확인' }) {
+  const sizes = Object.fromEntries(listDataFiles().map(f => [f.name, f.size]));
+  const line = ({ name, data }) => {
+    const now = sizes[name];
+    const shrunk = now > 1024 && data.length < now / 2;
+    return `${shrunk ? '⚠️' : '✅'} **${LABELS[name]}** \`${name}\` — ${now === undefined ? '지금 없는 파일' : sizeText(now)} → ${sizeText(data.length)}${shrunk ? ' · **절반보다 작아져요. 맞는 파일인지 확인하세요**' : ''}`;
+  };
+  return menu({
+    header: title,
+    color: files.length ? 'warn' : 'err',
+    blocks: [
+      files.length ? files.map(line).join('\n') : '**쓸 수 있는 파일이 없어요.**',
+      failed.length ? failed.map(f => `❌ \`${f.name}\` — ${f.error}`).join('\n') : null,
+      files.length ? '-# 지금 데이터가 이 파일로 바뀌고, 원래 파일은 보관해요(되돌리기 가능). 봇이 1분쯤 꺼졌다 켜지고 하던 미니게임은 끊겨요.' : null,
+    ],
+    rows: [new ActionRowBuilder().addComponents(
+      ...(files.length ? [new ButtonBuilder().setCustomId('admin:db:apply').setLabel('바꾸고 다시 켜기').setEmoji('🔁').setStyle(ButtonStyle.Danger)] : []),
+      new ButtonBuilder().setCustomId('admin:db').setLabel(files.length ? '취소' : '돌아가기').setStyle(ButtonStyle.Secondary),
+    )],
+  });
+}
+
+// 모달 'admin:db:up_modal': 올린 파일을 검사해 확인 화면을 보여 준다
+async function handleDbModal(interaction) {
+  if (await denyUnlessOwner(interaction)) return;
+  await interaction.deferUpdate();
+  const files = [], failed = [];
+  for (const attachment of interaction.fields.getUploadedFiles('files', true).values()) {
+    const file = await takeUpload(attachment);
+    if (!file.error && files.some(f => f.name === file.name)) file.error = '같은 파일을 두 번 올렸어요(먼저 올린 것을 써요)';
+    (file.error ? failed : files).push(file);
+  }
+  pending = files.length ? files : null;
+  await interaction.editReply(buildUploadPanel({ files, failed }));
+}
+
+async function applyUpload(interaction) {
+  const files = pending;
+  pending = null;
+  if (!files?.length) { await interaction.update(buildDbPanel({ note: '⚠️ **확인하던 파일이 없어요.** 다시 올려 주세요.' })); return; }
+  swap.schedule({ files, by: interaction.user.id });
+  logAction(interaction, '관리', `DB 파일 갈아끼우기 — ${files.map(f => f.name).join(', ')}`);
+  if (!swap.supervised()) { await interaction.update(buildDbPanel({ note: '⏳ **파일을 준비해 뒀어요.** 이 서버에서는 봇이 저절로 다시 켜지지 않으니 직접 다시 켜 주세요.' })); return; }
+  try {
+    await interaction.update(notice('🔁 **파일을 바꾸려고 봇을 다시 켜는 중이에요.**\n-# 1분쯤 뒤 `/관리` → DB 관리에서 결과를 확인하세요. 새 파일로 켜지지 않으면 원래 파일로 되돌려요.'));
+  } finally {
+    swap.restartSoon();
+  }
+}
+
+module.exports = { buildDbPanel, buildUploadPanel, handleDbButton, handleDbSelect, handleDbModal };

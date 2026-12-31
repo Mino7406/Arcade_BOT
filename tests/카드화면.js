@@ -339,6 +339,10 @@ async function buildScreens() {
   patchState = { ...patchState, paused: false };
   add('관리 · 안내 패널', '/관리 홈 — 소유자', '소유자에게만 DB 관리 버튼이 보여요', adminHome({ guildId: '1', viewerId: req('config.js').OWNER_IDS[0] }));
   add('관리 · 안내 패널', '/관리 → DB 관리', '저장 파일과 로그를 골라 JSON으로 받아요(소유자만)', req('handlers/관리/DB관리.js').buildDbPanel());
+  add('관리 · 안내 패널', '/관리 → DB 관리 → 파일 올리기', '올린 파일을 바로 바꾸지 않고 먼저 확인해요', req('handlers/관리/DB관리.js').buildUploadPanel({
+    files: [{ name: 'levels.json', data: Buffer.alloc(151000) }, { name: 'tier.json', data: Buffer.alloc(20) }],
+    failed: [{ name: 'quiz.json', error: 'JSON이 깨졌어요(Unexpected end of JSON input)' }],
+  }));
   add('관리 · 안내 패널', '/관리 → 게임모집 관리', '패널의 ⚙️ 관리 기능을 /관리에서도 (새로고침은 자동 최신화라 없음)', panel.buildAdminMenuPayload('admin'));
   add('관리 · 안내 패널', '패널 게시 선택', '/관리 → 패널 게시', panel.buildPanelSelectPayload({ withBack: true }));
   add('관리 · 안내 패널', '퀴즈 관리 (메뉴로 버튼)', '', quizCmd.buildQuizPanelPayload('1', '▶️ 자동 출제를 다시 시작했습니다.'));

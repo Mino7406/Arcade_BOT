@@ -2,6 +2,8 @@ const path = require('path');
 // 실행 디렉터리(CWD)가 아니라 이 파일 기준으로 env를 찾는다 — systemd 등 다른 CWD에서 띄워도
 // 토큰을 놓치지 않게. (파일명이 '.env'가 아니라 'env'인 것은 의도된 것)
 require('dotenv').config({ path: path.join(__dirname, 'env') });
+// 올려 둔 DB 파일로 갈아끼우기 — 다른 모듈이 DB/ 를 읽기 전이어야 한다
+try { require('./handlers/공통/DB교체').applyOnStart(); } catch (err) { console.error('DB 파일 갈아끼우기 실패:', err); }
 const { Client, GatewayIntentBits, Partials, Collection, Events, Options } = require('discord.js');
 const { notice, asEphemeral } = require('./handlers/공통/카드');
 const fs = require('fs');
@@ -37,7 +39,7 @@ const { handleLevelShareButton } = require('./handlers/레벨/레벨카드');
 const { handleRankingPageButton, handleRankingGotoButton, handleRankingGotoModal, handleRankingShareButton } = require('./handlers/레벨/랭킹');
 const { handleXpUserSelect, handleXpButton, handleXpModal } = require('./handlers/관리/XP');
 const { handleAdminButton } = require('./handlers/관리/홈');
-const { handleDbSelect } = require('./handlers/관리/DB관리');
+const { handleDbSelect, handleDbModal } = require('./handlers/관리/DB관리');
 const { refreshPostedMessages } = require('./handlers/관리/최신화');
 const { loadLevels, saveLevels, loadXpState, handleMessageXp, trackVoiceStateUpdate, initVoiceStates, startVoiceXpTicker, announceLevelUp, MATCH_BONUS_CHANNEL_ID } = require('./handlers/레벨/레벨링');
 const { handleTempVoiceState, reconcileTempChannels } = require('./handlers/레벨/음성채널');
@@ -366,6 +368,7 @@ async function onReady(c) {
     유형: '봇 상태',
     내용: `봇 시작 — ${c.user.tag}, 서버 ${c.guilds.cache.size}개, 복원된 내전 ${c.naejeonMatches?.size ?? 0}건 / 모집 ${c.mojipMatches?.size ?? 0}건, Node ${process.version}`,
   });
+  require('./handlers/공통/DB교체').markReady();
   require('./handlers/공통/버전').markReady(); // 맨 끝에 둔다: 여기까지 오지 못한 버전은 자동 업데이트가 되돌린다
 }
 client.once(Events.ClientReady, onReady);
@@ -547,6 +550,8 @@ client.on('interactionCreate', async (interaction) => {
         await handleRealmRosterModal(interaction);
       } else if (interaction.customId === 'record:link_modal' || interaction.customId === 'record:find_modal') {
         await handleRecordModal(interaction);
+      } else if (interaction.customId === 'admin:db:up_modal') {
+        await handleDbModal(interaction); // /관리 → DB 관리: 올린 파일 확인
       }
 
     } else if (interaction.isButton()) {

@@ -20,6 +20,7 @@ const ADMIN = ADMIN_IDS.find(id => !OWNER_IDS.includes(id));
 const store = require(path.join(tmp, 'handlers/공통/저장.js'));
 const db = require(path.join(tmp, 'handlers/관리/DB관리.js'));
 const home = require(path.join(tmp, 'handlers/관리/홈.js'));
+const swap = require(path.join(tmp, 'handlers/공통/DB교체.js'));
 
 const V2 = MessageFlags.IsComponentsV2, EPH = MessageFlags.Ephemeral;
 const json = (p) => JSON.stringify(p.components.map(c => (c.toJSON ? c.toJSON() : c)));
@@ -29,13 +30,15 @@ function find(p, re) {
   p.components.map(c => (c.toJSON ? c.toJSON() : c)).forEach(walk);
   return out;
 }
-function press({ user = OWNER, customId, values, attachmentSizeLimit = 10 * 1024 * 1024 }) {
-  const got = { replies: [], panels: [], files: [] };
+function press({ user = OWNER, customId, values, uploads, attachmentSizeLimit = 10 * 1024 * 1024 }) {
+  const got = { replies: [], panels: [], files: [], modals: [] };
   const it = {
     user: { id: user, username: 'u' }, member: { displayName: 'u' }, guildId: 'g1', channel: { name: 'c' }, customId, values, attachmentSizeLimit,
     isChatInputCommand: () => false,
     reply: async p => { got.replies.push(p); }, update: async p => { got.panels.push(p); }, deferUpdate: async () => { got.deferred = true; },
     editReply: async p => { got.panels.push(p); }, followUp: async p => { got.files.push(p); },
+    showModal: async m => { got.modals.push(m.toJSON()); },
+    fields: { getUploadedFiles: () => new Map((uploads ?? []).map((f, i) => [String(i), f])) },
   };
   return { it, got };
 }
@@ -149,6 +152,87 @@ const body = (got, name) => got.files.flatMap(p => p.files ?? []).find(f => f.na
   it.followUp = async () => { throw new Error('업로드 실패'); };
   await db.handleDbSelect(it);
   assert.match(json(got.panels[0]), /업로드 실패/);
+
+  // ── 올려서 갈아끼우기 ──
+  const cdn = {}; // 디스코드에 올라간 첨부 흉내
+  global.fetch = async (url) => { if (!(url in cdn)) return new Response('없음', { status: 404 }); return new Response(cdn[url]); };
+  const attach = (name, data) => { const url = `https://cdn/${Object.keys(cdn).length}/${name}`; cdn[url] = data; return { name, size: Buffer.byteLength(data), url }; };
+  let restarted = 0;
+  swap.restartSoon = () => { restarted++; };
+  swap.supervised = () => true;
+  const upload = async (list, user) => { const p = press({ customId: 'admin:db:up_modal', uploads: list, user }); await db.handleDbModal(p.it); return p.got; };
+  put('levels.json', { a: 1 }); put('tier.json', { t: 'x'.repeat(4000) });
+
+  ({ it, got } = press({ customId: 'admin:db:up' }));
+  await home.handleAdminButton(it);
+  assert.strictEqual(got.modals[0].custom_id, 'admin:db:up_modal');
+  assert.match(JSON.stringify(got.modals[0]), /"type":19/, '파일 올리기 칸이 없음');
+
+  // 올리기만 해서는 바뀌지 않고, 무엇이 바뀌는지 먼저 보여 준다. 크게 줄거나 못 쓰는 파일은 알린다.
+  got = await upload([attach('levels (1).json', '{"a":9}'), attach('tier.json', '{}'), attach('메모.txt', 'x'), attach('quiz.json', '{'), attach('levels.json', '{}')]);
+  let text = json(got.panels[0]);
+  assert.ok(got.deferred && /levels\.json/.test(text) && /메모\.txt/.test(text) && /quiz\.json/.test(text), text);
+  assert.match(text, /절반/);
+  assert.strictEqual(find(got.panels[0], /^admin:db:apply$/).length, 1);
+  assert.deepStrictEqual([fs.readFileSync(path.join(DB, 'levels.json'), 'utf8'), restarted, swap.last()], ['{"a":1}', 0, null]);
+
+  // 적용: 예약하고 다시 켠다. 두 번 누르면 두 번째는 다시 올리라고 한다
+  ({ it, got } = press({ customId: 'admin:db:apply' }));
+  await home.handleAdminButton(it);
+  assert.deepStrictEqual([restarted, swap.last().state, swap.last().names], [1, 'waiting', ['levels.json', 'tier.json']]);
+  ({ it, got } = press({ customId: 'admin:db:apply' }));
+  await home.handleAdminButton(it);
+  assert.ok(restarted === 1 && /다시 올려/.test(json(got.panels[0])));
+
+  // 다시 켜진 뒤: 결과가 화면에 나오고 되돌리기 버튼이 생긴다. 되돌리기도 같은 확인을 거친다
+  swap.applyOnStart(); swap.markReady();
+  assert.strictEqual(fs.readFileSync(path.join(DB, 'levels.json'), 'utf8'), '{"a":9}');
+  ({ it, got } = press({ customId: 'admin:db' }));
+  await home.handleAdminButton(it);
+  assert.match(json(got.panels[0]), /✅ [^"]*갈아끼웠어요/);
+  assert.strictEqual(find(got.panels[0], /^admin:db:undo$/).length, 1);
+  ({ it, got } = press({ customId: 'admin:db:undo' }));
+  await home.handleAdminButton(it);
+  assert.strictEqual(find(got.panels[0], /^admin:db:apply$/).length, 1);
+  ({ it, got } = press({ customId: 'admin:db:apply' }));
+  await home.handleAdminButton(it);
+  swap.applyOnStart();
+  assert.strictEqual(fs.readFileSync(path.join(DB, 'levels.json'), 'utf8'), '{"a":1}');
+  swap.applyOnStart(); // 준비를 못 끝냄 → 원래 파일로
+  ({ it, got } = press({ customId: 'admin:db' }));
+  await home.handleAdminButton(it);
+  assert.match(json(got.panels[0]), /켜지지 않아/);
+
+  // 취소하면 올린 것을 잊는다
+  await upload([attach('levels.json', '{"a":5}')]);
+  await home.handleAdminButton(press({ customId: 'admin:db' }).it);
+  ({ it, got } = press({ customId: 'admin:db:apply' }));
+  await home.handleAdminButton(it);
+  assert.ok(restarted === 2 && /다시 올려/.test(json(got.panels[0])));
+
+  // 쓸 수 있는 파일이 하나도 없으면 적용 버튼이 없다. 내려받지 못한 파일도 이유를 보여 준다
+  got = await upload([{ name: 'levels.json', size: 5, url: 'https://cdn/없음' }, { name: 'tier.json', size: 9e8, url: 'https://cdn/큼' }]);
+  text = json(got.panels[0]);
+  assert.ok(!find(got.panels[0], /^admin:db:apply$/).length && /404/.test(text) && /너무 커/.test(text), text);
+
+  // 저절로 다시 켜지지 않는 곳(systemd 아님)에서는 끄지 않고 직접 다시 켜라고 한다
+  swap.supervised = () => false;
+  await upload([attach('levels.json', '{"a":7}')]);
+  ({ it, got } = press({ customId: 'admin:db:apply' }));
+  await home.handleAdminButton(it);
+  assert.ok(restarted === 2 && /직접/.test(json(got.panels[0])));
+
+  // 소유자가 아니면 아무것도 할 수 없다
+  for (const user of [ADMIN, 'u9']) {
+    got = await upload([attach('levels.json', '{}')], user);
+    assert.ok(got.replies.length === 1 && !got.panels.length, user);
+    for (const customId of ['admin:db:up', 'admin:db:apply', 'admin:db:undo']) {
+      ({ it, got } = press({ user, customId }));
+      await home.handleAdminButton(it);
+      assert.ok(got.replies.length === 1 && !got.panels.length && !got.modals.length, `${user} ${customId}`);
+    }
+  }
+  assert.strictEqual(restarted, 2);
 
   // DB 가 비어 있어도 화면은 열린다
   for (const f of fs.readdirSync(DB)) fs.rmSync(path.join(DB, f), { recursive: true, force: true });
