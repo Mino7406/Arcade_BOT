@@ -120,7 +120,7 @@ async function denyUnlessOwner(interaction) {
 // 'admin:db'(열기) · 'admin:db:page:<쪽>' · 'admin:db:all'(데이터 전부 받기 — 서버를 옮길 때)
 async function handleDbButton(interaction) {
   if (await denyUnlessOwner(interaction)) return;
-  if (interaction.customId === 'admin:db:all') { await sendFiles(interaction, { kind: 'data' }); return; }
+  if (interaction.customId === 'admin:db:all') { await sendZip(interaction); return; }
   await interaction.update(buildDbPanel({ page: Number(interaction.customId.split(':')[3]) || 0 }));
 }
 
@@ -145,7 +145,7 @@ async function handleDbSelect(interaction) {
   await sendFiles(interaction, { kind, wanted: interaction.values, page: Number(page) || 0 });
 }
 
-// 지금 상태를 저장한 뒤 파일을 보내고, 화면에 결과 한 줄을 남긴다. wanted 가 없으면 전부.
+// 고른 파일을 하나씩 보낸다: 지금 상태를 저장한 뒤 보내고, 화면에 결과 한 줄을 남긴다.
 async function sendFiles(interaction, { kind, wanted, page = 0 }) {
   await interaction.deferUpdate();
   const fileMax = Math.min(interaction.attachmentSizeLimit ?? DEFAULT_FILE_MAX, FILE_MAX);
@@ -162,7 +162,7 @@ async function sendFiles(interaction, { kind, wanted, page = 0 }) {
   try {
     if (kind === 'log') await flushLogs(); else saveNow();
     const files = kind === 'log' ? listLogs() : listDataFiles();
-    for (const name of wanted ?? files.map(f => f.name)) {
+    for (const name of wanted) {
       const next = files.find(f => f.name === name)?.size ?? 0;
       if (batch.length >= FILES_PER_MESSAGE || size + next > MESSAGE_MAX) await send();
       const file = readFile(name, files, fileMax);
@@ -182,6 +182,89 @@ async function sendFiles(interaction, { kind, wanted, page = 0 }) {
     problem,
   ].filter(Boolean).join('\n');
   await interaction.editReply(buildDbPanel({ page, note }));
+}
+
+// ── 전부 받기(zip 하나로) ─────────────────────────────────────
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+function crc32(data) {
+  let c = 0xffffffff;
+  for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// zip 항목 하나: 원본은 바로 버리고 압축한 것만 들고 있는다. size 는 zip 안에서 차지하는 크기.
+function zipEntry(name, data) {
+  const nameBuf = Buffer.from(name);
+  const packed = zlib.deflateRawSync(data);
+  const info = Buffer.alloc(26); // 두 헤더에 똑같이 들어가는 부분
+  info.writeUInt16LE(20, 0);        // 푸는 데 필요한 버전 2.0
+  info.writeUInt16LE(0x0800, 2);    // 이름은 UTF-8
+  info.writeUInt16LE(8, 4);         // deflate
+  info.writeUInt16LE(0x21, 8);      // 날짜 1980-01-01(0 은 잘못된 날짜로 보는 프로그램이 있다)
+  info.writeUInt32LE(crc32(data), 10);
+  info.writeUInt32LE(packed.length, 14);
+  info.writeUInt32LE(data.length, 18);
+  info.writeUInt16LE(nameBuf.length, 22);
+  return { name, nameBuf, packed, info, size: 76 + nameBuf.length * 2 + packed.length };
+}
+
+function buildZip(entries) {
+  const locals = [], central = [];
+  let offset = 0;
+  for (const { nameBuf, packed, info } of entries) {
+    locals.push(Buffer.from('PK\x03\x04', 'latin1'), info, nameBuf, packed);
+    const tail = Buffer.alloc(14);
+    tail.writeUInt32LE(offset, 10);
+    central.push(Buffer.from('PK\x01\x02\x14\x00', 'latin1'), info, tail, nameBuf);
+    offset += 30 + nameBuf.length + packed.length;
+  }
+  const dir = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.write('PK\x05\x06', 'latin1');
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(dir.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, dir, end]);
+}
+
+// 데이터 파일 전부를 zip 하나로 보낸다. 첨부 한도(또는 MESSAGE_MAX)를 넘을 때만 여러 zip 으로 나눈다.
+async function sendZip(interaction) {
+  await interaction.deferUpdate();
+  const fileMax = Math.min(interaction.attachmentSizeLimit ?? DEFAULT_FILE_MAX, FILE_MAX) - 22; // 22: zip 끝 기록
+  const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // 한국 날짜
+  const sent = [], failed = [];
+  let batch = [], size = 0, zips = 0, problem = null;
+  const send = async () => {
+    if (!batch.length) return;
+    const name = `DB-${day}${zips ? `-${zips + 1}` : ''}.zip`;
+    await interaction.followUp({ files: [new AttachmentBuilder(buildZip(batch), { name })], flags: MessageFlags.Ephemeral });
+    zips++;
+    sent.push(...batch.map(e => e.name));
+    batch = []; size = 0;
+  };
+  try {
+    saveNow();
+    for (const file of listDataFiles()) {
+      let entry;
+      try { entry = zipEntry(file.name, fs.readFileSync(file.path)); } catch (err) { failed.push(`${file.name}(${err.code ?? err.message})`); continue; }
+      if (entry.size > fileMax) { failed.push(`${file.name}(압축해도 ${sizeText(entry.size)}라 첨부 한도 초과)`); continue; }
+      if (size + entry.size > Math.min(fileMax, MESSAGE_MAX)) await send();
+      batch.push(entry);
+      size += entry.size;
+    }
+    await send();
+  } catch (err) {
+    console.error('DB zip 보내기 실패:', err);
+    problem = `⚠️ **파일을 보내지 못했어요:** ${err?.message ?? err}`;
+  }
+  if (sent.length) logAction(interaction, '관리', `DB 전부 받기(zip) — ${sent.join(', ')}`);
+  const note = [
+    sent.length ? `📦 **파일 ${sent.length}개를 zip ${zips}개로 묶어 아래에 보냈어요.**` : null,
+    failed.length ? `⚠️ **보내지 못한 파일:** ${failed.join(', ')}` : null,
+    problem,
+  ].filter(Boolean).join('\n');
+  await interaction.editReply(buildDbPanel({ note }));
 }
 
 module.exports = { buildDbPanel, handleDbButton, handleDbSelect };
