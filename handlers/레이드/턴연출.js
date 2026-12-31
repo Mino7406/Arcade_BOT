@@ -19,7 +19,7 @@ const { ELEMENT } = skill;
 
 const LEAD = 160;                            // 첫 장면(고르던 화면 그대로)을 보여 주는 시간
 // 파티원 한 명의 차례: [준비하는 시간, 다음 사람까지의 시간]. 맞은 뒤의 여운은 다음 사람의 준비와 겹친다
-const BEAT = { hit: [200, 340], big: [400, 640], miss: [200, 300], heal: [160, 440], guard: [80, 240], cast: [160, 440], idle: [40, 160] };
+const BEAT = { hit: [200, 290], big: [400, 520], miss: [200, 280], heal: [160, 340], guard: [80, 190], cast: [160, 340], idle: [40, 160] };
 const POISON = 380;                          // 독·즉사 피해가 뜨는 시간
 const SETTLE = 560, RAGE = 760, DEATH = 1200;
 
