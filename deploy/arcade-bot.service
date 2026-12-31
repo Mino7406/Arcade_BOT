@@ -1,0 +1,14 @@
+[Unit]
+Description=Arcade Discord bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/arcade-bot
+ExecStart=/bin/sh scripts/start.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

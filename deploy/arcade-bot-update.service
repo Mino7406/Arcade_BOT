@@ -1,0 +1,13 @@
+[Unit]
+Description=Update the Arcade bot when GitHub has a new version
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/bin/bash /opt/arcade-bot/deploy/update.sh
+TimeoutStartSec=15min
+# update.sh 가 하는 말만 남기고, 1분마다 나오는 systemd 의 시작·끝 줄은 남기지 않는다
+SyslogLevel=notice
+LogLevelMax=notice

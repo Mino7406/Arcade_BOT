@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for a new version of the Arcade bot every minute
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
