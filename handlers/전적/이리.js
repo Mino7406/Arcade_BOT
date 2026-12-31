@@ -179,18 +179,20 @@ function createErService({ client, statics, fetchJson = async u => (await fetch(
 
     const hero = (data.view.chars ?? characterRows(p.games))[0]?.char; // 머리 판에 크게 넣는, 가장 많이 한 실험체
     const icons = { tier: null, chars: {}, arts: {}, items: {} };
+    let heroArt = null; // hero 가 입은 스킨
     const jobs = [];
     if (tier.emblem) jobs.push(statics.urlIcon('er-tier', tier.emblem, TIER_ICON(tier.emblem), { size: TIER_ICON_SIZE }).then(f => { icons.tier = f; }));
     for (const id of new Set(data.chars)) if (t.charIcons[id]) jobs.push(statics.urlIcon('er-char', id, t.charIcons[id]).then(f => { icons.chars[id] = f; }));
     for (const id of new Set([hero, ...data.arts ?? []])) {
       const art = p.games.find(g => g.char === id && t.charArts[g.skin])?.skin ?? id; // 그 실험체로 가장 최근에 입은 스킨
+      if (id === hero) heroArt = art;
       if (t.charArts[art]) jobs.push(statics.urlIcon('er-art', art, t.charArts[art], { size: ART_SIZE }).then(f => { icons.arts[id] = f; }));
     }
     for (const id of new Set(data.items)) if (t.assets) jobs.push(statics.urlIcon('er-item', id, `${t.assets}ItemIcon_${id}.png`, { size: ITEM_ICON_SIZE }).then(f => { icons.items[id] = f; }));
     await Promise.all(jobs);
 
     const view = {
-      ...data.view, tab, hero, player: { name: user.name, level: p.games[0]?.level ?? 0 }, rank, tier,
+      ...data.view, tab, hero, heroArt, player: { name: user.name, level: p.games[0]?.level ?? 0 }, rank, tier,
       season: season ? t.seasons[season.id] ?? season.name : '', names: t.names, icons, now: now(),
     };
     const png = await render(view);
@@ -228,7 +230,13 @@ function createErService({ client, statics, fetchJson = async u => (await fetch(
   // 계정 연결할 때 닉네임이 실제로 있는지 확인하고, 게임에 적힌 그대로의 닉네임을 돌려준다(없으면 ErError).
   const verify = async name => ({ name: (await client.user(name)).name });
 
-  return { lookup, verify, warm: getTable };
+  // 전적 비교 카드의 실험체 그림(id: 스킨 또는 실험체 번호). big: 머리 판에 크게 까는 것
+  async function art(id, big) {
+    const url = (await getTable())?.charArts[id];
+    return url ? statics.urlIcon(big ? 'er-art-big' : 'er-art', id, url, { size: big ? 640 : ART_SIZE }) : null;
+  }
+
+  return { lookup, verify, warm: getTable, art };
 }
 
 module.exports = { createErService, ER_TABS };

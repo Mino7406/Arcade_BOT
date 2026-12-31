@@ -10,7 +10,8 @@ const drawn = [];
 const { text } = Painter.prototype;
 Painter.prototype.text = function (font, s, x, y, o = {}) {
   const w = this.textWidth(font, String(s), o.size ?? 16);
-  drawn.push({ s: String(s), x, y, size: o.maxWidth && w > o.maxWidth ? o.size * o.maxWidth / w : o.size ?? 16, w: Math.min(w, o.maxWidth ?? w), align: o.align ?? 'center' });
+  if (!o.under) drawn.push({ // under: 글자 테두리로 겹쳐 그린 것
+    s: String(s), x, y, size: o.maxWidth && w > o.maxWidth ? o.size * o.maxWidth / w : o.size ?? 16, w: Math.min(w, o.maxWidth ?? w), align: o.align ?? 'center' });
   return text.call(this, font, s, x, y, o);
 };
 const save = process.argv.includes('--save');

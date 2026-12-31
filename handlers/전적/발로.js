@@ -164,7 +164,14 @@ function createValorantService({
   }
 
   // 미리 데우기: 요원·맵·티어 표(valorant-api.com 3번 요청)를 봇이 켜질 때 받아 둔다.
-  return { lookup, warm: getTable };
+  // 전적 비교 카드의 요원 그림. big: 머리 판에 크게 까는 전신 그림
+  async function art(id, big) {
+    const a = (await getTable()).agents[id];
+    const url = big ? a?.hero : a?.icon;
+    return url ? statics.urlIcon(big ? 'valorant-hero' : 'valorant-agent', id, url, { size: big ? HERO_SIZE : ICON_SIZE }) : null;
+  }
+
+  return { lookup, warm: getTable, art };
 }
 
 module.exports = { createValorantService, TAB_LABEL };

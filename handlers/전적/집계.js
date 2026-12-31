@@ -73,6 +73,8 @@ function summarize(matches) {
     games: t.games, wins: t.wins, losses: t.games - t.wins,
     avgK: t.k / n, avgD: t.d / n, avgA: t.a / n,
     rating: ratio(t.k, t.d, t.a),
+    kp: matches.reduce((s, m) => s + killParticipation(m), 0) / n,
+    cspm: matches.reduce((s, m) => s + m.cs, 0) / Math.max(1, matches.reduce((s, m) => s + m.dur, 0) / 60),
     champs, positions,
   };
 }

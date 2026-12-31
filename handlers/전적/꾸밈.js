@@ -110,22 +110,37 @@ function createKit(p, fonts, C) {
   let W = MAX_W; // 지금 그리는 화면의 폭
   const page = w => { W = w; };
   const T = (s, x, y, o = {}) => p.text(o.bold ? fonts.bold : fonts.regular, String(s), x, y, { size: 22, color: C.text, align: 'left', ...o });
+  // 제목용 굵은 글씨(검은고딕). 여기 없는 글자는 나눔고딕으로 나온다
+  const D = (s, x, y, o = {}) => p.text(fonts.display, String(s), x, y, { size: 40, color: C.text, align: 'left', ...o });
   const muted = (s, x, y, o = {}) => T(s, x, y, { color: C.muted, ...o });
   const width = (s, size, bold) => p.textWidth(bold ? fonts.bold : fonts.regular, String(s), size);
+  // 그림 위에 놓이는 글자: 어두운 테두리를 둘러 어떤 그림 위에서도 읽힌다
+  const title = (s, x, y, o = {}) => {
+    for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [1.5, 1.5], [-1.5, 1.5]]) T(s, x + dx, y + dy, { ...o, color: '#0a0f18', under: true });
+    T(s, x, y, o);
+  };
+  // 글자를 min 크기까지 줄여도 폭 wide 를 넘는 이름은 끝을 줄임표로 바꾼다
+  const fit = (s, wide, min = 24) => {
+    if (width(s, min, true) <= wide) return s;
+    const chars = [...s];
+    while (chars.length > 1 && width(`${chars.join('')}…`, min, true) > wide) chars.pop();
+    return `${chars.join('').trimEnd()}…`;
+  };
   const shape = (x, y, w, h) => {
     if (!C.cut) return Painter.roundRectPts(x, y, w, h, C.radius);
     const c = Math.min(C.cut, h / 4);
     return [x, y, x + w - c, y, x + w, y + c, x + w, y + h, x + c, y + h, x, y + h - c];
   };
 
-  // 판: 한쪽 끝에서 tint 색이 번져 나와 바탕으로 사라진다. edge 는 왼쪽 끝의 색 띠.
-  function panel(x, y, w, h, { tint, strength = 0.4, reach = 1, from = 'left', edge, base = C.panel } = {}) {
+  // 판: 한쪽 끝에서 tint 색이 번져 나와 바탕으로 사라진다. edge 는 왼쪽(edgeAt: 'right' 면 오른쪽) 끝의 색 띠. far 를 주면 반대쪽 끝에서도 그 색이 번진다.
+  function panel(x, y, w, h, { tint, strength = 0.4, reach = 1, from = 'left', edge, edgeAt = 'left', far, base = C.panel } = {}) {
     if (!tint && !edge) return p.fill([shape(x, y, w, h)], base);
-    const flat = hexRgb(base), strong = tint ? mixRgb(flat, hexRgb(tint), strength) : flat, strip = edge && hexRgb(edge);
+    const flat = hexRgb(base), strong = tint ? mixRgb(flat, hexRgb(tint), strength) : flat, strip = edge && hexRgb(edge), other = far && mixRgb(flat, hexRgb(far.tint), far.strength);
     const x0 = x * p.s, len = w * p.s, colors = [];
     for (let i = 0; i <= Math.ceil(len) + 1; i++) {
-      const t = i / len;
-      colors.push(strip && i < 6 * p.s ? [...strip, 1] : [...mixRgb(strong, flat, smooth(clamp01((from === 'left' ? t : 1 - t) / reach))), 1]);
+      const t = i / len, away = from === 'left' ? t : 1 - t; // 색이 번지기 시작한 끝에서 떨어진 정도
+      const ground = other ? mixRgb(other, flat, smooth(clamp01((1 - away) / reach))) : flat;
+      colors.push(strip && (edgeAt === 'left' ? i : len - i) < 6 * p.s ? [...strip, 1] : [...mixRgb(strong, ground, smooth(clamp01(away / reach))), 1]);
     }
     p.shade([shape(x, y, w, h)], px => colors[Math.max(0, Math.min(colors.length - 1, Math.round(px - x0)))]);
   }
@@ -268,7 +283,7 @@ function createKit(p, fonts, C) {
   // 맨 아래 출처 줄을 적고 그림 크기를 돌려준다. bottom: 본문이 끝난 높이
   const footer = (s, bottom = BOTTOM) => { muted(s, W / 2, bottom + 18, { align: 'center', maxWidth: W - 40 }); return { width: W, height: bottom + 36 }; };
 
-  return { p, C, page, T, muted, width, panel, art, face, icon, slot, stack, rateColor, pct, bar, splitBar, header, record, most, facts, list, row, resultColor, empty, footer };
+  return { p, C, page, T, D, muted, title, fit, width, panel, art, face, icon, slot, stack, ring, rateColor, pct, bar, splitBar, header, record, most, facts, list, row, resultColor, empty, footer };
 }
 
 // draw(kit, view) 는 그림 크기(footer 의 결과)를 돌려준다. 폰트·그림판을 못 쓰거나 그리다 실패하면 render 는 null(호출부가 글자 화면으로 대신 보여 준다).
@@ -280,6 +295,7 @@ function cardRenderer({ name, theme, draw, sample }) {
       try {
         const fonts = { regular: loadFont(path.join(fontDir, 'NanumGothic-Regular.ttf')), bold: loadFont(path.join(fontDir, 'NanumGothic-Bold.ttf')) };
         const fallback = loadFont(path.join(fontDir, 'DejaVuSans.ttf')); // 나눔고딕에 없는 글자(그리스 문자 등)는 이 폰트로
+        fonts.display = loadFont(path.join(fontDir, 'BlackHanSans-Regular.ttf')); fonts.display.fallback = fonts.bold;
         fonts.regular.fallback = fallback; fonts.bold.fallback = fallback;
         kit = createKit(sharedPainter(MAX_W, MAX_H, RENDER_SCALE), fonts, THEMES[theme]); // 네 게임이 그림판 하나를 함께 쓴다
       } catch (err) {
@@ -303,4 +319,4 @@ function cardRenderer({ name, theme, draw, sample }) {
   };
 }
 
-module.exports = { cardRenderer, tintOf, X, GAP, BODY, BOTTOM, SIDE, RX };
+module.exports = { cardRenderer, tintOf, bright, X, GAP, BODY, BOTTOM, SIDE, RX };

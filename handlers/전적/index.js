@@ -30,7 +30,7 @@ const { createOwClient, parseBattleTag, OwError, owErrorMessage } = require('./�
 const { fetchValorant } = require('./헨릭');
 const { recordEmoji, movingEmoji } = require('./이모지');
 const { createOwnerStore } = require('./소유자');
-const { buildCompare } = require('./비교');
+const { buildCompare, addArt } = require('./비교');
 const painter = require('../공통/그림일꾼');
 const { warmLolRender } = require('./롤그림');
 const { warmValorantRender } = require('./발로그림');
@@ -215,7 +215,7 @@ function createRecordHandlers({ compare = view => painter.paint('compare', view)
     if (bad >= 0) return again(`<@${pair[bad]}>님: ${found[bad].kind === 'not_found' ? renamedMessage(false) : found[bad].message}`);
     const view = buildCompare(game.id, found[0].view, found[1].view);
     if (view.empty !== undefined) return again(`<@${pair[view.empty]}>님은 비교할 **${game.name}** 기록이 없어요.`);
-    const png = await compare(view);
+    const png = await compare(await addArt(view, services[game.id].art));
     if (!png) return again('그림을 만들지 못했어요. 잠시 후 다시 해 주세요.');
     try {
       await interaction.channel.send({

@@ -16,7 +16,7 @@ const st = (value, text, low = false) => ({ label: 'x', value, text, low });
 const rows = compareRows({ stats: [st(0.6, '60%'), st(5, '5.0', true), st(Infinity, 'Perfect'), st(null, '-'), st(0.521, '52%')] }, { stats: [st(0.4, '40%'), st(3, '3.0', true), st(4, '4.00'), st(10, '10'), st(0.523, '52%')] });
 assert.deepStrictEqual(rows.rows.map(r => r.best), [0, 1, 0, null, null], '낮을수록 좋은 항목·Perfect·기록 없음·보이는 숫자가 같음');
 assert.deepStrictEqual(rows.score, [2, 1]);
-for (const r of rows.rows) for (const s of r.share) assert.ok(s >= 0 && s <= 1, `막대 길이 ${s}`);
+assert.deepStrictEqual(rows.rows.map(r => +r.pull.toFixed(2)), [0.6, 0.38, 1, 0.5, 0.5], '막대에서 왼쪽 몫(낮을수록 좋은 항목은 뒤집음)');
 
 // ── 게임마다 그림 ──
 const lol = (name, d, champs, over = {}) => {
@@ -37,11 +37,11 @@ const ow = (name, wins) => {
 };
 const check = checker(renderCompare, 'compare');
 const draw = (name, game, a, b, opt) => check(name, buildCompare(game, a, b), opt);
-has(draw('lol', 'lol', lol('Mino', 3, ['Ahri', 'Yone', 'MissFortune']), lol('상대편', 5, ['Yone'], { solo: null })), 'Mino', '상대편', '솔랭 골드 2 50 LP', '언랭크', '승률', '평점', '아리', '최근 20판');
+has(draw('lol', 'lol', lol('Mino', 3, ['Ahri', 'Yone', 'MissFortune']), lol('상대편', 5, ['Yone'], { solo: null })), 'Mino', '상대편', '골드 2 · 50 LP', '솔로랭크 1승 1패', '언랭크', '승률', '평점', '아리', '최근 20판');
 has(draw('lol-perfect', 'lol', lol('무적', 0, ['Ahri']), lol('가나다라마바사아자차카타파하가나', 5, ['Yone'])), 'Perfect');
 has(draw('valorant', 'valorant', val('Mino', 18), val('Jett', 12)), '초월자 2 · 40 RR', 'ACS', '헤드샷', '제트');
 has(draw('er', 'er', er('민호', 9), er('상대', 12)), '재키', '평균 TK', '플래티넘 2 · 312 RP');
-has(draw('ow', 'ow', ow('Mino', 1001), ow('Other', 900)), '최고 다이아몬드 4', '10분당 피해', '아나');
+has(draw('ow', 'ow', ow('Mino', 1001), ow('Other', 900)), '지원 다이아몬드 4', '공격 골드 1', '10분당 피해', '아나');
 
 // 기록이 없는 사람
 assert.deepStrictEqual(buildCompare('lol', lol('A', 3, ['Ahri']), lol('B', 3, ['Ahri'], { summary: summarize([]) })), { empty: 1 });

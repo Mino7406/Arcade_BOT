@@ -129,7 +129,13 @@ function createOwService({ client, statics, fetchJson = async u => (await fetch(
     return { name: hit.name, tag: hit.tag };
   }
 
-  return { lookup, verify, warm: getHeroes };
+  // 전적 비교 카드의 영웅 그림. big: 머리 판에 크게 까는 것
+  async function art(hero, big) {
+    const h = (await getHeroes())?.get(hero);
+    return h?.portrait ? statics.urlIcon(big ? 'ow-hero-big' : 'ow-hero', h.key, h.portrait, { size: big ? 640 : HERO_SIZE }) : null;
+  }
+
+  return { lookup, verify, warm: getHeroes, art };
 }
 
 module.exports = { createOwService, OW_TABS };
