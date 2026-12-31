@@ -307,7 +307,7 @@ let ok4;
     n = shown.length;
     await chat();
     assert(shown.length === n, '연출: 움직이는 동안에는 다시 올리지 않음(처음부터 다시 움직이지 않게)');
-    assert(raidMod.raidForTest('gMain').timer.ms >= 4500 && raidMod.raidForTest('gMain').timer.ms < 9000, `연출: 다 움직이고 읽을 시간까지 기다림(${Math.round(raidMod.raidForTest('gMain').timer.ms)}ms)`);
+    { const { ms } = raidMod.raidForTest('gMain').timer; assert(ms >= 3500 && ms < 4500, `연출: 다 움직인 뒤 1초쯤만 더 보여 주고 다음 턴으로(${Math.round(ms)}ms)`); }
     await runTimers();
     assert(last().how === '올림' && last().file === 'raid.png' && last().text.includes('TURN 2 · 행동을 고르세요') && !last().off, '연출: 끝나면 다음 턴 선택 화면(묻혔으니 맨 아래로)');
 

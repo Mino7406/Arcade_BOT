@@ -37,6 +37,7 @@ for (const [name, view] of Object.entries(CASES)) {
   len[name] = total;
 }
 assert.ok(len['앞 두 칸이 같음'] > len.더블 + 1000, '앞의 두 칸이 같으면 마지막 릴을 더 끈다');
+assert.ok(len.꽝 >= 4000, `릴이 도는 모습이 너무 빨리 끝나지 않는다(${len.꽝}ms)`);
 assert.ok(len.잭팟 > len.꽝 + 2000, '크게 맞을수록 오래 보여 준다');
 
 // 같은 판은 언제 그려도 같은 그림이고, 그리고 나서도 다른 그림이 달라지지 않는다

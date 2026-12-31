@@ -53,7 +53,7 @@ const MAX_MANUAL_SPAWN_AHEAD_DAYS = 30; // 관리자가 출현 시각을 직접 
 const RECRUIT_MS = 60 * 60 * 1000;  // 출현 후 모집 대기 시간 — 그동안 아무도 참가하지 않으면 몬스터 자동 도주
 const TURN_MS = 60 * 1000;          // 턴당 행동 선택 시간(못 고르면 자동 공격)
 const AMBUSH_EXPLODE_MS = 5500;     // 습격 착지 폭발 장면 시간
-// 턴 결과 화면을 보여 주는 시간: 몬스터 ui.resultMsByMove[기술키] → ui.resultMs → RESULT_MS 순. 기술마다 연출 길이가 달라 일반 공격 뒤가 늘어지지 않게 한다.
+// 멈춘 그림으로 턴 결과를 보여 주는 시간: 몬스터 ui.resultMsByMove[기술키] → ui.resultMs → RESULT_MS 순. 기술마다 연출 길이가 달라 일반 공격 뒤가 늘어지지 않게 한다.
 function resultMsFor(battle) {
   const ui = battle.monster.ui, mv = battle.lastTurn?.monsterMoveKey;
   return (mv && ui?.resultMsByMove?.[mv]) ?? ui?.resultMs ?? RESULT_MS;
@@ -61,10 +61,10 @@ function resultMsFor(battle) {
 const AMBUSH_CALM_MS = 4500;        // 폭발 뒤 마지막(잔잔한) 장면 시간 — 습격 착지 턴의 결과 화면은 둘을 합쳐 보여 준다
 const WARN_HOLD_MS = 5000;           // 모두 행동 불가(기절·빙결)여도 '방어하세요' 예고(습격·필살기) 화면은 이 시간만큼 보여 준 뒤 진행
 const AMBUSH_STAGE_MS = 1000;       // (미사용 상수 유지)
-// 움직이는 그림으로 보여 주는 턴: 사람들 화면에 그림이 뜨기까지(크기만큼 더) + 움직이는 시간 + 다 움직인 뒤 결과를 읽는 시간. 위의 시간보다 짧지는 않게 한다
-const MOVE_LOAD_MS = 600, MOVE_BYTES_PER_MS = 1500, MOVE_READ_MS = 2000, MOVE_CLEAR_MS = 600;
+// 움직이는 그림으로 보여 주는 턴: 사람들 화면에 그림이 뜨기까지(크기만큼 더) + 움직이는 시간 + 다 움직인 뒤 결과를 읽는 시간. 고난이도(theme 이 있는 몬스터)는 마지막 장면을 효과가 덮고 있어 조금 더 보여 준다
+const MOVE_LOAD_MS = 600, MOVE_BYTES_PER_MS = 1500, MOVE_READ_MS = 1000, MOVE_READ_HARD_MS = 1600, MOVE_CLEAR_MS = 600;
 const UPLOAD_WAIT_MS = 8000;        // 그림이 이 시간 안에 안 올라가면 기다리지 않고 진행한다
-const RESULT_MS = 4500;             // 턴 결과 화면을 보여주는 시간 — 그동안 버튼이 꺼지고, 끝나면 다음 턴 선택 화면으로(3.5초는 짧다는 사용자 요청으로 4.5초)
+const RESULT_MS = 4500;             // 멈춘 그림으로 턴 결과를 보여주는 시간 — 그동안 버튼이 꺼지고, 끝나면 다음 턴 선택 화면으로(3.5초는 짧다는 사용자 요청으로 4.5초)
 const BATTLE_LIMIT_MS = 20 * 60 * 1000; // 전투 제한 시간 — 넘기면 몬스터 도주
 const PARTY_MAX = 4;
 // 속성 직업 몬스터(알바트리온)도 인원이 모자라도 시작할 수 있다(전원 필수 아님).
@@ -1070,12 +1070,12 @@ async function playTurn(r, prev, outcome, drawn) {
   requestRender(r, { image: true, immediate: true });
   await Promise.race([afterFlush(r), new Promise(done => setTimeout(done, UPLOAD_WAIT_MS))]);
   if (!live()) return;
-  const wait = MOVE_LOAD_MS + gif.length / MOVE_BYTES_PER_MS + ms + (outcome === 'clear' ? MOVE_CLEAR_MS : MOVE_READ_MS);
+  const wait = MOVE_LOAD_MS + gif.length / MOVE_BYTES_PER_MS + ms + (outcome === 'clear' ? MOVE_CLEAR_MS : r.battle.monster.theme ? MOVE_READ_HARD_MS : MOVE_READ_MS);
   r.timer = setTimeout(() => {
     if (!live()) return;
     r.turnGif = null;
     if (outcome) finishRaid(r, outcome); else nextTurn(r);
-  }, outcome ? wait : Math.max(wait, resultMsFor(r.battle)));
+  }, wait);
 }
 
 // ── 턴 결과: 멈춘 그림 ── 습격·혜성과 에스카톤은 장면을 바꿔 가며 보여 준다

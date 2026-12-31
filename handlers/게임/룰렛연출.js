@@ -28,7 +28,7 @@ const BOXES = WIN_X.map(x => ({ cx: (x + WIN_W / 2) * SCALE, cy: WIN_CY * SCALE,
 // 언제 무엇이 일어나는지(ms). 카드를 결과로 바꿀 때(룰렛.js)도 이 길이를 쓴다
 function timeline({ reels, final, wall = false, reroll = null, intro = false }) {
   const lead = intro ? INTRUDE : 0, tease = reroll == null && !wall && reels[0] === reels[1];
-  const stops = reroll != null ? reels.map((_, i) => (i === reroll ? 3500 : 0)) : (wall ? [2900, 3400, 3900] : [950, 1500, tease ? 3500 : 2150]).map(t => t + lead);
+  const stops = reroll != null ? reels.map((_, i) => (i === reroll ? 3500 : 0)) : (wall ? [2900, 3400, 3900] : [1700, 2600, tease ? 5100 : 3650]).map(t => t + lead);
   const last = Math.max(...stops);
   return { lead, tease, stops, last, end: last + SETTLE + (final.jackpot ? JACKPOT : SHOW[Math.max(0, final.winIdx.length - 1)]) };
 }
