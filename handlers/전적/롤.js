@@ -175,10 +175,8 @@ function createLolService({ riot, store, statics, render = renderLol, now = Date
     return { puuid: acc.puuid, name: acc.gameName ?? name, tag: acc.tagLine ?? tag };
   }
 
-  // 전적 비교 카드의 챔피언 그림. big: 머리 판에 크게 까는 1280×720 스플래시
-  const art = (champ, big) => (big
-    ? statics.urlIcon('lol-splash', champ, `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${champ}_0.jpg`, { size: 720 })
-    : statics.urlIcon('lol-art', champ, ART_URL(champ), { size: ART_SIZE }));
+  // 전적 비교 카드에 크게 넣는 챔피언 그림(게임 로딩 화면의 세로 그림 308×560)
+  const art = champ => statics.urlIcon('lol-loading', champ, `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${champ}_0.jpg`, { size: 560 });
 
   return { lookup, verify, warm, art };
 }

@@ -353,7 +353,7 @@ class Painter {
   }
 
   // y는 글자 줄의 세로 가운데. maxWidth를 넘으면 글자 크기를 줄여 맞춘다.
-  text(font, s, x, y, { size = 16, color = '#ffffff', align = 'center', maxWidth } = {}) {
+  text(font, s, x, y, { size = 16, color = '#ffffff', align = 'center', maxWidth, alpha = 1 } = {}) {
     const str = cleanText(font, s);
     if (!str) return;
     let w = advanceOf(font, str, size);
@@ -376,7 +376,7 @@ class Painter {
         if (!a) continue;
         const px = left + m.x0 + mx;
         if (px < 0 || px >= this.w) continue;
-        this.blend((py * this.w + px) * 3, c, a / 255);
+        this.blend((py * this.w + px) * 3, c, a / 255 * alpha);
       }
     }
   }

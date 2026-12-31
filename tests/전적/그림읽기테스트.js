@@ -3,9 +3,10 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const zlib = require('zlib');
 const root = path.join(__dirname, '..', '..');
 const { decodeJpg } = require(path.join(root, 'handlers', '공통', 'jpg.js'));
-const { decodePng, decodePngSmall } = require(path.join(root, 'handlers', '공통', 'png.js'));
+const { decodePng, decodePngSmall, pngChunk } = require(path.join(root, 'handlers', '공통', 'png.js'));
 const { encodePng } = require(path.join(root, 'handlers', '전적', '아이콘.js'));
 const { createStatic } = require(path.join(root, 'handlers', '전적', '정적데이터.js'));
 
@@ -30,6 +31,22 @@ const near = (img, x, y, want) => {
   // 읽을 줄 모르는 모양은 이상한 그림을 만들지 않고 오류를 낸다
   assert.throws(() => decodeJpg(PROGRESSIVE), /JPG/);
   assert.throws(() => decodeJpg(Buffer.from('not a jpg')), /JPG/);
+
+  // 팔레트·흑백 PNG(디스코드 기본 프로필 그림이 팔레트다). lines: 필터 없는 줄들
+  const png = (w, h, depth, type, lines, extra = [], interlace = 0) => {
+    const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head.set([depth, type, 0, 0, interlace], 8);
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', head), ...extra, pngChunk('IDAT', zlib.deflateSync(Buffer.from(lines.flatMap(l => [0, ...l])))), pngChunk('IEND', Buffer.alloc(0))]);
+  };
+  const PALETTE = pngChunk('PLTE', Buffer.from([10, 20, 30, 200, 100, 50, 0, 0, 255])), TRANS = pngChunk('tRNS', Buffer.from([255, 128]));
+  const pixels = buf => { const { data } = decodePng(buf); return Array.from({ length: data.length / 4 }, (_, i) => [...data.subarray(i * 4, i * 4 + 4)]); };
+  assert.deepStrictEqual(pixels(png(3, 1, 8, 3, [[2, 1, 0]], [PALETTE, TRANS])), [[0, 0, 255, 255], [200, 100, 50, 128], [10, 20, 30, 255]]);
+  assert.deepStrictEqual(pixels(png(5, 1, 2, 3, [[0b00011000, 0b01000000]], [PALETTE])).map(c => c[0]), [10, 200, 0, 10, 200], '한 바이트에 네 칸');
+  assert.deepStrictEqual(pixels(png(2, 1, 8, 0, [[7, 250]])), [[7, 7, 7, 255], [250, 250, 250, 255]]);
+  assert.deepStrictEqual(pixels(png(2, 1, 8, 4, [[7, 0, 250, 99]])), [[7, 7, 7, 0], [250, 250, 250, 99]]);
+  const wide = await decodePngSmall(png(400, 4, 8, 3, Array.from({ length: 4 }, () => Array(400).fill(1)), [PALETTE]), 100);
+  assert.deepStrictEqual([wide.w, wide.h, ...wide.data.subarray(0, 4)], [100, 1, 200, 100, 50, 255]);
+  assert.throws(() => decodePng(png(2, 1, 8, 3, [[0, 1]], [PALETTE], 1)), /PNG/, '인터레이스는 엉뚱한 그림 대신 오류');
+  assert.throws(() => decodePng(png(1, 1, 16, 2, [[0, 0, 0, 0, 0, 0]])), /PNG/, '16비트');
 
   // 큰 PNG: 통째로 펼치지 않고 줄여 가며 읽는다. 투명한 칸의 색은 섞이지 않는다
   const W = 900, H = 600, big = Buffer.alloc(W * H * 4);

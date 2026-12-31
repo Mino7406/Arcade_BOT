@@ -1,11 +1,14 @@
-// 주간 결산 테스트: node tests/주간결산테스트.js [그림을 저장할 파일]
-const fs = require('fs'), path = require('path'), assert = require('assert');
+// 주간 결산 테스트: node tests/주간결산테스트.js  (확인용 그림 저장: --save → tests/전적/out/weekly-*.png)
+const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '..');
 const weekly = require(path.join(root, 'handlers/레벨/주간기록'));
 // 진짜 DB/ 를 건드리지 않게 저장을 막는다(loadWeekly 를 부르지 않으면 저장하지 않는다)
 const config = require(path.join(root, 'config'));
 const { applyXp, getXp } = require(path.join(root, 'handlers/레벨/레벨링'));
 const { postIfDue, weeklyPanel, toggleWeekly, buildWeeklyView } = require(path.join(root, 'handlers/레벨/주간결산'));
+const { renderWeekly } = require(path.join(root, 'handlers/레벨/주간그림'));
+const { encodePng } = require(path.join(root, 'handlers/전적/아이콘'));
+const { checker, has } = require('./전적/그림검사.js');
 
 const kst = s => Date.parse(`${s}+09:00`);
 const realNow = Date.now;
@@ -13,7 +16,15 @@ const at = (s) => { Date.now = () => kst(s); };
 const NAMES = { a: '민호🎮', b: '아주아주아주아주아주긴닉네임을쓰는사람', c: 'Arcade', d: '🔥🔥', e: '다섯째', f: '여섯째', gone: '나간사람' };
 let failSend = 0, failFetch = false;
 const sent = [];
-const guildOf = id => ({ id, members: { fetch: async ({ user }) => { if (failFetch) throw new Error('x'); return new Map(user.filter(u => NAMES[u] && u !== 'gone').map(u => [u, { displayName: NAMES[u] }])); } } });
+const guildOf = id => ({ id, members: { fetch: async ({ user }) => { if (failFetch) throw new Error('x'); return new Map(user.filter(u => NAMES[u] && u !== 'gone').map(u => [u, { displayName: NAMES[u], displayAvatarURL: o => `https://example.test/${u}.${o.extension}?size=${o.size}` }])); } } });
+// 프로필 사진: 한 사람은 못 받는다
+const asked = [];
+global.fetch = async url => {
+  asked.push(url);
+  if (url.includes('/b.')) throw new Error('끊김');
+  return { ok: true, arrayBuffer: async () => encodePng(Buffer.from(Array.from({ length: 64 * 64 }, () => [200, 40, 60, 255]).flat()), 64, 64) };
+};
+const leftovers = () => fs.readdirSync(os.tmpdir()).filter(f => f.startsWith('arcade-weekly-'));
 const clientOf = guild => ({ channels: { fetch: async () => ({ guild, send: async p => { if (failSend-- > 0) throw new Error('Missing Access'); sent.push(p); } }) } });
 const textOf = p => JSON.stringify(p.components.map(c => c.toJSON()));
 
@@ -49,8 +60,9 @@ const textOf = p => JSON.stringify(p.components.map(c => c.toJSON()));
   const json = textOf(sent[0]);
   assert.ok(json.includes('12월 31일 ~ 1월 3일') && json.includes('6명 참여'), '중간에 시작한 첫 주는 시작한 날부터, 나간 사람은 뺀다');
   assert.deepStrictEqual(sent[0].allowedMentions, { parse: [] });
-  if (process.argv[2]) fs.writeFileSync(process.argv[2], sent[0].files[0].attachment);
   assert.ok(sent[0].files[0].attachment.length > 10_000);
+  assert.deepStrictEqual([...new Set(asked)].sort(), ['a', 'b', 'c'].map(u => `https://example.test/${u}.png?size=256`), '그림에 나오는 사람 사진만 받는다');
+  assert.deepStrictEqual(leftovers(), [], '받은 사진은 그린 뒤 지운다');
   assert.deepStrictEqual(weekly.guildWeek(G).users, {}, '새 주는 빈 채로');
 
   // 꺼 두거나, 사람이 적거나, 늦게 켜졌거나, 두 주 전 기록이면 올리지 않는다
@@ -71,7 +83,15 @@ const textOf = p => JSON.stringify(p.components.map(c => c.toJSON()));
   assert.ok(textOf(panel).includes('켜져 있어요') && textOf(panel).includes('admin:weekly:toggle') && panel.files.length === 1);
   assert.strictEqual(toggleWeekly('G1'), false);
   assert.ok(textOf(await weeklyPanel(guildOf('G1'))).includes('꺼져 있어요'));
-  assert.strictEqual(buildWeeklyView({ week: '2027-01-04', since: 0, users: { d: { xp: 1 } } }, new Map([['d', '🔥🔥']]), () => 1).top[0].name, '이름 없음');
+
+  // 그림: 글자가 겹치거나 작아지지 않는다(긴 이름, 큰 숫자, 기록 없는 칸, 아무도 없는 주)
+  const check = checker(renderWeekly, 'weekly'), long = '가나다라마바사아자차카타파하';
+  const view = (users, names) => buildWeeklyView({ week: '2027-01-04', since: 0, users }, new Map(Object.entries(names)));
+  assert.strictEqual(view({ d: { xp: 1 } }, { d: '🔥🔥' }).top[0].name, '이름 없음');
+  const busy = { xp: 1234567, levels: 12, voice: 9999, match: 120, win: 345, roulette: 1234567, quiz: 88, raid: 77 };
+  has(check('long', view({ x: busy, y: { ...busy, xp: 999999 }, z: { ...busy, xp: 888888 } }, { x: long, y: 'WWWWWWWWWWWWWW', z: '이름' })), '+1,234,567 XP', '12레벨 상승', '…', '166시간 39분');
+  has(check('few', view({ x: { xp: 30, voice: 5 } }, { x: 'Mino' })), 'Mino', '5분', '기록 없음');
+  has(check('none', view({}, {})), '주간 결산', '기록 없음');
   Date.now = realNow;
   console.log('주간 결산 테스트 통과');
   process.exit(0);

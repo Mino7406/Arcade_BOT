@@ -342,9 +342,8 @@ async function buildScreens() {
     const { weeklyPayload } = req('handlers/레벨/주간결산.js');
     const view = {
       period: '12월 28일 ~ 1월 3일', people: 43,
-      top: [['민호', 1840, 14, 2], ['아케이드', 1510, 21, 1], ['윤수', 1190, 9, 2], ['호박고구마', 760, 17, 0], ['별빛', 640, 6, 1]].map(([name, xp, lv, up]) => ({ name, xp, text: `+${xp.toLocaleString('en-US')} XP`, level: `Lv.${lv}`, up: up ? `${up}레벨 상승` : '' })),
-      awards: [['통화방', '아케이드', '21시간 40분'], ['내전 · 모집', '민호', '9번 참여'], ['미니게임', '별빛', '12승'], ['룰렛', '윤수', '+830 XP'], ['퀴즈', '호박고구마', '4문제 정답'], ['레이드', null, '']].map(([label, name, text]) => ({ label, name, text })),
-      totals: [['함께한 사람', '43명'], ['모은 XP', '18,420'], ['오른 레벨', '27'], ['통화 시간', '213시간']],
+      top: [['민호', '+1,840 XP', '2레벨 상승'], ['아케이드', '+1,510 XP', '1레벨 상승'], ['윤수', '+1,190 XP', '']].map(([name, text, up]) => ({ name, photo: null, text, up })),
+      awards: [['통화방', '아케이드', '21시간 40분'], ['내전 · 모집', '민호', '9번 참여'], ['미니게임', '별빛', '12승'], ['룰렛', '윤수', '+830 XP'], ['퀴즈', '호박고구마', '4문제 정답'], ['레이드', null, '']].map(([label, name, text]) => ({ label, name, photo: null, text })),
     };
     const shot = weeklyPayload(view, req('handlers/레벨/주간그림.js').renderWeekly(view));
     add('레벨 · 랭킹 · 퀴즈', '주간 결산', '매주 월요일 낮에 놀이터에 올라가요', shot, { files: png(shot.files) });
