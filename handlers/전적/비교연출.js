@@ -1,15 +1,15 @@
 // 비교연출.js — 전적 대결을 움직이는 그림(GIF) 한 장으로 보여 준다.
-// 항목이 하나씩 뜨며 숫자가 올라가고, 이긴 숫자에서 나온 빛이 점수로 날아가 1점을 올리고, 마지막에 이긴 사람의 카드가 금테를 두르고 왕관을 쓴다.
+// 두 카드가 날아와 부딪치며 VS 가 박히고, 항목이 하나씩 뜨며 숫자가 올라가고, 이긴 숫자에서 나온 빛이 점수로 날아가 1점을 올리고, 마지막에 이긴 사람의 카드가 금테를 두르고 왕관을 쓴다.
 // 마지막 장면은 비교그림.js 의 그림과 같아서, 재생이 끝난 뒤 선명한 그림(PNG)으로 바꿔도 튀지 않는다.
 const { record } = require('../공통/움짤');
-const { clamp01, smooth, easeOut, dice } = require('../공통/연출');
+const { clamp01, smooth, easeOut, dice, shake, wash, twinkle, streak, WHITE: FLASH } = require('../공통/연출');
 const { decorTools, GOLD, WHITE, mix } = require('../공통/장식');
 const { Painter } = require('../레이드/그림판');
 const { compareRows } = require('./비교집계');
 const { draw, castOf, drawStage, drawCard, drawScore, drawRow, drawFooter, leader, cardX, rowY, CARD_W, CARD_H, CARD_Y, MID, REACH, ROWS, PITCH, SCORE_X, SCORE_Y, BIG, SMALL, NUM_W, LOSE } = require('./비교그림').parts;
 
 const STEP = 40;                       // 장면 사이 간격(ms)
-const INTRO = 840;                     // VS → 0 : 0
+const CLASH = 280, INTRO = 1160;       // 두 카드가 날아와 부딪치며 VS 가 박힌다(CLASH) → 0 : 0
 const ROW = 760, JUDGE = 430, FLY = 490, HIT = 690; // 항목 하나: 숫자가 다 오름(JUDGE) → 빛이 떠남(FLY) → 점수가 오름(HIT)
 const PAUSE = 440;                     // 마지막 점수를 읽을 틈
 const RUN = 640, FINALE = 2240;        // 빛이 테두리를 도는 시간 · 우승이 정해지는 장면 전체
@@ -61,6 +61,9 @@ function spin(view, part) {
   const keep = () => Buffer.from(p.buf), show = buf => buf.copy(p.buf), end = lengthOf(rows, winner), finaleAt = INTRO + rows.length * ROW + PAUSE;
   const stage = first => { drawStage(d, view, cast); cast.forEach((s, i) => drawCard(d, s, i, first === i)); drawFooter(d, view); };
 
+  // 카드가 없는 바탕(시작할 때 카드만 따로 움직인다)
+  drawStage(d, view, cast); drawFooter(d, view);
+  const bare = keep();
   // 바탕: 항목이 끝날 때마다 그 줄을 더해 둔다(bases[n]: 앞의 n 줄까지 그려진 바탕)
   stage(null);
   const bases = [keep()];
@@ -68,23 +71,47 @@ function spin(view, part) {
   // 점수가 오르는 때: [{ at, side }]
   const hits = rows.flatMap((r, n) => (r.best === null ? [] : [{ at: INTRO + n * ROW + HIT, side: r.best }]));
 
-  const sparks = (x, y, seed, { n, k, from = 0, reach, size = 3, color }) => { // 한 점(from 만큼 떨어진 곳)에서 튀어 나가는 불꽃
+  const sparks = (x, y, seed, { n, k, from = 0, reach, size = 6, color, stars = 0 }) => { // 한 점(from 만큼 떨어진 곳)에서 뻗는 빛줄기와, 그 둘레에 반짝이는 별빛(stars)
     const pick = dice(seed);
-    for (let i = 0; i < n; i++) { const a = (i + pick()) / n * Math.PI * 2, r = from + (reach - from) * (0.5 + 0.5 * pick()) * easeOut(k); p.circle(x + Math.cos(a) * r, y + Math.sin(a) * r, size * (1 - 0.7 * k), color, 1 - k * k); }
+    for (let i = 0; i < n; i++) {
+      const a = (i + 0.8 * pick()) / n * Math.PI * 2, far = (reach - from) * (0.45 + 0.75 * pick()), q = clamp01(k / (0.55 + 0.3 * pick())), wide = size * (0.6 + 0.6 * pick()), at = v => [x + Math.cos(a) * (from + far * easeOut(v, 2.4)), y + Math.sin(a) * (from + far * easeOut(v, 2.4))];
+      if (q < 1) streak(p, ...at(Math.max(0, q - 0.26)), ...at(q), wide * (1 - 0.5 * q), i % 3 ? color : '#ffffff', 1 - q * q);
+    }
+    for (let i = 0; i < stars; i++) { const a = (i + pick()) / stars * Math.PI * 2, r = from + (reach - from) * (0.3 + 0.7 * pick()), u = (k - 0.15 - 0.35 * pick()) / 0.5, big = 9 + 9 * pick(); if (u > 0 && u < 1) twinkle(p, x + Math.cos(a) * r, y + Math.sin(a) * r, big * Math.sin(u * Math.PI), color, 1, u * 0.5); }
   };
   // 점수판: 점수가 오른 쪽이 튀어 오르고 고리와 불꽃이 퍼진다
   const board = t => {
     const now = [0, 0], pop = [1, 1], fresh = [];
     for (const h of hits) if (t >= h.at) { now[h.side]++; const k = (t - h.at) / 420; if (k < 1) { pop[h.side] = 1 + 0.42 * Math.exp(-4.5 * k) * Math.cos(k * 7); fresh.push([h, k]); } }
-    for (const [h, k] of fresh) { const r = 46 + 60 * easeOut(k), x = MID + (h.side ? SCORE_X : -SCORE_X); d.glow(x - r, SCORE_Y - r, 2 * r, 2 * r, r, 26, '#ffcf5c', 0.55 * (1 - k)); }
+    for (const [h, k] of fresh) { const x = MID + (h.side ? SCORE_X : -SCORE_X); d.glow(x - 24, SCORE_Y - 34, 48, 68, 24, 84, '#ffcf5c', 0.75 * (1 - k)); }
     drawScore(d, now, pop);
-    for (const [h, k] of fresh) sparks(MID + (h.side ? SCORE_X : -SCORE_X), SCORE_Y, h.at, { n: 16, k, from: 62, reach: 122, size: 4, color: '#ffe39a' });
+    for (const [h, k] of fresh) sparks(MID + (h.side ? SCORE_X : -SCORE_X), SCORE_Y, h.at, { n: 14, k, from: 52, reach: 128, size: 7, color: '#ffd76a', stars: 5 });
   };
 
+  // 카드만 옆으로 민 장면. far: 바깥으로 물러난 거리(실제 픽셀). 카드 둘레의 그림자는 새 자리의 바탕을 그만큼 어둡게 한다
+  const slide = far => {
+    show(bare);
+    const from = bases[0], half = p.w >> 1, dx = Math.round(far), [L, R, T, B, C] = [cardX(0), cardX(0) + CARD_W, CARD_Y, CARD_Y + CARD_H, cardX(0) + CARD_W / 2].map(v => v * p.s);
+    const solid = (x, y) => { const m = x < half ? x : p.w - 1 - x; return (m >= L && m <= R && y >= T && y <= B) || Math.hypot(m - C, y - B + 8 * p.s) < 44 * p.s; };
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const s = x < half ? x + dx : x - dx;
+      if (s < 0 || s >= p.w || (x < half) !== (s < half)) continue;
+      const i = (y * p.w + x) * 3, o = (y * p.w + s) * 3;
+      const on = solid(s, y);
+      for (let c = 0; c < 3; c++) if (from[o + c] !== bare[o + c]) p.buf[i + c] = on ? from[o + c] : Math.min(255, bare[i + c] * (from[o + c] + 1) / (bare[o + c] + 1));
+    }
+  };
   const intro = t => {
-    show(bases[0]);
-    const go = clamp01((t - 330) / 230), k = (t - 470) / 370;
-    if (go < 1) d.soft('VS', MID, 356, { size: 168 * (1 + 0.55 * go * go), color: WHITE, alpha: 1 - smooth(go) });
+    if (t < CLASH) return slide(170 * (1 - (t / CLASH) ** 2) - 16 * (t / CLASH) ** 2); // 점점 빨라지며 가운데로
+    const v = t - CLASH, back = -16 * Math.exp(-v / 70) * Math.cos(v / 48), go = clamp01((v - 440) / 190), k = (v - 560) / 320;
+    if (Math.abs(back) > 0.5) slide(back); else show(bases[0]);
+    if (v < 420) {
+      const boom = v / 420;
+      d.glow(MID - 90, 336, 180, 40, 20, 130, '#ffcf5c', 0.8 * (1 - boom));
+      sparks(MID, 356, 31, { n: 30, k: boom, from: 60, reach: 330, size: 10, color: '#ffd76a', stars: 12 });
+    }
+    if (go < 1) d.soft('VS', MID, 356, { size: 168 * (1 + 0.9 * Math.exp(-v / 45) + 0.55 * go * go), color: WHITE, alpha: 1 - smooth(go) });
+    if (v < 200) { wash(p, FLASH, 0.55 * (1 - v / 200) ** 2); shake(p, 0, 7 * Math.exp(-v / 80) * Math.cos(v / 22)); }
     if (k > 0) { const s = spring(k, 0.45); drawScore(d, [0, 0], [s, s]); }
   };
   const row = (n, t, u) => {
@@ -107,6 +134,7 @@ function spin(view, part) {
         const [x, yy] = [0, 1].map(c => (1 - q) ** 2 * from[c] + 2 * q * (1 - q) * bend[c] + q * q * to[c]), size = 9 - j * 0.8;
         d.glow(x - size, yy - size, 2 * size, 2 * size, size, 16, '#ffc94d', 0.5 * (1 - j / 10));
         p.circle(x, yy, size * 0.62, '#fff4cf', 1 - j / 10);
+        if (!j) twinkle(p, x, yy, 26, '#ffe39a', 1, q * 3); // 머리는 별처럼 빛난다
       }
     }
     board(t);
@@ -151,7 +179,7 @@ function spin(view, part) {
       const y = c < fall ? -150 * (1 - (c / fall) ** 2) : -Math.abs(Math.sin((c - fall) / 170 * Math.PI)) * 22 * Math.exp(-(c - fall) / 150);
       d.wear(crownX, top + (c > fall + 700 ? 0 : y));
       const hit = (c - fall) / 420;
-      if (hit > 0 && hit < 1) sparks(crownX, top + 6, 77, { n: 18, k: hit, reach: 120, size: 3.4, color: '#ffe9ad' });
+      if (hit > 0 && hit < 1) sparks(crownX, top + 6, 77, { n: 22, k: hit, from: 30, reach: 190, size: 8, color: '#ffd76a', stars: 9 });
     }
     // 종이 꽃가루
     for (const f of paper) {
@@ -168,10 +196,10 @@ function spin(view, part) {
     if (t >= end) { p.clear('#000000'); draw(d, view); } else if (t < INTRO) intro(t); else if (n < rows.length) row(n, t, t - INTRO - n * ROW); else if (t < finaleAt) settled(t); else finale(t - finaleAt);
     return p.buf;
   };
-  const shots = [], look = () => [0, INTRO, INTRO + ROW * 2.95, finaleAt - 40, ...(winner === null ? [] : [finaleAt + RUN * 0.6, finaleAt + RUN + 100, finaleAt + RUN + 600]), end].map(t => Buffer.from(scene(t)));
+  const shots = [], start = () => [0, CLASH * 0.6, CLASH, CLASH + 80, CLASH + 200, CLASH + 400].map(t => Buffer.from(scene(t))), look = () => [INTRO, INTRO + ROW * 2.95, finaleAt - 40, ...(winner === null ? [] : [finaleAt + RUN * 0.6, finaleAt + RUN + 100, finaleAt + RUN + 600]), end].map(t => Buffer.from(scene(t)));
   for (let t = 0; t < end; t += STEP) shots.push([Math.min(STEP, end - t), () => scene(t)]);
   shots.push([STEP, () => scene(end)]);
-  return record(p.w, p.h, { lossy: 260, cuts: CUTS, part }, shots, [[0, look]]);
+  return record(p.w, p.h, { lossy: 260, cuts: CUTS, part }, shots, [[0, start, true], [Math.round((CLASH + 440) / STEP), look]]); // 부딪치는 장면은 화면 전체가 움직여 통째로 담는다
 }
 
 module.exports = { spin, playMs, roll };

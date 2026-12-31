@@ -3,7 +3,7 @@
 // 해킹 툴(침입) · 블랙월(잠식) · 역린(용의 불길)도 회전과 한 그림으로 이어진다.
 // 마지막 장면이 룰렛그림.js 의 결과 그림과 같아서, 카드가 결과로 바뀔 때 튀지 않는다.
 const { record } = require('../공통/움짤');
-const { WHITE, clamp01, smooth, easeOut, mix, dice, wash, shake, frameLight, rays } = require('../공통/연출');
+const { WHITE, clamp01, smooth, easeOut, mix, dice, wash, shake, frameLight, rays, twinkle, streak } = require('../공통/연출');
 const { paintSlot, SYMBOLS, parts } = require('./룰렛그림');
 
 const { SCALE, WIN_X, WIN_Y, WIN_W, WIN_H, WIN_CY, TOP_PLATE_Y, BOTTOM_PLATE_Y, PLATE_H, PANES, PANE_COLOR, FACE_H, CELL } = parts;
@@ -105,12 +105,39 @@ function keepFront(p, from) {
   }
   for (let n = 0, i = 0; n < front.length; n++) for (let c = 0; c < 3; c++, i++) if (front[n]) p.buf[i] += (from[i] - p.buf[i]) * front[n];
 }
-// 돌면서 떨어지는 동전(설계 좌표)
+// 돌면서 날아가는 동전(설계 좌표). 두께가 있고, 앞면에는 테와 별이 새겨져 있다
 function coin(p, x, y, r, turn, [body, shine, edge], alpha) {
-  const k = Math.max(0.14, Math.abs(Math.cos(turn))), oval = (cx, rx, ry) => Array.from({ length: 32 }, (_, i) => (i % 2 ? y + Math.sin((i >> 1) / 16 * Math.PI * 2) * ry : cx + Math.cos((i >> 1) / 16 * Math.PI * 2) * rx));
-  p.poly(oval(x, r * k + 1, r + 1), edge, alpha);
+  if (alpha <= 0) return;
+  const c = Math.cos(turn), k = Math.max(0.1, Math.abs(c)), thick = r * 0.26 * Math.sqrt(1 - k * k) * (Math.sin(turn) * c > 0 ? 1 : -1), oval = (cx, rx, ry) => Array.from({ length: 40 }, (_, i) => (i % 2 ? y + Math.sin((i >> 1) / 20 * Math.PI * 2) * ry : cx + Math.cos((i >> 1) / 20 * Math.PI * 2) * rx));
+  for (const s of [1, 0.5]) p.poly(oval(x + thick * s, r * k + 1, r + 1), edge, alpha);
+  p.poly(oval(x, r * k + 0.8, r + 0.8), edge, alpha);
   p.poly(oval(x, r * k, r), body, alpha);
-  if (k > 0.3) p.poly(oval(x - r * k * 0.2, r * k * 0.5, r * 0.55), shine, alpha * 0.75);
+  if (k < 0.3) return;
+  p.poly(oval(x, r * k * 0.76, r * 0.76), edge, alpha * 0.55);
+  p.poly(oval(x, r * k * 0.66, r * 0.66), body, alpha);
+  p.poly(Array.from({ length: 20 }, (_, i) => { const a = (i >> 1) / 5 * Math.PI - Math.PI / 2, d = r * ((i >> 1) % 2 ? 0.2 : 0.46); return i % 2 ? y + Math.sin(a) * d : x + Math.cos(a) * d * k; }), shine, alpha);
+  p.poly(oval(x - r * k * 0.5, r * k * 0.13, r * 0.3), '#ffffff', alpha * 0.8);
+}
+// 칸 속의 그림을 가운데를 기준으로 s 배 키운다(맞은 심볼이 튀어 오른다)
+function bulge(p, i, s) {
+  if (Math.abs(s - 1) < 0.01) return;
+  const { cx, cy } = BOXES[i], hw = WIN_W * SCALE * 0.46, hh = WIN_H * SCALE * 0.46, from = Buffer.from(p.buf);
+  for (let y = Math.ceil(cy - hh); y < cy + hh; y++) for (let x = Math.ceil(cx - hw); x < cx + hw; x++) {
+    const u = Math.max(cx - hw, Math.min(cx + hw, cx + (x + 0.5 - cx) / s)) - 0.5, v = Math.max(cy - hh, Math.min(cy + hh, cy + (y + 0.5 - cy) / s)) - 0.5, x0 = Math.floor(u), y0 = Math.floor(v), a = u - x0, b = v - y0, n = (y0 * p.w + x0) * 3, o = (y * p.w + x) * 3, w = p.w * 3;
+    for (let c = 0; c < 3; c++) p.buf[o + c] = (from[n + c] * (1 - a) + from[n + 3 + c] * a) * (1 - b) + (from[n + w + c] * (1 - a) + from[n + w + 3 + c] * a) * b;
+  }
+}
+// 잭팟: 띠가 가로지르고 큰 글자가 박혔다가, 위 판으로 올라가 자리를 잡는다
+const BANNER = { plain: ['#2a0608', '#ffd23f', ['#fffbe0', '#ffc21f'], '#6a1200'], hack: ['#0a0420', '#3ee6ff', ['#ffffff', '#58ecff'], '#1c1060'], wall: ['#0a0204', '#ff3a4a', ['#fff0c8', '#ff5a4a'], '#3a0208'] };
+const BANNER_MS = 1250;
+function banner(p, u, look) {
+  const [band, line, face, rim] = BANNER[look], out = smooth((u - 1000) / 250), wide = 600 * easeOut(u / 120, 2), high = 46 * easeOut(u / 200) * (1 - out);
+  if (high > 1) { p.poly([300 - wide / 2, WIN_CY - high, 300 + wide / 2, WIN_CY - high, 300 + wide / 2, WIN_CY + high, 300 - wide / 2, WIN_CY + high], band, 0.86); for (const s of [-1, 1]) p.rect(300 - wide / 2, WIN_CY + s * high - 1.5, wide, 3, line); }
+  if (u < 80) return;
+  const v = u - 80, size = (84 + 64 * (1 - easeOut(v / 170, 2)) + 9 * Math.exp(-v / 160) * Math.sin(v / 36)) * (1 - out) + 26 * out, y = WIN_CY + (TOP_PLATE_Y + PLATE_H / 2 - WIN_CY) * out, f = parts.getFont();
+  for (let k = 0; k < 12; k++) p.text(f, 'JACKPOT !', 300 + Math.cos(k / 6 * Math.PI) * size * 0.06, y + Math.sin(k / 6 * Math.PI) * size * 0.06 + size * 0.03, { size, color: rim });
+  p.text(f, 'JACKPOT !', 300, y, { size, color: face });
+  for (let k = 0; k < 7; k++) { const q = ((v / 460 + k * 0.37) % 1), on = Math.sin(q * Math.PI) * (1 - out); twinkle(p, 110 + (k * 137) % 380, WIN_CY + (k % 2 ? 24 : -26) + (k % 3) * 5, 15 * on, '#fff6d0', 1); }
 }
 // 해골(0~1 로 비치게). 크기가 계속 바뀌어 원본 한 장에서 바로 줄여 찍는다
 function skull(p, cx, cy, size, alpha) {
@@ -275,8 +302,10 @@ function spin(view, part) {
 
   // ── 결과 ── 맞은 칸이 번쩍이고 금액이 올라간다. 세 칸이면 빛줄기와 동전, 잭팟이면 더 크게
   const wins = final.winIdx, big = wins.length === 3, show = end - last - SETTLE;
-  const bits = Array.from({ length: wins.length ? (big ? 54 : 26) : 0 }, (_, k) => { const i = wins[k % wins.length], a = rand() * Math.PI * 2, v = 90 + rand() * 260; return { x: WIN_X[i] + WIN_W / 2 + Math.cos(a) * 58, y: WIN_CY + Math.sin(a) * 50, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, r: 1.6 + rand() * 2.6, life: 450 + rand() * 450, color: [hexOf(skin.win), skin.coin[0], '#ffffff'][k % 3] }; });
-  const coins = Array.from({ length: big ? (final.jackpot ? 44 : 16) : 0 }, () => ({ x: 20 + rand() * 560, at: rand() * (final.jackpot ? 1300 : 420), vy: 60 + rand() * 120, vx: (rand() - 0.5) * 60, r: 7 + rand() * 5, turn: rand() * 6, spin: 6 + rand() * 8 }));
+  const bits = Array.from({ length: wins.length * (big ? 16 : 13) }, (_, k) => { const i = wins[k % wins.length], a = (k + rand()) / (big ? 16 : 13) * Math.PI * 2 / wins.length * 1.7, far = 46 + rand() * (big ? 120 : 84); return { x: WIN_X[i] + WIN_W / 2, y: WIN_CY, a, far, w: 3 + rand() * 3.5, r: 7 + rand() * 9, at: wins.indexOf(i) * (big ? 90 : 0), wait: 60 + rand() * 420, color: [hexOf(skin.win), skin.coin[0], '#ffffff'][k % 3] }; }); // 칸에서 뻗는 빛줄기와 둘레의 별빛
+  // 동전: 맞은 칸에서 솟구쳤다가 떨어진다. 잭팟은 하늘에서도 쏟아진다
+  const spout = Array.from({ length: big ? (final.jackpot ? 34 : 20) : 0 }, (_, k) => ({ x: WIN_X[wins[k % 3]] + WIN_W / 2 + (rand() - 0.5) * 70, y: WIN_CY + 10, at: (k % 3) * 90 + rand() * (final.jackpot ? 420 : 200), vx: (rand() - 0.5) * 360, vy: -230 - rand() * 210, r: 9 + rand() * 6, turn: rand() * 6, spin: 7 + rand() * 9 }));
+  const coins = [...spout, ...Array.from({ length: final.jackpot ? 34 : 0 }, () => ({ x: 20 + rand() * 560, y: -18, at: 1000 + rand() * 900, vy: 60 + rand() * 120, vx: (rand() - 0.5) * 60, r: 9 + rand() * 7, turn: rand() * 6, spin: 6 + rand() * 8 }))];
   const money = k => (net === 0 ? final.right : `${net > 0 ? '+' : ''}${Math.round(net * k)} XP`);
   let before = null; // 결과가 나오기 직전의 장면
   const result = u => {
@@ -284,9 +313,10 @@ function spin(view, part) {
     const k = easeOut(u / (big ? 900 : 520), 2);
     paintSlot({ ...final, right: money(k), badge: u > 90 ? final.badge : '' });
     if (wins.length) {
+      wins.forEach((i, n) => { const v = u - (big ? n * 90 : 0); if (v >= 0) bulge(p, i, 1 + 0.26 * Math.exp(-v / 190) * Math.cos(v / 85)); });
       const on = big ? smooth(u / 140) * (1 - smooth((u - show + 700) / 620)) : 0;
       if (on > 0) {
-        if (final.jackpot && look === 'plain') parts.topText(p, 'JACKPOT !', { size: 26 + 20 * (1 - easeOut(u / 260)), color: Math.floor(u / 140) % 2 ? ['#ffffff', '#ffe98a'] : ['#fffbe0', '#ffd23f'] });
+        if (final.jackpot && look === 'plain') parts.topText(p, u < BANNER_MS ? '' : 'JACKPOT !', { size: 26, color: Math.floor(u / 140) % 2 ? ['#ffffff', '#ffe98a'] : ['#fffbe0', '#ffd23f'] });
         const still = keep();
         dimAround(p, 1 - 0.45 * on);
         rays(p, p.w / 2, WIN_CY * SCALE, look === 'plain' ? GOLD : skin.win, (final.jackpot ? 0.7 : 0.45) * on, u / 420, { beams: 16, reach: 300, core: 0.1, crisp: 3 });
@@ -298,13 +328,21 @@ function spin(view, part) {
         flash(p, i, WHITE, 0.85 * (1 - clamp01(v / 300)) ** 2);
         frameLight(p, { ...BOXES[i], w: BOXES[i].w + 8, h: BOXES[i].h + 8, r: 14 }, final.jackpot ? GOLD : skin.win, { line: 0, reach: 12 + 20 * easeOut(v / 260), power: 0.85, alpha: (1 - smooth((v - 250) / (show - 450))) * (0.75 + 0.25 * Math.cos(v / 85)) });
       });
-      for (const b of bits) { const a = u / b.life, s = u / 1000; if (a < 1) p.circle(b.x + b.vx * s, b.y + b.vy * s + 260 * s * s, b.r * (1 - 0.5 * a), b.color, 1 - a * a); }
-      for (const c of coins) { const s = (u - c.at) / 1000; if (s > 0) coin(p, c.x + c.vx * s, -14 + c.vy * s + 420 * s * s, c.r, c.turn + c.spin * s, skin.coin, 1 - smooth((u - show + 380) / 340)); }
+      for (const b of bits) {
+        const q = (u - b.at) / 340, at = k => [b.x + Math.cos(b.a) * (58 + b.far * easeOut(k, 2)), b.y + Math.sin(b.a) * (50 + b.far * 0.75 * easeOut(k, 2))], s = (u - b.at - b.wait) / 380;
+        if (q > 0 && q < 1) streak(p, ...at(Math.max(0, q - 0.3)), ...at(q), b.w * (1 - q * 0.5), b.color, 1 - q * q);
+        if (s > 0 && s < 1) twinkle(p, b.x + Math.cos(b.a * 2.3) * 78, b.y + Math.sin(b.a * 2.3) * 62, b.r * Math.sin(s * Math.PI), b.color, 1, s * 0.5);
+      }
+      for (const c of coins) { const s = (u - c.at) / 1000; if (s > 0) coin(p, c.x + c.vx * s, c.y + c.vy * s + (c.vy < 0 ? 640 : 420) * s * s, c.r, c.turn + c.spin * s, skin.coin, 1 - smooth((u - show + 380) / 340)); }
       if (big && u < 340) shake(p, Math.sin(u / 14) * (final.jackpot ? 4 : 2.5) * (1 - u / 340), Math.cos(u / 11) * (final.jackpot ? 3 : 2) * (1 - u / 340));
     }
     const near = smooth(u / 170);
-    if (near < 1) for (let i = 0; i < p.buf.length; i++) p.buf[i] = before[i] + (p.buf[i] - before[i]) * near;
+    if (near < 1) for (let y = 0, i = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) { // 아래 판의 글자는 겹쳐 보이지 않게 바로 바꾼다
+      const words = y > (BOTTOM_PLATE_Y + 4) * SCALE && y < (BOTTOM_PLATE_Y + PLATE_H - 4) * SCALE && x > 88 * SCALE && x < 512 * SCALE;
+      for (let c = 0; c < 3; c++, i++) if (!words) p.buf[i] = before[i] + (p.buf[i] - before[i]) * near;
+    }
     if (final.jackpot) wash(p, WHITE, 0.92 * (1 - clamp01(u / 320)) ** 1.6);
+    if (final.jackpot && u < BANNER_MS) banner(p, u, look);
   };
 
   const scene = t => {

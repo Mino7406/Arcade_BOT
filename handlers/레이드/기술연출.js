@@ -7,7 +7,7 @@
 // 알바트리온의 브레스와 블랙월의 해킹은 화면 전체를 바꾸는 장면이라 바탕을 턴연출.js 가 그리고, 여기서는 그 위의 효과만 그린다.
 const { kit } = require('./그림');
 const { clamp01, smooth, easeOut, dice } = require('../공통/연출');
-const { W, H, CARD, STEP, MX, MY, BOX, cardX } = require('./연출도구');
+const { W, H, CARD, STEP, MY, BOX, cardX } = require('./연출도구');
 const {
   CELL, TAU, RAMP, cell, dots, hash, noise, cloud, crescent, ray, flare, ring, chips, orb, blast, blaze, pillar, bolt, jagged, shard, plus,
   puffs, ball, splat, wave, swirl, weapon, inhale,

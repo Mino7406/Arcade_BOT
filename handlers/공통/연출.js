@@ -49,4 +49,19 @@ function rays(p, cx, cy, color, power, turn, { beams = 12, reach = 320, core = 0
   }
 }
 
-module.exports = { WHITE, clamp01, smooth, easeOut, mix, dice, wash, shake, frameLight, rays };
+// 반짝이는 네 갈래 별(그림판 좌표)
+function twinkle(p, x, y, r, color, alpha = 1, turn = 0) {
+  if (r < 0.5 || alpha <= 0) return;
+  const star = (R, inner) => Array.from({ length: 16 }, (_, i) => { const a = turn + (i >> 1) / 4 * Math.PI, d = (i >> 1) % 2 ? inner : R; return i % 2 ? y + Math.sin(a) * d : x + Math.cos(a) * d; });
+  p.poly(star(r, r * 0.2), color, alpha);
+  p.poly(star(r * 0.55, r * 0.16), '#ffffff', alpha);
+}
+// 꼬리가 가늘어지는 빛줄기: (x0, y0) 꼬리 → (x1, y1) 머리
+function streak(p, x0, y0, x1, y1, w, color, alpha = 1) {
+  const L = Math.hypot(x1 - x0, y1 - y0);
+  if (L < 0.5 || alpha <= 0) return;
+  const ux = (x1 - x0) / L, uy = (y1 - y0) / L, k = w / 2;
+  p.poly([x0, y0, x1 - ux * k - uy * k, y1 - uy * k + ux * k, x1 + ux * k, y1 + uy * k, x1 - ux * k + uy * k, y1 - uy * k - ux * k], color, alpha);
+}
+
+module.exports = { WHITE, clamp01, smooth, easeOut, mix, dice, wash, shake, frameLight, rays, twinkle, streak };

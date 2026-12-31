@@ -67,5 +67,15 @@ for (const cuts of [[], [30, 70]]) {
     assert.ok(far(frames.at(-1).rgb, late(19)) <= 12, `${n}토막: 마지막 장면이 같다`);
   }
 }
+// 구역을 나누는 그림에서도 화면 전체가 움직이는 동안은 통째로 담아, 구역마다 어긋난 장면이 보이지 않는다
+{
+  const W = 90, H = 40, cuts = [30, 60], move = k => scene(W, H, (x, y) => [((x + k * 7) >> 3 << 4) & 255, y * 6, 90]), calm = scene(W, H, (x, y) => [x * 2, 40, y * 5]), shots = [0, 1, 2, 3, 4, 5].map(k => [40, () => move(k)]).concat([[200, () => calm], [40, () => calm]]), looks = [[0, () => [move(0), move(3), move(5)], true], [6, () => [calm]]];
+  for (const n of [1, 2, 3]) {
+    const { frames } = readGif(Buffer.concat(Array.from({ length: n }, (_, k) => record(W, H, { cuts, part: [k, n] }, shots, looks))));
+    assert.deepStrictEqual(frames.slice(0, 6).map(f => [f.ms, f.w > 60]), Array(6).fill([40, true]), `${n}토막: 움직이는 동안은 한 장면이 한 번에 바뀐다`);
+    for (let k = 0; k < 6; k++) assert.ok(far(frames[k].rgb, move(k)) <= 24, `${n}토막: ${k}번째 장면이 맞다`);
+    assert.ok(frames.length === 9 && far(frames.at(-1).rgb, calm) <= 12, `${n}토막: 그 뒤로는 구역마다 색을 따로 쓴다`);
+  }
+}
 assert.ok(pickColors([scene(64, 64, (x, y) => [x * 4, y * 4, 0])]).length === 255 && pickColors([scene(4, 4, () => [1, 2, 3])]).length === 1);
 console.log('움짤 테스트 통과');

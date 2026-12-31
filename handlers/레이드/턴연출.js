@@ -12,7 +12,7 @@ const {
   W, H, S, PW, PH, CARD, STEP, MX, MY, BOX, cardX, cardMid, rgb, painter,
   cut, stand, patch, same, tear, fade, label, pop, trail, HP_BAR, ALAT_BAR, memberBar, cardLight,
 } = require('./연출도구');
-const { TAU, RAMP, dots, noise, cloud, ray, chips, flare, ring, orb, bolt, jagged, plus, blaze, puffs, weapon, wave, inhale, seep, dissolve } = require('./도트효과');
+const { TAU, RAMP, dots, noise, cloud, ray, chips, flare, ring, orb, bolt, jagged, plus, blaze, weapon, wave, inhale, seep, dissolve } = require('./도트효과');
 const { strike: blow, tapsOf, heal, shield } = require('./타격연출');
 const skill = require('./기술연출');
 const { ELEMENT } = skill;

@@ -1,6 +1,7 @@
 // 레이드 연출 테스트: node tests/레이드연출테스트.js — 한 턴의 움직이는 그림이 어느 경우에나 턴 결과 그림에서 끝나는지, 길이와 크기가 알맞은지, 일의 순서가 맞는지
 const assert = require('assert');
 const { ALL_MONSTERS, rolesOfMonster, createBattle, choose, resolveTurn } = require('../handlers/레이드/전투');
+const { ART } = require('../handlers/레이드/기술연출');
 const { battleFrame, kit } = require('../handlers/레이드/그림');
 const { plan, turnMs, turn } = require('../handlers/레이드/턴연출');
 const { readGif } = require('./움짤읽기');
@@ -31,6 +32,7 @@ for (const monster of ALL_MONSTERS) for (const key of Object.keys(monster.moves)
   for (const [i, x] of T.beats.entries()) assert.ok(x.land > x.at && (i === 0 || x.at >= T.beats[i - 1].land) && x.land < T.party, `${name}: 차례대로 행동한다`);
   assert.ok(T.wind >= T.party && T.strike > T.wind && T.hit >= T.strike && T.end > T.hit, `${name}: 파티 다음에 몬스터가 모았다가 터뜨린다`);
   assert.strictEqual(turnMs(r), T.end);
+  assert.ok(ART[T.art] || T.scene, `${name}: 그 기술만의 효과가 있다(${T.art})`); // 혜성·에스카톤은 전용 장면
   moves++;
 }
 
@@ -72,7 +74,7 @@ for (const [name, { r }] of Object.entries(CASES)) {
   assert.ok(total <= T.end + 40 && total > T.end - 700, `${name}: 길이 ${total}ms(알린 길이 ${T.end}ms)`); // 끝에 움직임이 없는 만큼은 마지막 장면에 합쳐져 조금 짧다
   assert.ok(frames.at(-1).ms >= 30_000, `${name}: 마지막 장면에서 멈춘다`);
   if (T.death == null) {
-    const still = battleFrame({ ...r, escStage: 3, ambushStage: 3 }, { turn: 5, tick: 1, fx: T.rage == null }), off = gap(frames.at(-1).rgb, still); // 분노하면 기술의 효과가 걷힌 뒤 붉어진다
+    const still = battleFrame({ ...r, escStage: 3, ambushStage: 3 }, { turn: 5, tick: 1, fx: false }), off = gap(frames.at(-1).rgb, still); // 기술의 효과는 다 걷힌다
     assert.ok(off < 3, `${name}: 마지막 장면이 턴 결과 그림과 같다(차이 ${off.toFixed(2)})`);
   }
   assert.ok(gap(frames[0].rgb, frames.at(-1).rgb) > 0.5, `${name}: 처음부터 결과를 보여 주지 않는다`);

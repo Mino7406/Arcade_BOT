@@ -2,7 +2,7 @@
 // 좌표는 모두 설계 크기(900×640), 시간은 ms. age 는 맞은 순간부터, u 는 그 사람의 차례가 시작된 때부터 잰다.
 const { clamp01, smooth, easeOut, dice } = require('../공통/연출');
 const { CARD, STEP, MX, MY, BOX, cardX, cardMid, cardLight } = require('./연출도구');
-const { CELL, TAU, RAMP, dots, cloud, crescent, ray, ring, chips, orb, blast, blaze, splash, pillar, bolt, jagged, shard, plus, weapon, wisp, inhale, impact } = require('./도트효과');
+const { TAU, RAMP, dots, crescent, ray, ring, chips, orb, blast, blaze, splash, pillar, bolt, jagged, shard, plus, weapon, wisp, inhale, impact } = require('./도트효과');
 
 // ── 직업마다의 공격 ───────────────────────────────────────────
 // c: { x, y 맞는 자리 · x0, y0 카드의 아이콘 · dir 때리는 쪽(왼쪽 -1, 오른쪽 1) · u · lead 맞기까지의 시간 · age · seed · miss 빗나감 }

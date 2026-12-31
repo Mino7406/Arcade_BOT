@@ -132,11 +132,14 @@ const GAP = 2; // 한 장면을 구역마다 나눠 담을 때의 간격(1/100�
 function createGif(w, h, { lossy = 0, cuts = [], head = true, tail = true } = {}) {
   const out = bytes(), shown = new Uint8Array(w * h), ink = new Uint8Array(w * h);
   const zoneOf = (from, to, local) => ({ from, to, table: null, look: null, near: null, dist: null, local, fresh: true });
-  const zones = [0, ...cuts].map((from, i) => zoneOf(from, cuts[i] ?? w, cuts.length > 0 || !head));
+  const split = [0, ...cuts].map((from, i) => zoneOf(from, cuts[i] ?? w, cuts.length > 0 || !head));
+  let zones = split;
   let started = !head, delayAt = 0, last = 0, owed = 0;
 
-  // 이 뒤의 장면이 쓸 색을 정한다. 장면 분위기가 크게 바뀔 때(번쩍임 등) 다시 부르면 그때부터 새 색을 쓴다
-  function palette(samples) {
+  // 이 뒤의 장면이 쓸 색을 정한다. 장면 분위기가 크게 바뀔 때(번쩍임 등) 다시 부르면 그때부터 새 색을 쓴다.
+  // whole 이면 구역을 나누지 않고 통째로 담는다: 화면 전체가 한꺼번에 움직이는 장면이 구역마다 어긋나 보이지 않는다
+  function palette(samples, whole = false) {
+    zones = whole && cuts.length ? [zoneOf(0, w, false)] : split;
     for (const z of zones) {
       ink255(z, zones.length > 1 ? samples.map(s => column(s, z)) : samples);
       if (started) z.local = true;
@@ -189,10 +192,10 @@ function createGif(w, h, { lossy = 0, cuts = [], head = true, tail = true } = {}
     if (!zones[0].table) palette([rgb]);
     if (!started) {
       started = true;
-      const whole = cuts.length ? zoneOf(0, w, false) : zones[0];
-      if (cuts.length) ink255(whole, [rgb]);
+      const whole = zones.length > 1 ? zoneOf(0, w, false) : zones[0];
+      if (zones.length > 1) ink255(whole, [rgb]);
       out.put(Buffer.from('GIF89a', 'latin1')); out.word(w); out.word(h); out.byte(0xf7); out.byte(0); out.byte(0); out.put(whole.table);
-      if (cuts.length) { put(whole, changed(rgb, whole), GAP); owed = GAP; }
+      if (zones.length > 1) { put(whole, changed(rgb, whole), GAP); owed = GAP; }
     }
     const moved = zones.map(z => [z, changed(rgb, z)]).filter(([, box]) => box), want = Math.max(GAP, Math.round(ms / 10));
     if (!moved.length) { last += want; out.patch(delayAt, Math.min(65535, last)); return; } // 바뀐 것이 없으면 앞 장면을 더 오래 보여 준다
@@ -213,14 +216,15 @@ function createGif(w, h, { lossy = 0, cuts = [], head = true, tail = true } = {}
 /**
  * 장면 목록을 그림 한 장으로 담는다. part [k, n] 을 주면 n 토막 가운데 k 번째만 담고, 0 번부터 이어 붙이면 온전한 GIF 가 된다.
  * @param {Array<[number, () => Buffer]>} shots   [보여 주는 시간(ms), 장면을 그리는 함수]. 어느 장면부터 그려도 같은 그림이 나와야 한다
- * @param {Array<[number, () => Buffer[]]>} looks [이 번호의 장면부터, 색을 고를 대표 장면들]. 첫 번째는 0 번부터
+ * @param {Array<[number, () => Buffer[], boolean?]>} looks [이 번호의 장면부터, 색을 고를 대표 장면들, 구역을 나누지 않을지]. 첫 번째는 0 번부터
  */
 function record(w, h, { part: [k, n] = [0, 1], ...options }, shots, looks) {
   const cut = i => Math.round(shots.length * i / n), from = cut(k), to = cut(k + 1), gif = createGif(w, h, { ...options, head: k === 0, tail: k === n - 1 });
-  gif.palette(looks.findLast(([at]) => at <= from)[1]());
+  const [, first, whole] = looks.findLast(([at]) => at <= from);
+  gif.palette(first(), whole);
   for (let i = from; i < to; i++) {
     const look = i > from && looks.find(([at]) => at === i);
-    if (look) gif.palette(look[1]());
+    if (look) gif.palette(look[1](), look[2]);
     gif.add(shots[i][1](), shots[i][0]);
   }
   return gif.done();

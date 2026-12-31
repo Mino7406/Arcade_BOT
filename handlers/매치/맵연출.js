@@ -3,11 +3,11 @@
 // 재료: assets/맵/카드/<게임>/<키>.png · assets/맵/연출/배경_<게임>.png (scripts/맵연출이미지.py) · assets/맵/결과/<게임>/<키>.jpg
 const fs = require('fs');
 const path = require('path');
-const { Painter } = require('../레이드/그림판');
+const { Painter, loadFont } = require('../레이드/그림판');
 const { decodePng } = require('../공통/이모지그림');
 const { decodeJpg } = require('../공통/jpg');
 const { record } = require('../공통/움짤');
-const { WHITE, clamp01, smooth, easeOut, mix, dice, wash, frameLight, rays } = require('../공통/연출');
+const { WHITE, clamp01, smooth, easeOut, mix, dice, wash, frameLight, rays, twinkle, streak } = require('../공통/연출');
 const { mapResultFile, SPIN } = require('./맵');
 
 const ASSET = path.join(__dirname, '..', '..', 'assets', '맵');
@@ -18,6 +18,7 @@ const TOP = 50;                               // 이 위는 제목 자리(번지
 const GROW = 0.16;                            // 가운데 칸에 온 카드는 이만큼 커진다
 const ACCENT = { valorant: [253, 69, 86], overwatch: [250, 156, 30] };
 
+const fontOf = name => loadFont(path.join(__dirname, '..', '..', 'assets', 'fonts', `Pretendard-${name}.ttf`)); // 전적 카드와 같은 글꼴(한 번 읽으면 함께 쓴다)
 const cache = new Map(); // 파일 → { w, h, data } (맵 카드가 정해져 있어 다 들고 있어도 십수 MB)
 function load(file) {
   if (!cache.has(file)) {
@@ -59,12 +60,16 @@ function motionBlur(p, y0, y1, r) {
     }
   }
 }
-// 터져 나가는 불티. t: 0~1
+// 터져 나가는 빛줄기와, 그 자리에 남아 반짝이다 꺼지는 별빛. t: 0~1
 function sparks(p, color, t) {
   const rand = dice(10);
-  for (let i = 0; i < 34; i++) {
-    const a = rand() * Math.PI * 2, far = 90 + rand() * 210, size = 1 + rand() * 2.4, go = easeOut(t, 2.4), x = CX + Math.cos(a) * (70 + far * go), y = CY + Math.sin(a) * (60 + far * 0.75 * go) + 40 * t * t;
-    p.circle(x, y, size * (1 - t * 0.7), i % 3 ? color : '#ffffff', 1 - t);
+  for (let i = 0; i < 40; i++) {
+    const a = (i + rand()) / 40 * Math.PI * 2, far = 120 + rand() * 260, wide = 2 + rand() * 3, q = clamp01(t / (0.4 + 0.3 * rand())), at = k => [CX + Math.cos(a) * (84 + far * easeOut(k, 2.2)), CY + Math.sin(a) * (92 + far * 0.7 * easeOut(k, 2.2))];
+    if (q < 1) streak(p, ...at(Math.max(0, q - 0.22)), ...at(q), wide * (1 - q * 0.5), i % 3 ? color : '#ffffff', 1 - q * q);
+  }
+  for (let i = 0; i < 26; i++) {
+    const a = rand() * Math.PI * 2, d = 110 + rand() * 190, wait = rand() * 0.45, u = (t - wait) / 0.5, big = 4 + rand() * 7;
+    if (u > 0 && u < 1) twinkle(p, CX + Math.cos(a) * d * 1.1, CY - 6 + Math.sin(a) * d * 0.62 - 14 * u, big * Math.sin(u * Math.PI), i % 2 ? color : '#fff2d0', 1, u * 0.6);
   }
 }
 
@@ -86,13 +91,16 @@ function spin(game, { strip, stop, shift = 0 }, part) {
   const p = new Painter(W, H, 1), back = load(path.join(ASSET, '연출', `배경_${game}.png`));
   p.clear('#0c0f16');
   place(p, back, W / 2, H / 2 - 8, W, H + 16);
-  const empty = Buffer.from(p.buf), ground = () => empty.copy(p.buf);
+  // 배경 그림의 작은 글자(맵 추첨 · 추첨 중...)는 이 크기로 줄이면 뭉개져, 지우고 또렷하게 다시 쓴다
+  for (let y = 0; y < TOP - 5; y++) for (let x = 126; x < W; x++) p.buf.copy(p.buf, (y * W + x) * 3, (y * W + 124) * 3, (y * W + 125) * 3);
+  p.text(fontOf('ExtraBold'), '맵 추첨', 130, 26, { size: 17, color: hex, align: 'left' });
+  const empty = Buffer.from(p.buf), ground = (word, color = '#c3cbdb') => { empty.copy(p.buf); p.text(fontOf('ExtraBold'), word, W - (word.startsWith('추첨') ? 82 : 58), 26, { size: 16, color, align: 'left' }); };
   const box = pop => ({ cx: CX, cy: CY, w: CW * (1 + GROW + pop) + 4, h: CH * (1 + GROW + pop) + 4 });
   const glide = SPIN.roll - SPIN.settle, where = t => (stop + shift) * easeOut(clamp01(t / glide) ** 1.2, 3) - shift * smooth((t - glide) / SPIN.settle); // 빠르게 흐르다 마지막 한 장은 천천히
 
   // 1) 흘러가다 느려진다
   const rolling = (t, dt) => {
-    ground();
+    ground(`추첨 중${'.'.repeat(1 + Math.floor(t / 300) % 3)}`);
     const at = where(t), step = at - where(Math.max(0, t - dt));
     reel(p, game, strip, at, step);
     const beat = Math.abs(Math.cos(at * Math.PI)); // 카드가 가운데를 지날 때마다 테두리가 살짝 밝아진다
@@ -102,7 +110,7 @@ function spin(game, { strip, stop, shift = 0 }, part) {
   // 2) 당첨 맵에서 잠긴다: 옆 카드가 어두워지고 빛줄기와 불티가 터진다
   const locking = t => {
     const u = t / SPIN.lock, pop = 0.1 * Math.sin(Math.min(1, u * 1.6) * Math.PI) + 0.05 * smooth(u);
-    ground();
+    ground('확정!', hex);
     rays(p, CX, CY, accent, 0.5 * smooth(u * 5) * (1 - 0.5 * u), u * 2.2);
     reel(p, game, strip, stop, 0, { side: 0.35, pop });
     frameLight(p, box(pop), mix(WHITE, accent, smooth(u * 2)), { line: 4, reach: 26, power: 0.8 });
@@ -110,21 +118,28 @@ function spin(game, { strip, stop, shift = 0 }, part) {
     wash(p, WHITE, 0.65 * (1 - smooth(u * 4)));
     return p.buf;
   };
-  // 3) 번쩍하며 결과 그림으로 넘어간다
+  // 3) 당첨 카드가 화면 가득 펼쳐지며 결과 그림이 된다
   let result = null;
   try { result = decodeJpg(fs.readFileSync(mapResultFile(game, key))); } catch (err) { console.error('맵 결과 그림을 읽지 못함:', err.message); }
   const showing = t => {
-    const u = t / SPIN.show, size = 1 + 0.16 * (1 - easeOut(u, 3));
+    const u = t / SPIN.show, size = 1 + 0.16 * (1 - easeOut(u, 3)), open = smooth(u / 0.5), from = box(0.05);
     if (!result) return locking(SPIN.lock);
-    place(p, result, W / 2, H / 2, W * size, H * size);
-    wash(p, WHITE, (1 - easeOut(u, 2.2)) * 0.95);
+    if (open >= 1) place(p, result, W / 2, H / 2, W * size, H * size);
+    else {
+      locking(SPIN.lock); // 펼쳐지는 틀 바깥은 추첨 화면 그대로
+      const card = Buffer.from(p.buf), x0 = (from.cx - from.w / 2) * (1 - open), x1 = from.cx + from.w / 2 + (W - from.cx - from.w / 2) * open, y0 = (from.cy - from.h / 2) * (1 - open), y1 = from.cy + from.h / 2 + (H - from.cy - from.h / 2) * open;
+      place(p, result, W / 2, H / 2, W * size, H * size);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (x < x0 || x >= x1 || y < y0 || y >= y1) { const i = (y * W + x) * 3; p.buf[i] = card[i]; p.buf[i + 1] = card[i + 1]; p.buf[i + 2] = card[i + 2]; }
+      frameLight(p, { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 }, accent, { line: 4, reach: 26, power: 0.8 });
+    }
+    wash(p, WHITE, 0.5 * (1 - easeOut(u * 1.8, 2)));
     return p.buf;
   };
 
   const copy = buf => Buffer.from(buf), shots = [], looks = [[0, () => [0.1, 0.25, 0.4, 0.55, 0.75, 1].map(u => copy(rolling(u * SPIN.roll, 0))).concat(copy(locking(0)), copy(locking(SPIN.lock * 0.4)))]];
   for (let t = 0; t < SPIN.roll; t += SPIN.step) shots.push([SPIN.step, () => rolling(t, SPIN.step)]);
   for (let t = 0; t < SPIN.lock; t += SPIN.step) shots.push([SPIN.step, () => locking(t)]);
-  looks.push([shots.length, () => [0, 0.25, 1, 1].map(u => copy(showing(u * SPIN.show)))]);
+  looks.push([shots.length, () => [0, 0.2, 0.4, 1, 1, 1].map(u => copy(showing(u * SPIN.show)))]);
   for (let t = 0; t <= SPIN.show; t += SPIN.step) shots.push([SPIN.step, () => showing(t)]);
   return record(W, H, { lossy: SPIN.lossy, part }, shots, looks);
 }
