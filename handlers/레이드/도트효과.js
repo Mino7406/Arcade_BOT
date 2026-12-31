@@ -21,7 +21,7 @@ const RAMP = Object.fromEntries(Object.entries({
   heal: ['#12603a', '#2cb866', '#7cff9a', '#d8ffd2', '#ffffff'],
   gold: ['#7a4a10', '#cc8a1c', '#ffd04a', '#fff1b2', '#ffffff'],
   guard: ['#1c3f86', '#3f86e8', '#8cc6ff', '#dcf0ff', '#ffffff'],
-  smoke: ['#1c1614', '#3a2e2a', '#5c4a42', '#7c665a'],
+  smoke: ['#1c1614', '#3a2e2a', '#5c4a42', '#7c665a', '#a48e80'],
   fog: ['#23232b', '#3d3d48', '#5d5d6b', '#83838f', '#aeaeb8'],
   dust: ['#3a2c20', '#6a523c', '#9a7c5a', '#c8aa80', '#efdcb4'],
   gas: ['#3e3414', '#7a6a2a', '#b0a04c', '#dcd088', '#f6f0c4'],
@@ -33,6 +33,8 @@ const RAMP = Object.fromEntries(Object.entries({
   miasma: ['#16040c', '#320a1c', '#56102c', '#8a1c3c', '#c43a50'],
   aldragon: ['#3c0a3a', '#8c1a78', '#e0449c', '#ffa0d0', '#ffffff'],
   wound: ['#5c0a10', '#c8202c', '#ff6a58', '#ffd0c0', '#ffffff'],
+  void: ['#2c040c', '#8e1024', '#ff2e4a', '#ff9eac', '#ffffff'],
+  cyan: ['#06282e', '#0f7886', '#3ce8f6', '#c4faff', '#ffffff'],
   steel: ['#33415c', '#6c84a8', '#a8c0dc', '#e4f0ff', '#ffffff'],
   meteor: ['#2c0610', '#6e0c1c', '#c81a30', '#ff6a30', '#ffc860', '#fff6d4'],
 }).map(([k, list]) => [k, list.map(rgb)]));
@@ -136,12 +138,12 @@ function blast(p, x, y, age, R, ramp, { life = 340, seed = 1, flat = 0.85, rise 
     return r > 1.25 ? 0 : 1.5 * (1 - q) ** 0.7 - r ** 2 * 0.9 + 1.5 * (cloud(X / 19, (Y + age * 0.12) / 19, seed) - 0.55) - smooth((q - 0.3) / 0.7) * 1.1 * (1 - r * 0.7);
   });
 }
-// 바닥에서 솟는 불길
+// 바닥에서 솟는 불길. 밑동은 둥글다
 function blaze(p, x, base, w, h, t, power, ramp, seed) {
   if (power <= 0 || h < CELL) return;
-  dots(p, x - w, base - h * 1.1, x + w, base, ramp, (X, Y) => {
-    const v = (base - Y) / h, side = Math.abs(X - x + 12 * v * Math.sin(Y / 24 + t / 70 + seed)) / (w * (1.05 - 0.7 * v));
-    return side > 1 ? 0 : power * (1.25 - v * 0.95 - side ** 2 * 0.8) + 1.3 * (cloud(X / 17, (Y + t * 0.55) / 26, seed) - 0.55);
+  dots(p, x - w, base - h * 1.1, x + w, base + w * 0.2, ramp, (X, Y) => {
+    const v = (base + w * 0.2 * Math.sqrt(Math.max(0, 1 - ((X - x) / w) ** 2)) - Y) / h, side = Math.abs(X - x + 12 * v * Math.sin(Y / 24 + t / 70 + seed)) / (w * (1.05 - 0.7 * v));
+    return side > 1 || v < 0 ? 0 : power * (1.25 - v * 0.95 - side ** 2 * 0.8) + 1.3 * (cloud(X / 17, (Y + t * 0.55) / 26, seed) - 0.55);
   });
 }
 // 왕관처럼 튀어 오르는 물. 가장자리의 물머리가 밝고 아래로 갈수록 비친다
@@ -161,13 +163,15 @@ function pillar(p, x, y0, y1, w, ramp, power, seed = 1) {
 }
 // 번개 한 줄기. pts: [[x, y], …]
 function bolt(p, pts, ramp, width, power = 1) {
-  const xs = pts.map(v => v[0]), ys = pts.map(v => v[1]), n = pts.length - 1, side = Math.abs(xs[n] - xs[0]) > Math.abs(ys[n] - ys[0]) ? 1 : 0; // side: 옆으로 가는 번개
+  const xs = pts.map(v => v[0]), ys = pts.map(v => v[1]), n = pts.length - 1, L = Math.hypot(xs[n] - xs[0], ys[n] - ys[0]) || 1, ux = (xs[n] - xs[0]) / L, uy = (ys[n] - ys[0]) / L;
+  const way = pts.map(([x, y]) => [x * ux + y * uy, y * ux - x * uy]); // 번개가 가는 쪽을 기준으로 한 [나아간 거리, 옆으로 벗어난 거리]
   dots(p, Math.min(...xs) - width, Math.min(...ys) - width, Math.max(...xs) + width, Math.max(...ys) + width, ramp, (X, Y) => {
+    const go = X * ux + Y * uy, off = Y * ux - X * uy;
     let best = 0;
     for (let i = 1; i <= n; i++) { // 마디마다 비스듬한 띠로 칠해 모서리가 각지게 꺾인다. 끝으로 갈수록 가늘다
-      const a = pts[i - 1], b = pts[i], go = [Y, X][side], k = (go - a[1 - side]) / (b[1 - side] - a[1 - side] || 1);
+      const [a0, a1] = way[i - 1], [b0, b1] = way[i], k = (go - a0) / (b0 - a0 || 1);
       if (k < -0.12 || k > 1.12) continue;
-      const d = Math.abs([X, Y][side] - a[side] - (b[side] - a[side]) * k), w = width * (1.15 - 0.6 * (i - 1 + k) / n);
+      const d = Math.abs(off - a1 - (b1 - a1) * k), w = width * (1.15 - 0.6 * (i - 1 + k) / n);
       if (d < w) best = Math.max(best, 1.15 - 0.8 * d / w);
     }
     return power * best;
@@ -194,14 +198,17 @@ function plus(p, x, y, arm, c, a = 1) {
   for (let k = -arm; k <= arm; k++) { cell(p, gx + k, gy, c, a); if (k) cell(p, gx, gy + k, c, a); }
 }
 
-// 뭉게뭉게 피는 덩이. list: [{ x, y, r }], 위쪽이 밝고 아래가 그늘진다. gone 만큼 얼룩지며 사라진다
-function puffs(p, list, ramp, { alpha = 1, gone = 0, t = 0, seed = 1 } = {}) {
+// 뭉게뭉게 피는 덩이. list: [{ x, y, r }], 위쪽이 밝고 아래가 그늘진다. gone 만큼 얼룩지며 사라진다. soft 면 덩이끼리 이음매 없이 녹아든다
+function puffs(p, list, ramp, { alpha = 1, gone = 0, t = 0, seed = 1, soft = false } = {}) {
   const all = list.filter(q => q.r > CELL / 2);
   if (!all.length || gone >= 1) return;
   const X0 = Math.min(...all.map(q => q.x - q.r)), X1 = Math.max(...all.map(q => q.x + q.r)), Y0 = Math.min(...all.map(q => q.y - q.r)), Y1 = Math.max(...all.map(q => q.y + q.r));
   dots(p, X0, Y0, X1, Y1, ramp, (X, Y) => {
-    let best = 0, nx = 0, ny = 0;
-    for (const q of all) { const dx = (X - q.x) / q.r, dy = (Y - q.y) / q.r, h = 1 - dx * dx - dy * dy; if (h > best) { best = h; nx = dx; ny = dy; } }
+    let best = 0, nx = 0, ny = 0, sum = 0;
+    if (soft) {
+      for (const q of all) { const dx = (X - q.x) / q.r, dy = (Y - q.y) / q.r, h = 1 - dx * dx - dy * dy; if (h > 0) { sum += h * h; best += h; nx += dx * h * h; ny += dy * h * h; } }
+      if (sum) { nx /= sum; ny /= sum; best = Math.min(1, best); }
+    } else for (const q of all) { const dx = (X - q.x) / q.r, dy = (Y - q.y) / q.r, h = 1 - dx * dx - dy * dy; if (h > best) { best = h; nx = dx; ny = dy; } }
     if (!best) return 0;
     const n = noise(X / 15, (Y + t * 0.05) / 15, seed), rough = best - 0.42 * n;
     if (rough < 0 || (gone && n * 0.6 + best * 0.4 < gone)) return 0;
@@ -219,7 +226,7 @@ function splat(p, x, y, age, ramp, { R = 50, life = 520, seed = 1 } = {}) {
   const rand = dice(seed * 19 + 1), k = easeOut((age + STEP) / 110, 2), gone = clamp01((age - life * 0.62) / (life * 0.38)), now = R * k, legs = [0, 1, 2].map(i => ({ X: x + (i - 1) * R * 0.52 + (rand() - 0.5) * 12, w: 5 + rand() * 4, L: (22 + rand() * 40) * easeOut((age - 60) / 420, 1.6) }));
   dots(p, x - R * 1.4, y - R * 1.2, x + R * 1.4, y + R * 0.6 + 74, ramp, (X, Y) => {
     if (gone && hash(Math.floor(X / CELL), Math.floor(Y / CELL), seed) < gone) return 0;
-    const dx = X - x, dy = (Y - y) * 1.25, th = Math.atan2(dy, dx), r = Math.hypot(dx, dy) / (now * (0.86 + 0.1 * Math.sin(th * 4 + seed) + 0.07 * Math.sin(th * 7 + seed * 3))), shine = Math.hypot(dx + now * 0.36, (dy + now * 0.4) * 1.3);
+    const dx = X - x, dy = (Y - y) * 1.25, th = Math.atan2(dy, dx), r = Math.hypot(dx, dy) / (now * (0.76 + 0.36 * noise(Math.cos(th) * 1.4 + seed * 3.1 + 40, Math.sin(th) * 1.4 + 40, seed) + 0.06 * Math.sin(th * 7 + seed * 3))), shine = Math.hypot(dx + now * 0.36, (dy + now * 0.4) * 1.3);
     let v = r < 1 ? (r > 0.86 ? TONE[1] : shine < now * 0.15 ? TONE[4] : shine < now * 0.3 ? TONE[3] : TONE[2]) : 0;
     for (const g of legs) { const d = Math.abs(X - g.X) / g.w, e = Y - y - R * 0.3; if (d < 1 && e > 0 && e < g.L && r > 0.86) v = d > 0.6 ? TONE[1] : TONE[2]; if (Math.hypot(X - g.X, e - g.L) < g.w * 1.25 && r > 0.86 && g.L > 8) v = Math.hypot(X - g.X + 3, e - g.L + 3) < 3 ? TONE[4] : TONE[2]; }
     return v;
@@ -254,6 +261,24 @@ function seep(p, to, field, k, ramp) {
     if (v < 0) continue;
     if (v < 0.09) { cell(p, gx, gy, ramp[Math.min(ramp.length - 1, 1 + Math.floor((0.09 - v) / 0.09 * (ramp.length - 1)))]); continue; }
     for (let y = gy * Q; y < gy * Q + Q; y++) { const i = (y * p.w + gx * Q) * 3; to.copy(p.buf, i, i, i + Q * 3); }
+  }
+}
+
+// 오려 낸 몸이 위에서부터 빛나는 조각이 되어 떠오르며 사라진다. k: 0~1
+function dissolve(p, layer, k, ramp) {
+  if (layer.x1 < 0) return;
+  const X0 = Math.floor(layer.x0 / Q), X1 = Math.floor(layer.x1 / Q), Y0 = Math.floor(layer.y0 / Q), Y1 = Math.floor(layer.y1 / Q);
+  for (let gy = Y0; gy <= Y1; gy++) for (let gx = X0; gx <= X1; gx++) {
+    const h = hash(gx, gy, 3), u = (k - 0.42 * (gy - Y0) / (Y1 - Y0 + 1) - 0.16 * h) / 0.42;
+    if (u >= 1) continue;
+    if (u <= 0) { // 아직 그대로인 부분
+      for (let y = gy * Q; y < gy * Q + Q; y++) for (let x = gx * Q; x < gx * Q + Q; x++) { const n = y * p.w + x; if (layer.mask[n]) for (let c = 0; c < 3; c++) p.buf[n * 3 + c] = layer.rgb[n * 3 + c]; }
+      continue;
+    }
+    const n = (gy * Q + 1) * p.w + gx * Q + 1;
+    if (!layer.mask[n] || hash(gx, gy, 8) < u * 0.75) continue;
+    const c = ramp[Math.max(1, ramp.length - 1 - Math.floor(u * ramp.length))], from = [0, 1, 2].map(i => layer.rgb[n * 3 + i]), w = Math.min(1, u * 2.4);
+    cell(p, gx + Math.round((hash(gx, gy, 5) - 0.5) * 16 * u + Math.sin(u * 7 + h * 6) * 2 * u), gy - Math.round((14 + 26 * h) * u ** 1.4), from.map((v, i) => v + (c[i] - v) * w));
   }
 }
 
@@ -307,5 +332,5 @@ function impact(p, c, ramp, { R = 74, n = 14, dir = 0, spread = TAU, drop = 70, 
 
 module.exports = {
   CELL, TAU, RAMP, cell, dots, hash, noise, cloud, crescent, ray, flare, ring, chips, orb, blast, blaze, splash, pillar, bolt, jagged, shard, plus,
-  puffs, ball, splat, wave, swirl, seep, weapon, wisp, inhale, impact,
+  puffs, ball, splat, wave, swirl, seep, dissolve, weapon, wisp, inhale, impact,
 };

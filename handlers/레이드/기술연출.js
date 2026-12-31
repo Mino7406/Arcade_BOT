@@ -4,15 +4,16 @@
 //        x, y 몬스터의 가운데 · ramp 몬스터의 색 단계 · id 몬스터 · name 기술 이름 · heavy 큰 기술 · seed
 //        targets 맞는 카드 [{ col, X, Y 아이콘의 자리, i, w 그 카드에 닿는 시간 }] · party 살아 있는 카드 [{ col, X, Y }] · minions 부하가 서는 자리 [[x, y]] }
 //   hit 의 x: { col, X, Y, age 맞은 순간부터의 시간, seed }
-// 여기 없는 기술(알바트리온의 브레스, 블랙월의 해킹)은 화면 전체를 바꾸는 장면이라 턴연출.js 가 그린다.
+// 알바트리온의 브레스와 블랙월의 해킹은 화면 전체를 바꾸는 장면이라 바탕을 턴연출.js 가 그리고, 여기서는 그 위의 효과만 그린다.
 const { kit } = require('./그림');
 const { clamp01, smooth, easeOut, dice } = require('../공통/연출');
 const { W, H, CARD, STEP, MX, MY, BOX, cardX } = require('./연출도구');
 const {
-  CELL, TAU, RAMP, cell, dots, noise, cloud, crescent, ray, flare, ring, chips, orb, blast, blaze, pillar, bolt, jagged, shard, plus,
+  CELL, TAU, RAMP, cell, dots, hash, noise, cloud, crescent, ray, flare, ring, chips, orb, blast, blaze, pillar, bolt, jagged, shard, plus,
   puffs, ball, splat, wave, swirl, weapon, inhale,
 } = require('./도트효과');
 
+const ELEMENT = { alflame: 'fire', alwater: 'water', albolt: 'thunder', alice: 'ice', aldragon: 'aldragon' }; // 알바트리온의 기술 → 색 단계
 const FEET = MY + 62;                         // 몬스터의 발밑
 const flick = (t, ms = 80) => Math.floor(t / ms); // 번개처럼 툭툭 바뀌는 모양의 번호
 // 몬스터에게서 카드로 포물선을 그리며 날아가는 자리
@@ -31,7 +32,7 @@ function rime(p, col, age, seed, ramp = RAMP.ice, size = 1) {
 }
 // 몸에서 튀는 번개
 function crackle(p, x, y, t, R, ramp, n = 4, width = 7, seed = 1) {
-  for (let i = 0; i < n; i++) { const f = flick(t + i * 27) * 7 + i * 13 + seed, a = dice(f)() * TAU, r0 = R * 0.35; bolt(p, jagged(x + Math.cos(a) * r0, y + Math.sin(a) * r0, x + Math.cos(a) * R, y + Math.sin(a) * R * 0.8, f, R * 0.16, 5), ramp, width, 1.05); }
+  for (let i = 0; i < n; i++) { const f = flick(t + i * 27) * 7 + i * 13 + seed, a = (i + 0.9 * hash(f, i, seed)) / n * TAU + seed, r0 = R * 0.35; bolt(p, jagged(x + Math.cos(a) * r0, y + Math.sin(a) * r0, x + Math.cos(a) * R, y + Math.sin(a) * R * 0.8, f, R * 0.16, 5), ramp, width, 1.05); }
 }
 // 세 줄로 긁는 발톱
 function rake(p, x, y, age, ramp, { L = 92, gap = 30, seed = 1 } = {}) {
@@ -53,10 +54,7 @@ function cataclysm(p, x, y, a, R, ramp, { life = 900, seed = 1, flat = 0.82, smo
   if (a < 0 || a >= life) return;
   const q = a / life, now = R * (0.32 + 0.68 * easeOut(q * 3, 2.6)), B = now * 1.3, lift = 40 * q;
   const texture = (X, Y) => { const s = 5.4 / (1 + 0.5 * q); return cloud((X - x) / now * s + 20, (Y - y + lift) / now * s + 20 + a / 520, seed); };
-  if (q > 0.16) dots(p, x - B, y - B - lift, x + B, y + B, smoke, (X, Y) => { // 식은 가장자리의 연기
-    const r = Math.hypot(X - x, (Y - y + lift) / flat) / now;
-    return r > 1.3 ? 0 : 0.95 * smooth((q - 0.16) / 0.2) - Math.max(0, r - 0.72) * 1.7 + 1.5 * (texture(X, Y) - 0.52) - smooth((q - 0.52) / 0.48) * 1.5;
-  });
+  if (q > 0.12) puffs(p, [...billow(x, y + 6, clamp01(q * 1.25 - 0.1), { n: 34, far: R * 1.16, r: R * 0.22, flat: 0.7, seed: seed + 2, rise: 50 }), ...billow(x, y - R * 0.1, q, { n: 15, far: R * 0.7, r: R * 0.25, flat: 0.8, seed: seed + 5, rise: 120 })], smoke, { gone: smooth((q - 0.4) / 0.5), t: a * 3, seed, soft: true }); // 식으며 피어오르는 연기
   if (q < 0.78) dots(p, x - B, y - B, x + B, y + B, ramp, (X, Y) => {
     const r = Math.hypot(X - x, (Y - y + lift * 0.5) / flat) / now;
     return r > 1.25 ? 0 : 1.62 * (1 - q) ** 0.9 - r * r * 0.95 + 1.8 * (texture(X, Y) - 0.55) - smooth((q - 0.16) / 0.55) * 1.35 * (1 - r * 0.35);
@@ -65,7 +63,6 @@ function cataclysm(p, x, y, a, R, ramp, { life = 900, seed = 1, flat = 0.82, smo
   if (a < 260) { const rand = dice(seed * 7); for (let i = 0; i < 18; i++) { const th = rand() * TAU, d = now * (0.7 + 0.3 * rand()), L = R * (0.5 + 1.1 * rand()) * easeOut((a + STEP) / 200, 2); ray(p, x + Math.cos(th) * d, y + Math.sin(th) * d * flat, x + Math.cos(th) * (d + L), y + Math.sin(th) * (d + L) * flat, ramp, { w0: 9, w1: 2, power: 1.2, fade: clamp01((a - 80) / 180), seed: i }); } }
   chips(p, x, y, a - 40, ramp, { n: 44, far: R * 2.2, drop: 190, life: Math.min(life, 900), seed, size: 3 });
 }
-const meet = (c, q) => c.targets.map(x => throwTo(c, x, q, 0));
 const boneGhost = () => kit.miniGhost;
 
 const ART = {
@@ -385,26 +382,21 @@ const ART = {
       const list = c.targets, live = 1 - clamp01((c.a - 300) / 260), f = flick(c.a);
       if (!list.length || live <= 0) return;
       const near = list.reduce((a, b) => (Math.abs(b.X - c.x) < Math.abs(a.X - c.x) ? b : a)), go = clamp01((c.a + STEP) / 100), [ex, ey] = throwTo(c, near, go, 0);
-      bolt(p, jagged(c.x, c.y + 20, ex, ey, c.seed + f * 3, 34, 8), RAMP.dragon, 20 * live, 1.25 * live);
-      bolt(p, jagged(c.x, c.y + 20, ex, ey, c.seed + f * 3 + 50, 46, 9), RAMP.dragon, 9 * live, 1.1 * live);
+      bolt(p, jagged(c.x, c.y + 20, ex, ey, c.seed + f * 3, 30, 6), RAMP.dragon, 14 * live, 1.3 * live);
+      bolt(p, jagged(c.x, c.y + 20, ex, ey, c.seed + f * 3 + 50, 44, 6), RAMP.dragon, 7 * live, 1.1 * live);
       const line = [...list].sort((a, b) => a.X - b.X);
-      for (let i = 1; i < line.length; i++) { const from = line[i - 1], to = line[i], late = 60 + 30 * Math.min(Math.abs(from.i - near.i), Math.abs(to.i - near.i)); if (c.a >= late) for (const [amp, w] of [[24, 15], [38, 7]]) bolt(p, jagged(from.X, from.Y, to.X, to.Y, c.seed + i * 11 + f * 5 + w, amp, 9), RAMP.dragon, w * live, 1.2 * live); }
+      for (let i = 1; i < line.length; i++) { const from = line[i - 1], to = line[i], late = 60 + 30 * Math.min(Math.abs(from.i - near.i), Math.abs(to.i - near.i)); if (c.a >= late) for (const [amp, w] of [[24, 15], [38, 7]]) bolt(p, jagged(from.X, from.Y, to.X, to.Y, c.seed + i * 11 + f * 5 + w, amp, 7), RAMP.dragon, w * live, 1.2 * live); }
     },
-    hit(p, c, x) { if (x.age < 460) crackle(p, x.X, x.Y, x.age, 92, RAMP.dragon, x.age < 240 ? 5 : 2, 8, x.seed); if (x.age < STEP * 4) flare(p, x.X, x.Y, [54, 76, 56, 34][flick(x.age, STEP)], RAMP.dragon, 0.4, [1.2, 1, 0.7, 0.4][flick(x.age, STEP)]); chips(p, x.X, x.Y, x.age, RAMP.dragon, { n: 14, far: 100, drop: 50, seed: x.seed }); },
+    hit(p, c, x) { if (x.age < 460) crackle(p, x.X, x.Y, x.age, 92, RAMP.dragon, x.age < 240 ? 3 : 2, 8, x.seed); if (x.age < STEP * 4) flare(p, x.X, x.Y, [54, 76, 56, 34][flick(x.age, STEP)], RAMP.dragon, 0.4, [1.2, 1, 0.7, 0.4][flick(x.age, STEP)]); chips(p, x.X, x.Y, x.age, RAMP.dragon, { n: 14, far: 100, drop: 50, seed: x.seed }); },
   },
   // 검붉은 기운이 바닥을 타고 밀려와 카드를 잠식한다
   erode: {
     reach: 300,
     windup(p, c) { puffs(p, billow(c.x, FEET, c.u * 0.45, { n: 9, far: 150, r: 30, flat: 0.2, seed: 6 }), RAMP.miasma, { t: c.t, seed: 6 }); },
     front(p, c) {
-      const R = 90 + 560 * easeOut((c.a + STEP) / (c.w + 60), 1.5), gone = smooth((c.a - c.w - 120) / 360);
-      if (gone >= 1) return;
-      dots(p, 0, c.y - 10, W, H, RAMP.miasma, (X, Y) => {
-        const d = Math.hypot((X - c.x) * 0.86, (Y - FEET) * (Y < FEET ? 2.6 : 1.25)) / R, n = cloud(X / 46 - (X - c.x) / 900 * c.a / 60, Y / 30 - c.a / 210, 5);
-        if (d > 1.05) return 0;
-        return 0.9 * n + 0.28 - 0.75 * smooth((d - 0.62) / 0.4) + (d > 0.86 && d < 0.98 ? 0.26 * n : 0) - gone * (0.7 + 0.9 * n) - 0.12;
-      }, 0.86);
-      for (let i = 0; i < 4; i++) { const f = flick(c.a + i * 31) * 5 + i, r = dice(f), X = c.x + (r() - 0.5) * R * 1.5, Y = FEET + 20 + r() * 190; if (gone < 0.5 && Math.abs(X - c.x) < R) bolt(p, jagged(X, Y, X + (r() - 0.5) * 130, Y + (r() - 0.5) * 60, f, 14, 5), RAMP.dragon, 6, 1); }
+      cover(p, c, RAMP.miasma, 5);
+      const q = c.a / (c.w + 200), R = 420 * easeOut(q, 2.2);
+      if (q < 1) for (let i = 0; i < 6; i++) { const f = flick(c.a + i * 31) * 5 + i, X = c.x + (i - 2.5) / 2.5 * R * 0.9 + (hash(f, i, 1) - 0.5) * 50, Y = FEET + 6 + hash(f, i, 2) * 50, L = 46 + 50 * hash(f, i, 3), s = hash(f, i, 4) < 0.5 ? -1 : 1; bolt(p, jagged(X - s * L, Y - 10, X + s * L, Y + 14, f, 13, 6), RAMP.dragon, 7, 1.05); } // 구름 속에서 번쩍이는 용뢰
     },
     hit(p, c, x) { const rand = dice(x.seed); for (let i = 0; i < 9; i++) { const X = x.X + (rand() - 0.5) * 170, k = (x.age - rand() * 240) / 360, h = 60 + rand() * 60; if (k > 0 && k < 1) blaze(p, X, CARD.y + CARD.h - 4, 15, h * Math.sin(k * Math.PI) + 8, x.age * 2 + i * 90, 0.95, RAMP.dragon, i); } },
   },
@@ -459,6 +451,125 @@ const ART = {
     },
   },
 };
+
+// ── 알바트리온 ── 입에 기운을 모은다(뿜은 뒤의 장면은 턴연출.js 의 engulf)
+for (const [art, el] of Object.entries(ELEMENT)) ART[art] = {
+  windup(p, c) {
+    for (const lag of [0, 0.5]) inhale(p, c.x, c.y + 8, (c.u * 1.3 + lag) % 1.1, 300, RAMP[el], c.seed + lag * 8);
+    orb(p, c.x, c.y + 8, 10 + 34 * c.u, RAMP[el], { power: 1.2 * smooth(c.u * 2), rough: 0.45, t: c.t * 2 });
+  },
+};
+
+// ── 블랙월 ── 모든 것이 네모난 조각과 곧은 선으로 움직인다
+// 네모난 파동. 몇 줄은 빠져서 화면이 깨진 것처럼 보인다
+function boxring(p, x, y, R, ramp, f, { flat = 0.7, thick = 0.14, power = 1 } = {}) {
+  if (power <= 0 || R < CELL) return;
+  dots(p, x - R, y - R * flat, x + R, y + R * flat, ramp, (X, Y) => {
+    const r = Math.max(Math.abs(X - x), Math.abs(Y - y) / flat) / R;
+    return r > 1 || hash(Math.floor(Y / 8), f, 7) < 0.2 ? 0 : power * (1 - (1 - r) / thick);
+  });
+}
+// 조준 괄호: 네 모서리만 남은 네모
+function bracket(p, x, y, R, ramp, power = 1) {
+  dots(p, x - R, y - R, x + R, y + R, ramp, (X, Y) => { const a = Math.abs(X - x) / R, b = Math.abs(Y - y) / R; return Math.max(a, b) > 1 || Math.max(a, b) < 1 - 9 / R || Math.min(a, b) < 0.55 ? 0 : power; });
+}
+// 쏟아지는 코드. 줄마다 머리가 밝고 꼬리로 갈수록 드문드문해진다
+function code(p, x0, y0, x1, y1, t, n, power, seed = 1) {
+  if (power <= 0) return;
+  for (let i = 0; i < n; i++) {
+    const gx = Math.floor((x0 + (x1 - x0) * hash(i, seed, 1)) / CELL), ramp = hash(i, seed, 2) < 0.22 ? RAMP.cyan : RAMP.void, L = 8 + Math.floor(hash(i, seed, 3) * 12), H1 = (y1 - y0) / CELL + L * 2, head = Math.floor((t / (26 + 26 * hash(i, seed, 4)) + hash(i, seed, 5) * H1) % H1);
+    for (let k = 0; k < L; k++) for (let w = 0; w < 2; w++) {
+      const gy = Math.floor(y0 / CELL) + (head - k) * 2, lit = hash(gx + w, gy, seed + Math.floor(t / 160));
+      if (gy * CELL >= y0 && gy * CELL < y1 && lit > 0.4 + 0.4 * k / L && hash(i, k, 9) < power * 1.3) cell(p, gx + w, gy, ramp[k === 0 ? 4 : k < 3 ? 3 : k < L * 0.6 ? 2 : 1]);
+    }
+  }
+}
+// 옆으로 튀는 네모 조각
+const debris = (p, x, y, age, seed, n = 18, far = 150) => { chips(p, x, y, age, RAMP.void, { n, far, flat: 0.4, drop: 16, seed, size: 4 }); chips(p, x, y, age, RAMP.cyan, { n: n >> 1, far: far * 0.8, flat: 0.4, drop: 10, seed: seed + 1, size: 3 }); };
+// 눈에서 카드까지 이어지는 곧은 광선
+const beam = (p, c, x, w, fade, power = 1.3) => ray(p, c.x, c.y, x.X, x.Y, RAMP.void, { w0: w * 0.6, w1: w, power, fade });
+const eye = (p, c, size = 1) => { if (c.a < STEP * 5) flare(p, c.x, c.y, [90, 140, 116, 80, 46][flick(c.a, STEP)] * size, RAMP.void, 0, [1.4, 1.1, 0.85, 0.6, 0.4][flick(c.a, STEP)]); };
+const closing = (p, c) => { for (let i = 0; i < 3; i++) { const q = (c.u * 1.5 + i / 3) % 1; boxring(p, c.x, c.y, 60 + 210 * (1 - q), RAMP.void, flick(c.t), { power: 0.8 * q * c.u, thick: 0.1 }); } };
+Object.assign(ART, {
+  // 데이터 덩어리가 카드로 쏟아져 박힌다
+  crash: {
+    reach: 240,
+    windup: closing,
+    front(p, c) {
+      eye(p, c);
+      for (const x of c.targets) for (let i = 0; i < 7; i++) {
+        const wait = i * 16, q = (c.a + STEP - wait) / (x.w - wait), dx = (hash(i, x.i, 3) - 0.5) * 130, dy = (hash(i, x.i, 4) - 0.5) * 110, ramp = i % 3 ? RAMP.void : RAMP.cyan, w = 2 + Math.floor(hash(i, x.i, 5) * 4);
+        if (q <= 0 || q >= 1) continue;
+        for (let k = 0; k < 4; k++) { const r = q - k * 0.07; if (r > 0) { const X = c.x + (x.X + dx - c.x) * r, Y = c.y + (x.Y + dy - c.y) * r ** 1.3; for (let v = 0; v < 2; v++) for (let u = 0; u < w; u++) cell(p, Math.floor(X / 12) * 3 + u, Math.floor(Y / 8) * 2 + v, ramp[3 - k + (k ? 0 : 1)]); } }
+      }
+    },
+    hit(p, c, x) { if (x.age < 300) boxring(p, x.X, x.Y, 40 + 74 * easeOut(x.age / 300, 2), RAMP.void, flick(x.age, STEP), { flat: 0.9, power: 1.2 * (1 - x.age / 300) }); debris(p, x.X, x.Y, x.age, x.seed); },
+  },
+  // 눈이 달아오르며 네모난 파동과 코드가 치솟는다
+  overclock: {
+    reach: 120,
+    windup(p, c) { closing(p, c); inhale(p, c.x, c.y, c.u * 1.1, 260, RAMP.void, c.seed); },
+    front(p, c) {
+      const live = 1 - smooth((c.a - 420) / 240);
+      code(p, c.x - 300, BOX.y0, c.x + 300, BOX.y1, -c.a + 4000, 34, live, c.seed);
+      for (let i = 0; i < 4; i++) { const q = (c.a - i * 110) / 380; if (q > 0 && q < 1) boxring(p, c.x, c.y, 50 + 300 * easeOut(q, 1.8), i % 2 ? RAMP.cyan : RAMP.void, flick(c.a, STEP) + i, { flat: 0.42, power: 1.25 * (1 - q) }); }
+      if (c.a < 600) crackle(p, c.x, c.y, c.a, 150, RAMP.void, c.a < 340 ? 5 : 3, 9, c.seed);
+      eye(p, c, 1.2);
+      debris(p, c.x, c.y, c.a, c.seed, 26, 330);
+    },
+  },
+  // 조준선이 좁혀지다가 굵은 광선이 꿰뚫는다
+  deadeye: {
+    reach: 280,
+    windup(p, c) { closing(p, c); for (const x of c.targets) { bracket(p, x.X, x.Y, 170 - 70 * smooth(c.u), RAMP.void, 0.5 + 0.4 * c.u); if (flick(c.t, STEP) % 3) beam(p, c, x, 3, 0, 0.55); } },
+    front(p, c) {
+      for (const x of c.targets) {
+        const k = clamp01(c.a / (x.w - 80)), a = c.a - x.w + 60;
+        if (a < 0) { beam(p, c, x, 4 + 3 * k, 0, 0.7 + 0.2 * (flick(c.a, STEP) % 2)); bracket(p, x.X, x.Y, 100 - 46 * smooth(k), RAMP.void, 1); orb(p, c.x, c.y, 16 + 26 * k, RAMP.void, { power: 1.2, rough: 0.3, t: c.a * 3 }); } else if (a < 340) { beam(p, c, x, 34 * (1 - a / 420), clamp01((a - 120) / 220), 1.5); if (a < STEP * 4) flare(p, c.x, c.y, 120 - a * 0.4, RAMP.void, 0, 1.2 - a / 200); }
+      }
+    },
+    hit(p, c, x) {
+      if (x.age < STEP * 5) flare(p, x.X, x.Y, [90, 132, 110, 80, 46][flick(x.age, STEP)], RAMP.void, 0, [1.4, 1.1, 0.85, 0.6, 0.4][flick(x.age, STEP)]);
+      for (const wait of [0, 90]) { const q = (x.age - wait) / 320; if (q > 0 && q < 1) boxring(p, x.X, x.Y, 36 + 110 * easeOut(q, 2), wait ? RAMP.cyan : RAMP.void, flick(x.age, STEP), { flat: 0.9, power: 1.2 * (1 - q) }); }
+      debris(p, x.X, x.Y, x.age, x.seed, 26, 190);
+    },
+  },
+  // 붉은 선이 카드를 훑고, 약점마다 조준 괄호가 채워진다
+  vuln: {
+    reach: 160,
+    windup: closing,
+    front(p, c) {
+      const q = c.a / 440, live = 1 - smooth((c.a - 440) / 200);
+      code(p, c.x - 250, BOX.y0, c.x + 250, BOX.y1, c.a + 900, 30, live, c.seed);
+      if (c.a < STEP * 5) eye(p, c, 0.9);
+      if (q < 1) { const y = BOX.y0 + (H - 20 - BOX.y0) * smooth(q); dots(p, 0, y - 90, W, y + 5, RAMP.void, (X, Y) => (Y > y - 5 ? 1.1 : 0.5 * (1 - (y - Y) / 90) ** 2 + 0.25 * (hash(Math.floor(X / 12), Math.floor(Y / 8), 3) - 0.6))); }
+      for (const x of c.party) { const a = c.a - 200 - x.col * 40, k = clamp01(a / 160); if (a > 0 && a < 340) { bracket(p, x.X, x.Y, 100 - 48 * easeOut(k, 2), RAMP.void, a > 240 && flick(a, STEP) % 2 ? 0 : 1); if (a >= 160 && a < 280) boxring(p, x.X, x.Y, 52 + 50 * (a - 160) / 120, RAMP.cyan, 1, { flat: 1, power: 1 - (a - 160) / 130 }); } }
+    },
+  },
+  // 붉은 칼금이 엇갈려 그어지고 카드가 조각조각 흘러내린다
+  killnine: {
+    reach: 200,
+    windup(p, c) { closing(p, c); for (const x of c.targets) bracket(p, x.X, x.Y, 130 - 60 * smooth(c.u), RAMP.void, 0.5 + 0.5 * c.u); },
+    front(p, c) { eye(p, c); for (const x of c.targets) if (c.a < x.w) { bracket(p, x.X, x.Y, 70, RAMP.void, flick(c.a, STEP) % 2 ? 1 : 0.4); beam(p, c, x, 5, 0, 0.8); } },
+    hit(p, c, x) {
+      for (const [s, wait] of [[1, 0], [-1, 70]]) { const a = x.age - wait, k = easeOut((a + STEP) / 90, 2); if (a >= 0 && a < 420) ray(p, x.X - s * 104, x.Y - 100, x.X - s * 104 + s * 208 * k, x.Y - 100 + 230 * k, RAMP.void, { w0: 5, w1: 13, power: 1.4, fade: clamp01((a - 160) / 260), seed: x.seed }); }
+      if (x.age > 90) code(p, x.X - 92, x.Y - 60, x.X + 92, CARD.y + CARD.h - 6, x.age * 1.5, 22, 1 - smooth((x.age - 260) / 240), x.seed);
+      debris(p, x.X, x.Y, x.age - 70, x.seed, 26, 170);
+    },
+  },
+  // 장벽이 열려 온 화면에 파동과 코드가 쏟아진다
+  gateway: {
+    reach: 200,
+    windup(p, c) { closing(p, c); for (const lag of [0, 0.5]) inhale(p, c.x, c.y, (c.u * 1.4 + lag) % 1.1, 420, RAMP.void, c.seed + lag * 8); orb(p, c.x, c.y, 20 + 50 * c.u, RAMP.void, { power: c.u, rough: 0.5, t: c.t * 2 }); },
+    front(p, c) {
+      code(p, 0, 0, W, H, c.a + 2000, 60, 1 - smooth((c.a - 480) / 240), c.seed);
+      for (let i = 0; i < 5; i++) { const q = (c.a - i * 90) / 460; if (q > 0 && q < 1) boxring(p, c.x, c.y, 60 + 560 * easeOut(q, 1.7), i % 2 ? RAMP.cyan : RAMP.void, flick(c.a, STEP) + i, { flat: 0.62, thick: 0.1, power: 1.3 * (1 - q) }); }
+      eye(p, c, 1.6);
+      debris(p, c.x, c.y, c.a, c.seed, 40, 520);
+    },
+    hit(p, c, x) { if (x.age < 300) boxring(p, x.X, x.Y, 40 + 74 * easeOut(x.age / 300, 2), RAMP.void, flick(x.age, STEP), { flat: 0.9, power: 1.2 * (1 - x.age / 300) }); debris(p, x.X, x.Y, x.age, x.seed, 22, 170); },
+  },
+});
 
 // 몸 둘레로 빛 고리가 떠오르며 기운이 돌아온다. half: -1 몸 뒤, 1 몸 앞
 function regrow(p, c, a, ramp, half) {
@@ -531,7 +642,6 @@ function spike(p, x, y, a, fall, len, seed) {
   chips(p, x + 8, y - len * 0.45, stuck - 200, RAMP.ice, { n: 18, far: 90, drop: 130, life: 340, seed: seed + 1, size: 3 });
 }
 
-const has = art => !!ART[art];
 const reachOf = art => ART[art]?.reach;
 const windup = (p, c) => { const art = ART[c.art]; if (art?.windup) art.windup(p, c); else if (c.heavy) inhale(p, c.x, c.y, c.u * 1.1, 250, c.ramp, c.seed); };
 const cast = (p, c, layer) => { if (c.a >= 0) ART[c.art]?.[layer]?.(p, c); };
@@ -546,6 +656,22 @@ function rock(p, x, y, R, t, u) {
     if (r > 1) { const lick = 0.22 + 0.72 * cloud(Math.cos(th) * 2.6 + 5 + t / 420, Math.sin(th) * 2.6 + 5 - t / 260, 5), q = (r - 1) / lick; return q > 1 ? 0 : 0.82 * (1 - q) ** 0.8 + 0.1; }
     const bulge = 1 + 0.55 * r * r, n = cloud(dx * bulge * 2.4 + 8, dy * bulge * 2.4 + 8 + t / 1500, 11), crack = 1 - Math.abs(n - 0.5) * 9, lit = 0.16 + 0.2 * (1 - (dx * 0.5 + dy * 0.6 + 1) / 2);
     return Math.max(lit + 0.18 * (n - 0.5), 0.45 + 0.55 * crack) * (crack > 0 ? 1 : 0.95) + 0.75 * smooth((r - 0.72) / 0.28) + 0.35 * u ** 3;
+  });
+}
+// 온 화면을 삼킨 불바다: 가운데에서 바깥으로 불길이 흘러 나간다. power 가 줄면 가장자리부터 비친다
+function inferno(p, x, y, t, power, ramp = RAMP.fire) {
+  dots(p, 0, 0, W, H, ramp, (X, Y) => {
+    const dx = X - x, dy = (Y - y) * 1.3, r = Math.hypot(dx, dy), th = Math.atan2(dy, dx), n = cloud(Math.cos(th) * 5 + 9, Math.sin(th) * 5 + 9 + r / 300 - t / 340, 4), m = cloud(r / 54 - t / 100, th * 3.2 + 20, 7);
+    return power * (1.12 - r / 620) + 1.25 * (n - 0.5) + 0.95 * (m - 0.5);
+  });
+}
+// 한 점에서 새어 나와 도는 빛살
+function shine(p, x, y, R, t, power, ramp = RAMP.fire) {
+  dots(p, x - R, y - R, x + R, y + R, ramp, (X, Y) => {
+    const dx = X - x, dy = Y - y, r = Math.hypot(dx, dy) / R, th = Math.atan2(dy, dx) / TAU + 1;
+    if (r > 1) return 0;
+    const a = noise(((th * 13 + t / 1100) % 13), 1, 2) * 0.6 + noise(((th * 29 - t / 700 + 29) % 29), 5, 3) * 0.4;
+    return power * (1 - r) ** 0.8 * smooth((a - 0.42) / 0.3) * 1.25;
   });
 }
 // 이쪽으로 날아오는 혜성: 둘레의 빛줄기가 바깥으로 흐른다
@@ -569,4 +695,4 @@ function comet(p, x, y, R, dx, dy, t, u) {
   rock(p, x, y, R, t, u);
 }
 
-module.exports = { has, reachOf, windup, cast, hit, cataclysm, meteor, comet, rake };
+module.exports = { ART, ELEMENT, reachOf, windup, cast, hit, cataclysm, inferno, shine, meteor, comet };
