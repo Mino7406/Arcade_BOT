@@ -288,11 +288,12 @@ function spin(view, part) {
       if (s > 0.9 && s < 3) parts.dragonRing(p, cx, WIN_CY, v.ring, 1.2, 0.75, 0.9 * (1 - (s - 1) / 2.4));
       parts.dragonSparks(p, 47 + Math.floor(slow / 160), Math.round(v.sparks * (1 - gone)), cx, WIN_CY, v.spread);
     }
-    if (s >= 2.6) parts.dragonSparks(p, 41 + Math.floor(t / 160), 18, cx, WIN_CY, 100, true); // 도는 동안은 칸 둘레에서 불씨만 반짝인다
+    const calm = smooth((t - last) / (SETTLE * 0.7)); // 릴이 멈추면 불씨가 잦아들고 테두리가 결과 그림의 두께로 줄어든다
+    if (s >= 2.6) parts.dragonSparks(p, 41 + Math.floor(t / 160), Math.round(18 * (1 - calm)), cx, WIN_CY, 100, true); // 도는 동안은 칸 둘레에서 불씨만 반짝인다
     const pulse = 0.5 + 0.5 * Math.sin(t / 95), hot = smooth(t / 500), rim = (grow, lw, a, b) => p.strokeRoundRect(x - grow, WIN_Y - grow, WIN_W + grow * 2, WIN_H + grow * 2, 10 + grow, lw, hexOf(mix(a, b, hot * (0.6 + 0.4 * pulse))));
-    rim(10 + 2 * pulse, 3, [18, 4, 26], [90, 14, 76]);
-    rim(6, 4, [42, 12, 82], [232, 68, 158]);
-    rim(2, 3, [90, 26, 150], [255, 200, 230]);
+    rim((10 + 2 * pulse) * (1 - calm) + 7 * calm, 3, [18, 4, 26], [90, 14, 76]);
+    rim(6 - 2 * calm, 4 + calm, [42, 12, 82], [232, 68, 158]);
+    rim(2 - calm, 3 + 2 * calm, [90, 26, 150], [255, 200, 230]);
     clunk(t, [255, 150, 210]);
     if (t > 640 && t < 1000) wash(p, [255, 190, 236], 0.4 * (1 - Math.abs(t - 760) / 240));
     if (s > 1) p.roundRect(53, BOTTOM_PLATE_Y + 3, 494, PLATE_H - 6, 10, '#150a14', 0.7); // 빛줄기가 판 위로 번져도 글자가 읽히게

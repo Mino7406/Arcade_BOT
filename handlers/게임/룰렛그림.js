@@ -520,17 +520,11 @@ function paintSlot({ reels = [null, null, null], bet, right = '', rightColor = '
     }
   }
 
-  // 역린으로 다시 돌린 릴(결과 화면): 용 속성 분홍 테두리 + 불씨 — 어느 칸을 다시 돌렸는지 한눈에 보인다
+  // 역린으로 다시 돌린 릴: 테두리로만 알린다(맞은 칸은 초록 테두리 안쪽에 분홍 선, 아니면 분홍 테두리). 멈춘 그림에 불길을 남기면 얼룩처럼 보인다
   if (rerolled != null) {
-    const x = WIN_X[rerolled];
-    p.strokeRoundRect(x - 12, WIN_Y - 12, WIN_W + 24, WIN_H + 24, 22, 1.6, '#0a0210'); // 어두운 외곽선
-    p.strokeRoundRect(x - 11, WIN_Y - 11, WIN_W + 22, WIN_H + 22, 21, 5, '#8a1a64'); // 바깥 열기
-    p.strokeRoundRect(x - 7, WIN_Y - 7, WIN_W + 14, WIN_H + 14, 17, 5, '#f04aa6'); // 굵은 본 테두리
-    p.strokeRoundRect(x - 3, WIN_Y - 3, WIN_W + 6, WIN_H + 6, 13, 3, '#ffd0ea'); // 안쪽 밝은 선
-    const rcx = x + WIN_W / 2; // 발동 연출의 '여운' 장면과 같은 빛줄기·고리·불씨를 심볼 위로 얇게 입힌다(심볼은 읽히게 코어는 없음)
-    dragonField(p, { cx: rcx, cy: WIN_CY, R: 200, coreR: 0, power: 0.5, rot: 0.9, seed: 31, alphaK: 0.62, pal: DRG_PINK }); // 심볼 위로도 얇게 지나가는 빛줄기(과하지 않게)
-    dragonRing(p, rcx, WIN_CY, 140, 0.8, 0.32, 0.45, null, DRG_PINK);
-    dragonSparks(p, 71, 38, rcx, WIN_CY, 165);
+    const x = WIN_X[rerolled], rim = (grow, r, lw, color) => p.strokeRoundRect(x - grow, WIN_Y - grow, WIN_W + grow * 2, WIN_H + grow * 2, r, lw, color);
+    if (winIdx.includes(rerolled)) rim(-4, 8, 3, '#ff7cc0');
+    else { rim(6, 16, 6, '#5a1048'); rim(4, 14, 5, '#d63c94'); rim(1, 11, 5, '#ff9ed2'); }
   }
 
   if (jackpot && !hacked && !wall) topText(p, 'JACKPOT !', { size: 26, color: ['#fffbe0', '#ffd23f'] });
@@ -723,8 +717,7 @@ const DRG_LINE = '#0a0210';
 const CELL = 4; // 도트 한 칸(설계 좌표). 레이드 연출의 AG 와 같은 크기
 const BAY4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const bay = (i, j) => (BAY4[(j & 3) * 4 + (i & 3)] + 0.5) / 16;
-const DRG_PINK = ['#12041a', '#34093e', '#6c1258', '#b01a74', '#e8407e', '#ffa0d4', '#ffffff']; // 도는 화면·결과 화면용: 분홍 위주에 보랏빛을 살짝만
-function dramp(v, i, j, pal = DRG) { const f = Math.max(0, Math.min(0.9999, v)) * (pal.length - 1), k = Math.floor(f); return pal[Math.min(pal.length - 1, k + (f - k > bay(i, j) ? 1 : 0))]; }
+function dramp(v, i, j) { const f = Math.max(0, Math.min(0.9999, v)) * (DRG.length - 1), k = Math.floor(f); return DRG[Math.min(DRG.length - 1, k + (f - k > bay(i, j) ? 1 : 0))]; }
 const hash2 = (x, y, k = 0) => { let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(k | 0, 1274126177)) >>> 0; h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 function vnoise(x, y, k = 0) {
   const xi = Math.floor(x), yi = Math.floor(y), u = (t) => t * t * (3 - 2 * t), fx = u(x - xi), fy = u(y - yi);
@@ -747,7 +740,7 @@ const cell = (p, ci, cj, hex) => p.rect(ci * CELL, cj * CELL, CELL, CELL, hex);
 const inSkip = (skip, px, py) => !!skip && (Array.isArray(skip) ? skip : [skip]).some(r => px > r.x0 && px < r.x1 && py > r.y0 && py < r.y1);
 const winRect = (i, pad = 3) => ({ x0: WIN_X[i] - pad, x1: WIN_X[i] + WIN_W + pad, y0: WIN_Y - pad, y1: WIN_Y + WIN_H + pad });
 // 용의 기운 한 덩어리: 중심에 맺힌 빛(core) + 방사 빛줄기(ray) + 잡음을 4px 도트 격자에 용 램프(디더링)로 칠한다. skip 은 칠하지 않을 사각형(결과 화면에서 심볼을 가리지 않게).
-function dragonField(p, { cx, cy, R, coreR, power = 1, rays = 13, rot = 0, seed = 11, skip = null, alphaK = 1, pal = DRG }) {
+function dragonField(p, { cx, cy, R, coreR, power = 1, rays = 13, rot = 0, seed = 11, skip = null, alphaK = 1 }) {
   const X0 = 26, X1 = 574, Y0 = 14, Y1 = 242;
   const fx0 = Math.max(X0, cx - R * 1.3), fx1 = Math.min(X1, cx + R * 1.3), fy0 = Math.max(Y0, cy - R), fy1 = Math.min(Y1, cy + R);
   for (let cj = Math.floor(fy0 / CELL); cj < Math.ceil(fy1 / CELL); cj++) for (let ci = Math.floor(fx0 / CELL); ci < Math.ceil(fx1 / CELL); ci++) {
@@ -759,18 +752,18 @@ function dragonField(p, { cx, cy, R, coreR, power = 1, rays = 13, rot = 0, seed 
     const n = fbm(px / 10, py / 10, seed) * 0.34 * Math.max(0, 1 - d * 0.9);
     const v = core * 1.15 + ray * 0.95 + n - 0.1;
     if (v < 0.17) continue; // 어두운 램프 색은 이웃한 릴 위에서 칙칙한 얼룩이 되므로 밝은 부분만 칠한다
-    cell(p, ci, cj, hexA(dramp(Math.max(v, 0.52), ci, cj, pal), Math.min(0.9, 0.3 + v * 0.7) * alphaK));
+    cell(p, ci, cj, hexA(dramp(Math.max(v, 0.52), ci, cj), Math.min(0.9, 0.3 + v * 0.7) * alphaK));
   }
 }
 // 도트로 이어진 충격 고리(타원). thick 은 두께(도트 칸 수), density 는 점이 찍힐 확률
-function dragonRing(p, cx, cy, ringR, thick, density, alpha, skip = null, pal = DRG) {
+function dragonRing(p, cx, cy, ringR, thick, density, alpha, skip = null) {
   const X0 = 26, X1 = 574, Y0 = 14, Y1 = 242;
   for (let cj = Math.floor((cy - ringR) / CELL) - 1; cj < Math.ceil((cy + ringR) / CELL) + 1; cj++) for (let ci = Math.floor((cx - ringR * 1.25) / CELL) - 1; ci < Math.ceil((cx + ringR * 1.25) / CELL) + 1; ci++) {
     const px = ci * CELL + CELL / 2, py = cj * CELL + CELL / 2;
     if (px < X0 || px > X1 || py < Y0 || py > Y1) continue;
     if (inSkip(skip, px, py)) continue;
     const d = Math.hypot(px - cx, (py - cy) / 0.8);
-    if (Math.abs(d - ringR) < CELL * thick && hash2(ci, cj, 3) < density) cell(p, ci, cj, hexA(dramp(0.72 + hash2(ci, cj, 4) * 0.3, ci, cj, pal), alpha));
+    if (Math.abs(d - ringR) < CELL * thick && hash2(ci, cj, 3) < density) cell(p, ci, cj, hexA(dramp(0.72 + hash2(ci, cj, 4) * 0.3, ci, cj), alpha));
   }
 }
 

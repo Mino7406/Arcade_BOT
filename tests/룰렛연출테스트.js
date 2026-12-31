@@ -1,7 +1,7 @@
 // 룰렛 연출 테스트: node tests/룰렛연출테스트.js — 움직이는 그림이 어느 경우에나 결과 그림에서 끝나는지, 길이와 크기가 알맞은지, 릴이 제자리에서 멈추는지
 const assert = require('assert');
 const { spin, playMs } = require('../handlers/게임/룰렛연출');
-const { renderSlot, paintSlot } = require('../handlers/게임/룰렛그림');
+const { renderSlot, paintSlot, parts: { SCALE, WIN_X, WIN_W, WIN_H, WIN_Y } } = require('../handlers/게임/룰렛그림');
 const { resultSlot } = require('../handlers/게임/룰렛');
 const { decodePng } = require('../handlers/공통/png');
 const { readGif } = require('./움짤읽기');
@@ -39,6 +39,19 @@ for (const [name, view] of Object.entries(CASES)) {
 assert.ok(len['앞 두 칸이 같음'] > len.더블 + 1000, '앞의 두 칸이 같으면 마지막 릴을 더 끈다');
 assert.ok(len.꽝 >= 4000, `릴이 도는 모습이 너무 빨리 끝나지 않는다(${len.꽝}ms)`);
 assert.ok(len.잭팟 > len.꽝 + 2000, '크게 맞을수록 오래 보여 준다');
+
+// 역린: 결과 그림에는 다시 돌린 칸의 테두리만 남는다. 빛줄기나 불씨가 심볼, 옆 칸, 위아래 판을 덮지 않는다
+for (const [name, reels, multiplier, index] of [['꽝 난 칸', ['🔔', '🔔', '🍒'], 1.2, 2], ['맞은 칸', ['💎', '💎', '🍒'], 1.2, 1], ['세 칸이 맞음', ['🍇', '🍇', '🍇'], 3, 0]]) {
+  const slot = rerolled => Buffer.from(paintSlot({ ...make(reels, multiplier).final, rerolled }).buf), plain = slot(null), marked = slot(index), edge = 10, w = 600 * SCALE, stray = [];
+  let mark = 0;
+  for (let i = 0; i < plain.length; i++) {
+    if (plain[i] === marked[i]) continue;
+    const x = (Math.floor(i / 3) % w + 0.5) / SCALE - WIN_X[index], y = (Math.floor(i / 3 / w) + 0.5) / SCALE - WIN_Y;
+    if (x < -edge || x > WIN_W + edge || y < -edge || y > WIN_H + edge || (x > edge && x < WIN_W - edge && y > edge && y < WIN_H - edge)) stray.push([Math.round(x), Math.round(y)]); else mark++;
+  }
+  assert.ok(!stray.length, `역린(${name}): 테두리 밖에 그려진 점 ${stray.length}개`);
+  assert.ok(mark > 1000, `역린(${name}): 다시 돌린 칸을 알아볼 수 있다`);
+}
 
 // 같은 판은 언제 그려도 같은 그림이고, 그리고 나서도 다른 그림이 달라지지 않는다
 assert.ok(spin(CASES.더블).equals(spin(CASES.더블)), '같은 판은 같은 그림');
