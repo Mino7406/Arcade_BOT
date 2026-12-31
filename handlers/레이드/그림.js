@@ -2361,5 +2361,5 @@ function MINIONS() { if (minionsArt) return minionsArt; const make = findMonster
 module.exports = {
   renderRecruit, renderBattle, renderEnd, warmUp,
   battleFrame, // 움직이는 그림(턴연출.js)용 장면 한 장
-  kit: { W, H, SCALE: RENDER_SCALE, CARD: { y: CARD_Y, w: CARD_W, h: CARD_H, gap: CARD_GAP }, load, fonts: () => fonts, roleSprite, iconPx, banana: () => MINIONS().BANANA },
+  kit: { W, H, SCALE: RENDER_SCALE, CARD: { y: CARD_Y, w: CARD_W, h: CARD_H, gap: CARD_GAP }, load, fonts: () => fonts, roleSprite, iconPx, banana: () => MINIONS().BANANA, peel: PEEL, miniGhost: MINI_GHOST },
 };

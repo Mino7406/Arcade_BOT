@@ -1,19 +1,22 @@
 // 턴연출.js — 레이드 한 턴을 움직이는 그림(GIF) 한 장으로 그린다.
 // 파티원이 차례로 때리고(맞은 몬스터가 번쩍이고 HP 막대가 깎인다), 몬스터가 웅크렸다가 기술을 터뜨리고, 맞은 카드가 번쩍이며 흔들린다.
-// 장면은 모두 그림.js 의 전투 화면을 배경·몸·효과로 나눠 받아 겹치므로, 마지막 장면은 턴 결과 그림과 같다.
+// 배경·몸은 그림.js 의 전투 화면에서 나눠 받고, 그 위의 효과는 도트로 그린다(파티원은 타격연출.js, 몬스터의 기술은 기술연출.js).
+// 효과가 다 걷히면 턴 결과 그림(기술 효과를 뺀 것)에서 멈춘다.
 //
 // 필요한 것: r.prev(이 턴을 계산하기 전의 전투) · battle.lastTurn.steps·mid(전투.js 가 남기는 행동 순서). 없으면 null
 const { battleFrame, kit } = require('./그림');
 const { rolesOfMonster, moveFx } = require('./전투');
 const { record } = require('../공통/움짤');
-const { WHITE, clamp01, smooth, easeOut, mix, wash, shake, frameLight, rays } = require('../공통/연출');
+const { WHITE, clamp01, smooth, easeOut, mix, wash, shake, frameLight } = require('../공통/연출');
 const {
   W, H, S, PW, PH, CARD, STEP, MX, MY, BOX, cardX, cardMid, rgb, painter,
-  cut, stand, spreadOut, patch, same, reveal, tear, fade,
-  label, pop, trail, HP_BAR, ALAT_BAR, memberBar, cardLight, stampOf, stamp, oval, gather, crumble,
+  cut, stand, patch, same, tear, fade, label, pop, trail, HP_BAR, ALAT_BAR, memberBar, cardLight, crumble,
 } = require('./연출도구');
-const { RAMP, chips, flare, ring, strike: blow, tapsOf, heal, shield, meteor } = require('./타격연출');
+const { TAU, RAMP, dots, noise, cloud, ray, chips, flare, ring, orb, bolt, jagged, plus, blaze, puffs, weapon, inhale, seep } = require('./도트효과');
+const { strike: blow, tapsOf, heal, shield } = require('./타격연출');
+const skill = require('./기술연출');
 
+const ELEMENT = { alflame: 'fire', alwater: 'water', albolt: 'thunder', alice: 'ice', aldragon: 'aldragon' }; // 알바트리온의 기술 → 색 단계
 const LEAD = 160;                            // 첫 장면(고르던 화면 그대로)을 보여 주는 시간
 // 파티원 한 명의 차례: [준비하는 시간, 다음 사람까지의 시간]. 맞은 뒤의 여운은 다음 사람의 준비와 겹친다
 const BEAT = { hit: [200, 340], big: [400, 640], miss: [200, 300], heal: [160, 440], guard: [80, 240], cast: [160, 440], idle: [40, 160] };
@@ -25,17 +28,15 @@ const SETTLE = 560, RAGE = 760, DEATH = 1200;
 //  burst 제자리에서 부풀며 터뜨린다 · glitch 몸이 깨지며 터뜨린다 · self 자기에게 쓴다
 const WIND = { tackle: 300, leap: 520, blink: 360, burst: 300, glitch: 300, self: 200 }, WARN = 220;
 const MOTION = { attack: 'tackle', thump: 'tackle', smash: 'leap', curse: 'blink' };
-// 효과가 퍼지는 모양 → 카드에 닿기까지의 시간
-//  zoom 몬스터에게서 터져 나간다 · inhale 빨려 든다 · fall 위에서 떨어진다 · wave 둥글게 화면을 덮는다 · glitch 화면이 찢기며 바뀐다
-const REACH = { zoom: 80, inhale: 120, fall: 160, wave: 160, glitch: 160 };
+// 효과가 퍼지는 모양. 카드에 닿기까지의 시간은 기술마다 기술연출.js 의 reach
+//  dots 도트로 그린 효과가 날아간다(기술연출.js) · wave 알바트리온의 기술이 화면을 덮는다 · glitch 블랙월의 해킹으로 화면이 찢긴다
+const REACH = { dots: 80, wave: 200, glitch: 160 };
 const SPREAD = {
-  absorb: 'inhale', icefall: 'fall', boom: 'wave',
   crash: 'glitch', overclock: 'glitch', deadeye: 'glitch', vuln: 'glitch', killnine: 'glitch', gateway: 'glitch',
   alflame: 'wave', alwater: 'wave', albolt: 'wave', alice: 'wave', aldragon: 'wave',
 };
-const WAVE = { boom: '#ffe08a', alflame: '#ffd070', alwater: '#d8f4ff', albolt: '#fff6a0', alice: '#f0fbff', aldragon: '#ffd0f0' };
 // 화면 전체를 쓰는 큰 장면: 터지기까지 · 터진 뒤 끝까지
-const SCENE = { ambush: [680, 2100], comet: [680, 2100], escaton: [1080, 3000] };
+const SCENE = { ambush: [680, 1900], comet: [680, 1900], escaton: [1080, 3000] };
 
 // ── 언제 무엇이 일어나는지 ─────────────────────────────────────
 function plan(r) {
@@ -59,13 +60,14 @@ function plan(r) {
     out.strike = out.wind + before; out.hit = out.strike + 120; t = out.strike + rest;
   } else if (move || last.defused) {
     out.art = move ? last.monsterFx || moveFx(key, move) : 'dizzy';
-    out.spread = SPREAD[out.art] ?? 'zoom';
+    out.spread = SPREAD[out.art] ?? 'dots';
+    out.name = move?.name ?? '';
     out.hits = Object.keys(last.hits).length > 0;
     out.heavy = !!(move?.warn ?? key === 'smash');
     out.motion = !out.hits ? 'self' : MOTION[out.art] ?? (out.spread === 'glitch' ? 'glitch' : 'burst');
     out.wind = t + 60;
     out.strike = out.wind + WIND[out.motion] + (out.heavy && out.motion !== 'leap' ? WARN : 0);
-    out.hit = out.strike + (out.motion === 'leap' ? STEP : REACH[out.spread]);
+    out.hit = out.strike + (out.motion === 'leap' ? STEP : skill.reachOf(out.art) ?? REACH[out.spread]);
     t = out.hit + SETTLE;
   }
   if (last.reflect && out.hit != null) { out.counter = out.hit + 260; t = Math.max(t, out.counter + 480); }
@@ -113,9 +115,8 @@ function turn(r, part) {
   const ready = () => once('ready', () => draw(casting(), true, { fx: false, body: false, count: dealt }));
   const calm = () => once('calm', () => draw(ended, true, { fx: false, body: false }));
   const waiting = () => once('waiting', () => draw(ended, true, { fx: false, body: false, count: dealt })); // 반격이 닿기 전
-  // 마지막 모습
-  const after = (tick = 1) => once(`after${tick}`, () => draw(ended, true, { tick }));
-  const final = () => (T.rage == null ? after() : once('final', () => draw(b, true, { fx: false })));
+  const after = (tick = 1) => once(`after${tick}`, () => draw(ended, true, { tick })); // 화면을 덮는 기술이 한창인 모습
+  const final = () => (T.rage == null ? calmFull(1) : once('final', () => draw(b, true, { fx: false }))); // 마지막 모습
   // 몸만 오린 것: 파티의 차례 · 기술을 쓰는 자세 · 기술을 쓴 뒤
   const shape = (name, t, make, back) => { const tick = 1 + Math.floor(t / 80) % energy; return once(`${name}${tick}`, () => cut(make(tick), back())); };
   const body = t => shape('body', t, tick => draw(state(0), false, { clean: true, count: 0, tick }), () => party(0));
@@ -123,8 +124,6 @@ function turn(r, part) {
   const calmFull = tick => once(`calmFull${tick}`, () => draw(ended, true, { fx: false, tick }));
   const late = t => shape('late', t, calmFull, calm);
   const morph = () => once('morph', () => !same(pose(0), late(0)));  // 기술을 쓰면 몸이 바뀌는지(투명화 등)
-  const cardTop = Math.round((CARD.y - 6) * S);
-  const fx = () => once('fx', () => cut(after(), calmFull(1), 0, cardTop)); // 효과만
   const bob = t => Math.sin(t / 900 * Math.PI * 2) * 2;
 
   // ── 1) 파티의 차례 ──
@@ -200,6 +199,12 @@ function turn(r, part) {
   const targets = prev.members.map((m, i) => ({ c: order.indexOf(m.role), uid: m.userId, dmg: last.hits[m.userId] || 0, was: last.mid?.[i] ?? 0, now: b.members[i].hp }));
   const thrown = targets.filter(x => last.minionTargets?.[x.uid]), aimed = targets.filter(x => x.dmg && !last.minionTargets?.[x.uid]);
   const hitX = aimed.length === 1 ? cardMid(aimed[0].c) - MX : 0;   // 한 명만 노린 기술이면 그 카드 쪽
+  const spot = c => ({ col: c, X: cardMid(c), Y: CARD.y + 86, i: c });
+  // 기술연출.js 에 넘기는 것
+  const context = (t, m = {}) => ({
+    art: T.art, name: T.name, id: prev.monster.id, heavy: T.heavy, ramp, seed: N * 3 + 1, t, a: t - T.strike, w: T.hit - T.strike, u: clamp01((t - T.wind) / (T.strike - T.wind)),
+    x: MX + (m.dx ?? 0), y: MY + (m.dy ?? 0), targets: aimed.map(x => ({ ...spot(x.c), w: landing(x) - T.strike })), party: targets.filter(x => x.was > 0).map(x => spot(x.c)), minions: MINION_AT.slice(0, b.minions?.length ?? 0).map(dx => [MX + dx, 218]),
+  });
   // 몸의 자세 하나: { layer, dx, dy, sx, sy, … }. fast 면 조금 전 모습이 잔상으로 겹친다
   function crouch(t) { // 기술을 쓰기 전
     const ms = t - T.wind, len = T.strike - T.wind, u = clamp01(ms / len), k = smooth(u), shiver = T.heavy ? (Math.floor(t / STEP) % 2 ? 3 : -3) * k : 0;
@@ -259,40 +264,68 @@ function turn(r, part) {
     if (a < 0) {
       const u = (t - T.wind) / (T.strike - T.wind);
       ready().copy(p.buf);
-      if (T.motion === 'leap' && u > 0.55) { const k = (u - 0.55) / 0.45; for (const [w, c, al] of [[1, '#ff4a2a', 0.2], [0.7, '#ff8a4a', 0.22]]) oval(p, MX, MY + 62, (40 + 120 * k) * w, (9 + 22 * k) * w, c, al + 0.18 * k); } // 떨어질 자리
+      if (T.motion === 'leap' && u > 0.5) { const k = (u - 0.5) / 0.5; ring(p, MX, MY + 64, 60 + 130 * k, RAMP.wound, { flat: 0.19, thick: 0.9, power: 0.3 + 0.4 * k }); ring(p, MX, MY + 64, 210 - 70 * k, RAMP.wound, { flat: 0.19, thick: 0.12, power: 0.9 * k }); } // 떨어질 자리
       put(t, crouch);
-      if ((T.heavy && T.motion !== 'leap') || T.motion === 'self') gather(p, u, tint);
+      if (T.motion !== 'leap' && T.motion !== 'blink') { skill.windup(p, context(t)); if (T.spread === 'dots') stand(p, bubble()); }
       bananas(t);
       return;
     }
-    if (a >= 460) shine(t);
-    else {
-      ready().copy(p.buf);
-      if (age >= 0) { const early = T.counter != null && t < T.counter; patch(p, early ? waiting() : calm(), 0, 0, W, CARD.y - 8); if (early) patch(p, ready(), 0, 0, W, BOX.y0 - 2); } // 배지·회복량이 생긴다(반격으로 깎일 HP 는 아직 그대로)
-      if (T.spread !== 'wave' && T.spread !== 'glitch') for (const x of targets) card(x, t);
-      const m = put(t, lunge);
-      if (morph()) stand(p, late(t), { ...m, alpha: clamp01((a - STEP) / 200) * (m.alpha ?? 1) });
-      const s = a < STEP ? 0.35 : a < STEP * 2 ? 0.7 : a < STEP * 3 ? 0.95 : a < STEP * 4 ? 1.06 : 1;
-      if (T.spread === 'wave') { const bolt = T.art === 'albolt' && hitX; reveal(p, after(), MX + (bolt || 0), bolt ? 300 : MY + 20, 900 * clamp01((a + STEP) / 240) ** 1.5, rgb(WAVE[T.art] ?? '#ffffff'), 44); }
-      else if (T.spread === 'glitch') { const k = clamp01((a + STEP) / 220); tear(p, after(), k, Math.floor(a / STEP) + N * 7, a < 320 ? 34 * (1 - a / 400) : 0); }
-      else if (T.motion === 'tackle' || T.motion === 'blink') spreadOut(p, fx(), MX * S, MY * S, 1, { dx: (m.dx ?? 0) * S, dy: (m.dy ?? 0) * S, y1: cardTop, alpha: clamp01(a / 160) * (m.alpha ?? 1) });
-      else if (T.spread === 'inhale') spreadOut(p, fx(), MX * S, MY * S, 1 + 0.9 * (1 - smooth(a / 200)), { y1: cardTop, alpha: clamp01(a / 120 + 0.2) });
-      else if (T.spread === 'fall') spreadOut(p, fx(), MX * S, MY * S, 1, { dy: -190 * S * (1 - clamp01((a + STEP) / 160)) ** 1.4, y0: Math.round((BOX.y0 + 2) * S), y1: cardTop });
-      else spreadOut(p, fx(), MX * S, MY * S, s, { y1: cardTop });
-      if (T.motion === 'tackle' && a >= 80) slam(MX + hitX * 0.9, CARD.y + 36, a - 80);
-    }
+    if (T.spread === 'dots') strikeDots(t, a, age); else if (T.spread === 'wave') engulf(t, a); else hack(t, a);
+    for (const x of targets) flash(x, t);
+    if (T.spread === 'dots') { const c = context(t); for (const x of aimed) skill.hit(p, c, { ...spot(x.c), age: t - landing(x), seed: x.c * 3 + N }); }
     for (const x of targets) mark(x, t);
     bananas(t);
     if (last.monsterHeal && age >= 0) trail(p, ready(), calm(), hpBar, age / 520, GAINED);
     counter(t);
-    if (T.heavy && a < STEP * 2) wash(p, [255, 240, 220], a < STEP ? 0.5 : 0.2);
+    if (T.heavy && a < STEP * 2) wash(p, [255, 240, 220], a < STEP ? 0.4 : 0.15);
     if (T.hits && age >= 0 && age < 280) { const k = (T.heavy ? 9 : T.motion === 'tackle' ? 3 : 4) * (1 - age / 280), f = Math.floor(age / STEP); shake(p, (f % 2 ? -k : k) * S, (f % 3 - 1) * k * 0.6 * S); }
   }
-  // 다 퍼진 뒤의 모습. 용뢰를 두른 몬스터와 브레스는 조금 더 일렁인다
-  function shine(t) {
-    const a = t - T.strike - 460, live = energy > 1 || (alat && T.spread === 'wave');
-    after(live && t < T.end - STEP ? 1 + Math.floor(a / 80) % 3 : 1).copy(p.buf);
+  const bubble = () => once('bubble', () => cut(ready(), sick(), Math.round(BOX.y0 * S), Math.round((BOX.y0 + 70) * S))); // 기술 이름 말풍선. 효과에 가려지지 않게 맨 위에 다시 찍는다
+  // 도트로 그린 효과가 몬스터에게서 카드로 날아간다
+  function strikeDots(t, a, age) {
+    ready().copy(p.buf);
+    if (age >= 0) { const early = T.counter != null && t < T.counter; patch(p, early ? waiting() : calm(), 0, 0, W, CARD.y - 8); if (early) patch(p, ready(), 0, 0, W, BOX.y0 - 2); } // 배지·회복량이 생긴다(반격으로 깎일 HP 는 아직 그대로)
+    for (const x of targets) card(x, t);
+    const m = a < 460 ? lunge(t) : {}, c = context(t, m);
+    skill.cast(p, c, 'back');
+    if (a < 460) put(t, lunge); else stand(p, late(t));
+    if (a < 460 && morph()) stand(p, late(t), { ...m, alpha: clamp01((a - STEP) / 200) * (m.alpha ?? 1) });
+    skill.cast(p, c, 'front');
+    stand(p, bubble());
+    if (T.motion === 'tackle' && a >= 80) slam(MX + hitX * 0.9, CARD.y + 36, a - 80);
+  }
+  // 알바트리온의 기술: 입(벼락은 떨어진 자리)에서 번져 화면을 덮고, 일렁이다가, 점점이 걷힌다
+  function engulf(t, a) {
+    const off = clamp01((t - (T.end - 300)) / 260), [ox, oy] = T.art === 'albolt' && aimed.length ? [MX + hitX, CARD.y + 20] : [MX, MY + 30], live = after(1 + Math.floor(a / 80) % 3);
+    if (off > 0) live.copy(p.buf);
+    else {
+      ready().copy(p.buf);
+      put(t, lunge);
+      if (a >= 280) live.copy(p.buf);
+    }
+    if (a < 280) seep(p, live, (X, Y) => Math.hypot(X - ox, (Y - oy) * 1.15) / 720 + 0.3 * (cloud(X / 60, Y / 60, 3) - 0.5), 1.25 * easeOut((a + STEP) / 300, 1.3), RAMP[ELEMENT[T.art]]);
+    stir(t, a, 1 - off);
+    if (off > 0) seep(p, calm(), (X, Y) => 0.08 + 0.62 * noise(X / 70, Y / 70, 5) + 0.3 * Math.abs(Y - 300) / 340, 1.1 * off, RAMP[ELEMENT[T.art]]);
+    if (off > 0) stand(p, late(t), { alpha: off });
     if (T.counter != null && t < T.counter) patch(p, ready(), 0, 0, W, BOX.y0 - 2);
+  }
+  // 화면을 덮은 동안 흘러가는 것들
+  function stir(t, a, live) {
+    const el = ELEMENT[T.art], ramp = RAMP[el], fresh = clamp01(a / 160) * live;
+    if (fresh <= 0) return;
+    if (el === 'fire') { for (let i = 0; i < 4; i++) chips(p, MX, MY + 40, (a + i * 130) % 520, ramp, { n: 16, far: 520, dir: Math.PI / 2, spread: 2.6, drop: -40, life: 520, seed: i + Math.floor((a + i * 130) / 520) * 7, size: 3 }); for (let i = 0; i < 9; i++) blaze(p, 50 + i * 100, H + 6, 46, (70 + 40 * Math.sin(i * 2.1)) * fresh, t * 1.5 + i * 70, 1.05 * fresh, ramp, i); }
+    if (el === 'water') for (let i = 0; i < 3; i++) { const q = (a / 620 + i / 3) % 1; ring(p, MX, MY + 30, 90 + 560 * q, ramp, { flat: 0.6, thick: 0.05 + 0.05 * (1 - q), power: 1.15 * (1 - q) * fresh }); }
+    if (el === 'thunder') for (let i = 0; i < 4; i++) { const f = Math.floor(t / 80 + i * 0.37) * 5 + i * 3, r = (n => () => ((n = Math.sin(n * 91.7) * 4375.5) - Math.floor(n)))(f + 1), X = MX + hitX + (r() - 0.5) * 420; bolt(p, jagged(X, BOX.y0, MX + hitX + (r() - 0.5) * 60, CARD.y + 20, f, 30, 8), ramp, (i ? 8 : 20) * fresh, 1.1); }
+    if (el === 'ice') for (let i = 0; i < 22; i++) { const q = (a / 700 + noise(i * 3.1, 1, 2)) % 1, X = (noise(i * 7.7, 4, 3) * 1.5 - 0.25) * W, Y = -20 + (H + 40) * q; plus(p, X + Math.sin(q * 9 + i) * 24, Y, i % 3 ? 1 : 2, ramp[i % 3 ? 3 : 4], fresh); }
+    if (el === 'aldragon') for (let i = 0; i < 26; i++) { const q = (a / 420 + noise(i * 5.3, 2, 6)) % 1, th = i / 26 * TAU + noise(i, 9, 1), d = 110 + 560 * q ** 1.4; ray(p, MX + Math.cos(th) * d, MY + 20 + Math.sin(th) * d * 0.7, MX + Math.cos(th) * (d + 20 + 90 * q), MY + 20 + Math.sin(th) * (d + 20 + 90 * q) * 0.7, ramp, { w0: 2, w1: 8, power: 1.1 * fresh }); }
+  }
+  // 블랙월의 해킹: 화면이 찢기며 망가지고, 불쑥불쑥 어긋나다가, 되돌아온다
+  function hack(t, a) {
+    const f = Math.floor(a / STEP), off = clamp01((t - (T.end - 240)) / 200), jolt = a >= 320 && f % 5 < 2 ? 12 + 10 * (f % 3) : 0;
+    ready().copy(p.buf);
+    if (a < 320) put(t, lunge);
+    if (off < 1) tear(p, after(), clamp01((a + STEP) / 220), f + N * 7, a < 320 ? 34 * (1 - a / 400) : jolt);
+    if (off > 0) tear(p, calmFull(1), off, f + N * 11, 26 * (1 - off));
   }
   const landing = x => T.hit + 24 * Math.abs(x.c - 1.5);
   // 카드 한 장: 맞는 순간 결과 모습으로 바뀌며 흔들린다
@@ -300,23 +333,26 @@ function turn(r, part) {
     const age = t - (x.dmg ? landing(x) : T.hit + 40);
     if (age < 0) return;
     const k = x.dmg ? 9 * Math.max(0, 1 - age / 220) : 0;
-    patch(p, after(), cardX(x.c) - 6, CARD.y - 12, CARD.w + 12, CARD.h + 18, (Math.floor(age / STEP) % 2 ? -k : k), 0);
+    patch(p, calm(), cardX(x.c) - 6, CARD.y - 12, CARD.w + 12, CARD.h + 18, (Math.floor(age / STEP) % 2 ? -k : k), 0);
   }
-  // 맞은 카드 위의 번쩍임과 튀는 피해 숫자
-  function mark(x, t) {
+  // 맞은 카드의 번쩍임과 깎이는 HP
+  function flash(x, t) {
     const age = t - landing(x);
     if (age < 0) return;
-    if (x.now !== x.was && !T.scene) trail(p, ready(), after(), memberBar(x.c), age / 480, x.now < x.was ? LOST : GAINED);
-    if (!x.dmg) return;
-    if (age < STEP * 3) p.roundRect(cardX(x.c), CARD.y, CARD.w, CARD.h, 14, x.now <= 0 ? '#ff4030' : '#ffffff', [0.8, 0.42, 0.16][Math.floor(age / STEP)]);
-    if (age < STEP * 5) label(p, `-${x.dmg}`, cardX(x.c) + CARD.w - 38, CARD.y + 78, 24 * [2.3, 2, 1.6, 1.3, 1.12][Math.floor(age / STEP)], '#ff5a45');
+    if (x.now !== x.was && !T.scene) trail(p, ready(), calm(), memberBar(x.c), age / 480, x.now < x.was ? LOST : GAINED);
+    if (x.dmg && age < STEP * 3) p.roundRect(cardX(x.c), CARD.y, CARD.w, CARD.h, 14, x.now <= 0 ? '#ff4030' : '#ffffff', [0.7, 0.3, 0.1][Math.floor(age / STEP)]);
+  }
+  // 튀는 피해 숫자. 효과에 묻히지 않게 맨 위에 계속 그린다
+  function mark(x, t) {
+    const age = t - landing(x);
+    if (age >= 0 && x.dmg) label(p, `-${x.dmg}`, cardX(x.c) + CARD.w - 38, CARD.y + 78, 24 * ([2.3, 2, 1.6, 1.3, 1.12][Math.floor(age / STEP)] ?? 1), '#ff5a45');
   }
   // 부하가 던진 바나나가 포물선으로 날아간다
   function bananas(t) {
     const k = (t - T.hit + 280) / 280;
     if (!thrown.length || k <= 0 || k >= 1) return;
     const alive = MINION_AT.filter((_, i) => (last.steps.at(-1)?.minions[i] ?? prev.minions?.[i]?.hp) > 0);
-    thrown.forEach((x, i) => { const x0 = MX + (alive[i % alive.length] ?? 0), x1 = cardMid(x.c) + 40; stamp(p, stampOf('banana', kit.banana(), 6), x0 + (x1 - x0) * k, 222 + (CARD.y + 110 - 222) * k - Math.sin(k * Math.PI) * 80, { turn: k * 11 }); });
+    thrown.forEach((x, i) => { const x0 = MX + (alive[i % alive.length] ?? 0), x1 = cardMid(x.c) + 40, at = q => [x0 + (x1 - x0) * q, 222 + (CARD.y + 110 - 222) * q - Math.sin(q * Math.PI) * 80]; for (let j = 3; j > 0; j--) if (k - j * 0.06 > 0) orb(p, ...at(k - j * 0.06), 9 - j * 2, RAMP.gold, { power: 0.6 - j * 0.12 }); weapon(p, kit.banana(), ...at(k), { px: 8, turn: k * 11 }); });
   }
   // 도발한 수호자의 반격: 방패가 몬스터에게 날아가 부딪친다
   function counter(t) {
@@ -328,27 +364,28 @@ function turn(r, part) {
   }
 
   // ── 화면 전체를 쓰는 장면 ── 습격·혜성(하늘에서 떨어져 폭발)과 에스카톤(모았다가 화면을 삼키는 빛)
-  const land = stage => (stage === 3 ? after() : once(`land${stage}`, () => draw(ended, true, {}, stage)));
+  const land = stage => (stage === 3 ? final() : once(`land${stage}`, () => draw(ended, true, {}, stage)));
   function falling(t) {
     const u = (t - T.wind) / (T.strike - T.wind), quake = Math.floor(t / STEP) % 2 ? 1 : -1;
-    if (T.scene === 'ambush') { // 하늘에 떠 있던 불덩이를 오려 몬스터에게 떨어뜨린다
-      const omen = intent => once(`omen-${intent}`, () => draw({ ...mid(), intent }, false, { clean: true, body: false, count: dealt })), clear = omen('attack'), sky = once('sky', () => cut(omen('ambush'), clear)), k = u ** 2.2; // 예고 없이 떨어질 때도 하늘의 불덩이가 보이게 직접 그린다
-      clear.copy(p.buf);
+    if (T.scene === 'ambush') { // 하늘에서 불꼬리를 끌며 몬스터에게 떨어진다
+      const k = u ** 2;
+      once('omen', () => draw({ ...mid(), intent: 'attack' }, false, { clean: true, body: false, count: dealt })).copy(p.buf); // 예고로 떠 있던 별을 지우고 직접 그린다
       wash(p, [150, 14, 6], 0.32 * u);
       stand(p, body(t), { dx: quake * 4 * u, sy: 1 - 0.2 * k, sx: 1 + 0.1 * k, flash: 0.5 * k, tint: [255, 150, 90] });
-      spreadOut(p, sky, (MX + 188) * S, 104 * S, 1 + 0.7 * k, { dx: -188 * k * S, dy: 118 * k * S });
+      skill.comet(p, MX + 300 * (1 - k), -30 + (MY + 40) * k, 26 + 42 * k, 520, -430, t, u);
     } else { // 하늘의 점이 이쪽으로 다가오며 커진다
       sick().copy(p.buf);
       wash(p, [150, 14, 6], 0.34 * u);
-      meteor(p, MX, 176 + 40 * u ** 2, 12 + 190 * u ** 2.8, t, u);
+      skill.meteor(p, MX, 176 + 40 * u ** 2, 12 + 190 * u ** 2.8, t, u);
     }
     if (u > 0.35) shake(p, quake * 7 * (u - 0.35) * S, 0);
   }
   function charging(t) {
     const ms = t - T.wind, u = ms / (T.strike - T.wind), k = smooth(ms / 200);
     if (k < 1) { sick().copy(p.buf); stand(p, body(t)); const from = Buffer.from(p.buf); fade(p, from, land(0), k); } else land(0).copy(p.buf);
-    rays(p, MX * S, 230 * S, [255, 190, 110], 0.55 * u ** 1.5, t / 160, { beams: 10, reach: 520 });
-    gather(p, (ms % 540) / 540, ['#fff0c0', '#ff9a4a']); gather(p, ((ms + 270) % 540) / 540, ['#ffe0a0', '#ff6a2a']);
+    if (u > 0.15) for (let i = 0; i < 12; i++) { const th = i / 12 * TAU + t / 1300, L = 120 + 460 * u ** 1.4 * (0.7 + 0.3 * Math.sin(i * 2.4 + t / 130)); ray(p, MX + Math.cos(th) * (70 + L), 224 + Math.sin(th) * (70 + L) * 0.8, MX + Math.cos(th) * 60, 224 + Math.sin(th) * 48, RAMP.fire, { w0: 4 + 20 * u, w1: 7, power: 0.35 + 0.55 * u }); } // 몸에서 새어 나오는 빛
+    for (const lag of [0, 180, 360]) inhale(p, MX, 224, ((ms + lag) % 540) / 540 * 1.1, 420, RAMP.fire, Math.floor((ms + lag) / 540) * 3 + lag);
+    orb(p, MX, 224, 26 + 60 * u ** 2, RAMP.fire, { power: 1.15, rough: 0.4, t: t * 2 });
     wash(p, [255, 236, 200], 0.4 * u ** 4);
     if (u > 0.3) shake(p, (Math.floor(t / STEP) % 2 ? 1 : -1) * 8 * (u - 0.3) * S, (Math.floor(t / STEP) % 3 - 1) * 3 * (u - 0.3) * S);
   }
@@ -356,8 +393,17 @@ function turn(r, part) {
     const a = t - T.strike, esc = T.scene === 'escaton';
     if (esc) { // 방출(1) → 식음(2) → 여운(3)
       if (a < 1240) land(1).copy(p.buf); else if (a < 1840) fade(p, land(1), land(2), (a - 1240) / 600); else if (a < 2200) land(2).copy(p.buf); else if (a < 2800) fade(p, land(2), land(3), (a - 2200) / 600); else land(3).copy(p.buf);
-    } else if (a < 1160) land(0).copy(p.buf); else if (a < 1800) fade(p, land(0), land(3), (a - 1160) / 640); else land(3).copy(p.buf); // 폭발(0) → 잔잔함(3)
-    if (a < 1100) { chips(p, MX, MY + 22, a - 80, RAMP.fire, { n: 46, far: 420, seed: N, drop: 200, life: 900, size: 3 }); if (!esc) for (const x of targets) mark(x, t); } // 에스카톤의 빛은 카드까지 덮는다
+      for (let i = 0; i < 7; i++) { const age = a - i * 300; if (age >= 0 && age < 760) ring(p, MX, 236, 80 + 620 * easeOut(age / 760, 1.6), RAMP.fire, { flat: 0.72, thick: 0.05 + 0.07 * (1 - age / 760), power: 1.2 * (1 - age / 760) }); } // 거듭 밀려오는 충격파
+      for (let i = 0; i < 5; i++) chips(p, MX, 236, a - i * 260, RAMP.fire, { n: 34, far: 560, seed: N + i, drop: -60, life: 760, size: 3 });
+    } else {
+      final().copy(p.buf);
+      const c = { ...context(t), art: 'boom' };
+      wash(p, [140, 14, 6], 0.55 * (1 - smooth(a / 1200)));
+      skill.cataclysm(p, MX, MY + 40, a, 330, RAMP.fire, { life: 1500, seed: N });
+      for (const x of targets) flash(x, t);
+      for (const x of aimed) skill.hit(p, c, { ...spot(x.c), age: t - landing(x), seed: x.c * 3 + N });
+      for (const x of targets) mark(x, t);
+    }
     if (a < 160) wash(p, WHITE, [0.96, 0.7, 0.4, 0.16][Math.floor(a / STEP)]);
     if (a < 480) { const k = 15 * (1 - a / 480), f = Math.floor(a / STEP); shake(p, (f % 2 ? -k : k) * S, (f % 3 - 1) * k * 0.7 * S); }
   }
@@ -367,7 +413,7 @@ function turn(r, part) {
     const u = (t - T.rage) / RAGE, glow = { cx: MX * S, cy: (BOX.y0 + BOX.y1) / 2 * S, w: (BOX.x1 - BOX.x0) * S, h: (BOX.y1 - BOX.y0) * S, r: 11 }, light = { line: 2, reach: 30, power: 0.5 };
     if (u < 0.52) {
       const k = u / 0.52;
-      after().copy(p.buf); patch(p, calm(), BOX.x0, BOX.y0, BOX.x1 - BOX.x0, BOX.y1 - BOX.y0);
+      calm().copy(p.buf);
       stand(p, late(t), { dx: (Math.floor(t / STEP) % 2 ? 5 : -5) * k, flash: 0.75 * k, tint: RED, sx: 1 + 0.06 * k, sy: 1 + 0.06 * k });
       frameLight(p, glow, RED, { ...light, alpha: k });
       return;
@@ -408,7 +454,7 @@ function turn(r, part) {
   // 화면 색이 통째로 바뀌는 기술은 그 순간부터 색표를 다시 고른다. 화면 전체를 쓰는 장면은 두 배 간격으로 그려 크기를 줄인다
   const last1 = () => (T.death == null ? [final(), final()] : []);
   const sample = times => times.filter(t => t != null && t < T.end).map(t => { compose(t); return Buffer.from(p.buf); }), from = (t, ...later) => (t == null ? [] : later.map(ms => t + ms));
-  const split = T.scene ? T.wind : ['wave', 'glitch'].includes(T.spread) ? T.strike : null;
+  const split = T.scene ? T.wind : T.spread === 'wave' || T.spread === 'glitch' ? T.strike : null;
   const before = [0, ...T.beats.map(x => x.land + STEP), ...from(T.poison, 160), ...from(T.wind, 160)], ending = [...from(T.rage, 320), ...from(T.death, 520)];
   const strike = T.scene ? [T.strike - STEP * 2, ...from(T.strike, 160, 700, 1500, 2300)] : [...from(T.strike, STEP), ...from(T.hit, STEP, 300)];
   const slow = t => T.scene && t >= T.wind && t < T.strike + SCENE[T.scene][1] && !(t >= T.strike && t < T.strike + 160);
