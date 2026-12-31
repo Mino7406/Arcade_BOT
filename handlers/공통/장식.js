@@ -1,4 +1,4 @@
-// 장식.js — 자랑용 그림(전적 비교 · 주간 결산)이 같이 쓰는 장식: 흐린 배경, 빛과 그림자, 금속 테두리 카드, 동그란 사진, 메달, 왕관, 그림자 글자.
+// 장식.js — 자랑용 그림(전적 비교 · 주간 결산)이 같이 쓰는 장식: 배경 그림, 빛과 그림자, 금속 테두리 카드, 동그란 사진, 메달, 왕관, 그림자 글자.
 // 크기는 전적 카드와 같은 1120×712(디스코드가 550×350 안으로 줄여 보여 준다). 좌표는 모두 설계 좌표다.
 const fs = require('fs');
 const path = require('path');
@@ -10,7 +10,7 @@ const FONT_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
 const INK = { bg: '#0a0d14', text: '#ffffff', label: '#b4bdcf', dim: '#8892a6', gold: '#ffd873', up: '#86e6b0' };
 const METAL = { gold: '#e8b84a', silver: '#aeb9cc', bronze: '#c98352' };
 // 숫자에 입히는 위→아래 그러데이션
-const GOLD = ['#fff1c2', '#ffd76a', '#f0ab35'], WHITE = ['#ffffff', '#f3f6fc', '#c5cee0'], STEEL = ['#97a2b8', '#7d889f', '#667189'];
+const GOLD = ['#fff1c2', '#ffd76a', '#f0ab35'], WHITE = ['#ffffff', '#f3f6fc', '#c5cee0'];
 
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const mix = (a, b, t) => { const x = rgb(a), y = rgb(b); return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('')}`; };
@@ -95,50 +95,17 @@ function createDecor(p, fonts) {
   }
   const emblem = (file, cx, cy, d) => picture(file, [box(cx - d / 2, cy - d / 2, d, d, 0)], cx - d / 2, cy - d / 2, d, d);
 
-  // 화면 전체에 까는 흐린 배경. sides: [{ file, tint }] 하나면 화면 전체, 둘이면 왼쪽 · 오른쪽을 가운데에서 섞는다. dim(u, v): 자리마다의 밝기
-  function backdrop(sides, dim) {
-    const cols = 30, rows = Math.round(cols * H / W), grids = sides.map(({ file, tint }) => {
-      const base = rgb(mix(tint, INK.bg, 0.55)), img = file ? cut(file, cols, rows, { size: 1.05, focus: [0.5, 0.42] }) : null;
-      let d = Float32Array.from({ length: cols * rows * 3 }, (_, i) => { const o = Math.floor(i / 3) * 4, a = img ? img.data[o + 3] : 0; return (img ? img.data[o + i % 3] : 0) * a + base[i % 3] * (1 - a); });
-      for (let pass = 0; pass < 6; pass++) { // 가로 · 세로로 번갈아 번지게 한다
-        const next = new Float32Array(d.length);
-        for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) for (let c = 0; c < 3; c++) {
-          let v = 0;
-          for (let r = -2; r <= 2; r++) v += pass % 2 ? d[(Math.max(0, Math.min(rows - 1, y + r)) * cols + x) * 3 + c] : d[(y * cols + Math.max(0, Math.min(cols - 1, x + r))) * 3 + c];
-          next[(y * cols + x) * 3 + c] = v / 5;
-        }
-        d = next;
-      }
-      return d;
-    });
-    const grid = grids[0].map((v, i) => {
-      const n = Math.floor(i / 3), u = (n % cols) / (cols - 1), t = Math.floor(n / cols) / (rows - 1), m = grids[1] ? smooth((u - 0.34) / 0.32) : 0;
-      return (v * (1 - m) + (grids[1]?.[i] ?? 0) * m) * dim(u, t);
-    });
-    for (let i = 0; i < grid.length; i += 3) { // 흐리게 하면 탁해지므로 색을 다시 진하게
-      const gray = grid[i] * 0.3 + grid[i + 1] * 0.59 + grid[i + 2] * 0.11;
-      for (let c = 0; c < 3; c++) grid[i + c] = Math.max(0, gray + (grid[i + c] - gray) * 1.5) + 7;
-    }
-    for (let y = 0; y < p.h; y++) {
-      const v = y / (p.h - 1) * (rows - 1), j = Math.min(rows - 2, Math.floor(v)), ty = v - j;
-      for (let x = 0; x < p.w; x++) {
-        const u = x / (p.w - 1) * (cols - 1), i = Math.min(cols - 2, Math.floor(u)), tx = u - i, a = (j * cols + i) * 3, b = a + cols * 3, o = (y * p.w + x) * 3;
-        for (let c = 0; c < 3; c++) p.buf[o + c] = (grid[a + c] * (1 - tx) + grid[a + 3 + c] * tx) * (1 - ty) + (grid[b + c] * (1 - tx) + grid[b + 3 + c] * tx) * ty;
-      }
+  // 미리 손질해 둔 배경 그림(그림판과 같은 크기)을 깔고, 두 사람의 색을 왼쪽 · 오른쪽 가장자리에 조명처럼 비춘다
+  function scene(file, tints = []) {
+    const src = decodePng(fs.readFileSync(file)), [left, right] = [tints[0], tints[1] ?? tints[0]].map(t => t && rgb(t));
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const i = (y * src.w + x) * 4, o = (y * p.w + x) * 3, u = x / (p.w - 1) * 2 - 1, light = u < 0 ? left : right, a = light ? 0.4 * smooth((Math.abs(u) - 0.3) / 0.7) : 0;
+      const gray = src.data[i] * 0.3 + src.data[i + 1] * 0.59 + src.data[i + 2] * 0.11;
+      for (let c = 0; c < 3; c++) p.buf[o + c] = Math.min(255, src.data[i + c] * (1 - a) + (light ? light[c] * Math.min(1, 0.1 + gray / 140) : 0) * a);
     }
   }
 
   // ── 빛 ──
-  // (cx, cy) 에서 퍼져 나가는 부드러운 빛줄기
-  function rays(cx, cy, reach, color, alpha, count = 11) {
-    const out = [...rgb(color), 0];
-    p.shade([[0, 0, W, 0, W, H, 0, H]], (px, py) => {
-      const dx = px / p.s - cx, dy = py / p.s - cy, r = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
-      const beam = 0.5 + 0.5 * Math.sin(a * count + 0.9) * Math.cos(a * 3 + 0.4);
-      out[3] = r >= reach ? 0 : alpha * beam * beam * (1 - r / reach) ** 1.4 * smooth(r / 60);
-      return out;
-    });
-  }
   // 네 갈래로 반짝이는 별
   function sparkle(cx, cy, r, color) {
     glow(cx - r * 0.2, cy - r * 0.2, r * 0.4, r * 0.4, r * 0.2, r * 1.3, color, 0.5);
@@ -197,7 +164,7 @@ function createDecor(p, fonts) {
     frame(x, y, w, h, 22, 1.5, [[0, '#ffffff', 0.28], [0.5, '#ffffff', 0.06], [1, '#ffffff', 0.18]]);
   }
 
-  return { p, text, soft, width, fit, grad, glow, frame, picture, emblem, backdrop, rays, sparkle, streak, crown, plate, medal, portrait, card, glass };
+  return { p, text, soft, width, fit, grad, glow, frame, picture, emblem, scene, sparkle, streak, crown, plate, medal, portrait, card, glass };
 }
 
 // draw(장식, view) 로 그림 한 장을 만드는 함수를 돌려준다. 폰트를 못 읽거나 그리다 실패하면 null(부른 쪽이 글자로 대신한다).
@@ -220,4 +187,4 @@ function decorRenderer(name, draw) {
   };
 }
 
-module.exports = { decorRenderer, W, H, INK, METAL, GOLD, WHITE, STEEL, mix, smooth };
+module.exports = { decorRenderer, W, H, INK, METAL, GOLD, WHITE, mix, smooth };

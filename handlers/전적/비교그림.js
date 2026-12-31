@@ -1,9 +1,11 @@
 // 비교그림.js — 두 사람의 전적을 한눈에: 많이 한 캐릭터가 그려진 카드 두 장이 마주 보고, 가운데에 점수와 항목 다섯.
 // 앞선 사람의 카드는 금테에 왕관을 쓰고, 항목마다 이긴 숫자만 금색으로 크게 나온다. view 의 모양은 비교.js 가 만든다.
-const { decorRenderer, W, INK, METAL, GOLD, WHITE, STEEL, mix, smooth } = require('../공통/장식');
+const path = require('path');
+const { decorRenderer, W, METAL, GOLD, WHITE, mix, smooth } = require('../공통/장식');
 const { tintOf, headOf } = require('./꾸밈');
 const { compareRows } = require('./비교집계');
 
+const BACK = path.join(__dirname, '..', '..', 'assets', '배경'); // 게임마다의 배경(scripts/배경이미지.js 로 만든다)
 const CARD_W = 330, CARD_H = 588, CARD_Y = 46, EDGE = 40, MID = W / 2;
 const ROWS = 232, PITCH = 82, REACH = 168; // 항목 줄이 시작하는 높이와 간격, 가운데에서 숫자 바깥 끝까지
 
@@ -16,14 +18,14 @@ function topOf({ w, h, data }) {
   }
   return [0.5, 0];
 }
+const LOSE = ['#c4ccdd', '#a7b1c6', '#8893ab']; // 진 쪽 숫자
 const FOCUS = { head: headOf, top: topOf };
 
 function draw(d, v) {
   const { p, text, soft, fit } = d;
   const { rows, score } = compareRows(...v.sides), winner = score[0] === score[1] ? null : score[0] > score[1] ? 0 : 1;
   const sides = v.sides.map((s, i) => ({ ...s, file: s.hero.file, tint: tintOf(s.hero.file) ?? ['#4a6fb0', '#a8623c'][i], metal: mix(tintOf(s.emblem) ?? '#9aa5bb', '#ffffff', 0.12) }));
-  d.backdrop(sides, (x, y) => 0.24 + 0.5 * smooth(Math.abs(x - 0.5) * 2.1) * (1 - 0.35 * y));
-  d.glow(MID - 60, 90, 120, 60, 30, 230, '#dfe7ff', 0.1);
+  d.scene(path.join(BACK, `${v.game}.png`), sides.map(s => s.tint));
 
   sides.forEach((s, i) => {
     const x = i ? W - EDGE - CARD_W : EDGE, mid = x + CARD_W / 2, base = CARD_Y + CARD_H, first = winner === i, { fade, focus, ...art } = s.hero.opt;
@@ -39,18 +41,18 @@ function draw(d, v) {
     else { d.plate(mid, base - 8, 40, first ? METAL.gold : s.metal, ['#262e40', '#0b0e15']); d.emblem(s.emblem, mid, base - 8, 84); }
   });
 
-  [0, 1].forEach(i => soft(score[i], MID + (i ? 78 : -78), 124, { size: 150, color: winner === null ? WHITE : winner === i ? GOLD : STEEL }));
-  text(':', MID, 114, { size: 90, color: STEEL });
+  [0, 1].forEach(i => soft(score[i], MID + (i ? 78 : -78), 124, { size: 150, color: winner === null ? WHITE : winner === i ? GOLD : LOSE }));
+  soft(':', MID, 114, { size: 90, color: LOSE });
   rows.forEach((r, n) => {
     const y = ROWS + n * PITCH + PITCH / 2;
-    if (r.best !== null) d.streak(r.best ? MID - 30 : MID - REACH - 20, ROWS + n * PITCH, REACH + 50, PITCH, '#ffc94d', 0.17, r.best ? 0.72 : 0.28);
+    if (r.best !== null) d.glow(MID + (r.best ? REACH - 88 : 8 - REACH), y - 8, 80, 16, 8, 62, '#ffb42e', 0.3); // 이긴 숫자 뒤의 금빛
     if (n) d.streak(MID - 172, ROWS + n * PITCH - 1, 344, 2, '#a3afc9', 0.5);
-    text(r.label, MID, y, { font: 'semi', size: 26, color: INK.label, maxWidth: 116 });
+    soft(r.label, MID, y, { font: 'semi', size: 26, color: '#ccd4e4', maxWidth: 116 });
     r.text.forEach((s, i) => soft(s, i ? MID + REACH : MID - REACH, y, {
-      size: r.best === i ? 52 : 40, align: i ? 'right' : 'left', color: r.best === i ? GOLD : r.best === null ? WHITE : STEEL, maxWidth: 106,
+      size: r.best === i ? 52 : 40, align: i ? 'right' : 'left', color: r.best === i ? GOLD : r.best === null ? WHITE : LOSE, maxWidth: 106,
     }));
   });
-  text(v.footer, MID, 690, { font: 'semi', size: 21, color: '#8b95a8', maxWidth: W - 60 });
+  soft(v.footer, MID, 690, { font: 'semi', size: 21, color: '#aab3c6', maxWidth: W - 60 });
 }
 
 module.exports = { renderCompare: decorRenderer('전적 비교', draw) };

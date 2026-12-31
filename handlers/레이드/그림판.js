@@ -421,7 +421,7 @@ class Painter {
         raw[o + 1 + x] = this.buf[i + x] - (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
       }
     }
-    const idat = zlib.deflateSync(raw, { level: 1 });
+    const idat = zlib.deflateSync(raw, smooth ? { level: 4, strategy: zlib.constants.Z_FILTERED } : { level: 1 }); // 차이로 적은 줄은 이 방식이 10% 더 작고 0.02초쯤 더 걸린다
     return Buffer.concat([sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', idat), pngChunk('IEND', Buffer.alloc(0))]);
   }
 }

@@ -1,8 +1,10 @@
 // 주간그림.js — 주간 결산 그림. 한눈에 보이게 1·2·3위를 카드 시상대로, 그 아래에 부문 1위 여섯만 둔다.
-// 그림은 그 사람의 프로필 사진이고 배경은 1위 사진을 흐리게 깐 것이다. view 의 모양은 주간결산.js 의 buildWeeklyView 가 만든다.
+// 그림은 그 사람의 프로필 사진이고 배경은 시상식 무대다. view 의 모양은 주간결산.js 의 buildWeeklyView 가 만든다.
+const path = require('path');
 const { decorRenderer, W, INK, METAL, GOLD, WHITE, mix, smooth } = require('../공통/장식');
 const { tintOf } = require('../전적/꾸밈');
 
+const STAGE = path.join(__dirname, '..', '..', 'assets', '배경', '주간.png'); // 조명이 비치는 시상식 무대(scripts/배경이미지.js 로 만든다)
 // 1위(가운데, 크게) · 2위(왼쪽) · 3위(오른쪽) 카드의 자리: [x, y, 폭, 높이, 테두리]
 const PODIUM = [[W / 2 - 160, 60, 320, 372, METAL.gold], [92, 118, 262, 314, METAL.silver], [W - 92 - 262, 118, 262, 314, METAL.bronze]];
 const STRIP = { x: 28, y: 474, w: W - 56, h: 220 }, FACE = 84;
@@ -40,11 +42,9 @@ function arc(cx, cy, rx, ry, from, to, line) {
 function draw(d, v) {
   const { p, text, soft, fit } = d;
   const look = who => ({ file: who.photo, letter: [...who.name][0], tint: tintOf(who.photo) ?? PLAIN[[...who.name].reduce((n, c) => n + c.codePointAt(0), 0) % PLAIN.length] });
-  d.backdrop([v.top[0] ? look(v.top[0]) : { file: null, tint: METAL.gold }], (x, y) => 0.5 * (1 - 0.8 * smooth(Math.hypot((x - 0.5) * 1.1, y - 0.3) * 1.25)));
-  d.rays(W / 2, 190, 660, '#ffdf9a', 0.62);
-  for (const [x, y, r] of [[370, 92, 17], [334, 44, 9], [386, 330, 9], [748, 74, 13], [792, 98, 8], [738, 372, 14], [58, 300, 8], [1064, 356, 9]]) d.sparkle(x, y, r, '#ffd98a');
+  d.scene(STAGE);
   soft('주간 결산', 40, 52, { size: 50, align: 'left', color: GOLD });
-  text(v.period, W - 40, 52, { font: 'semi', size: 28, align: 'right', color: '#e4e9f4' });
+  soft(v.period, W - 40, 52, { font: 'semi', size: 28, align: 'right', color: '#e4e9f4' });
 
   PODIUM.forEach(([x, y, w, h, color], i) => {
     const r = v.top[i], first = i === 0, mid = x + w / 2, base = y + h;

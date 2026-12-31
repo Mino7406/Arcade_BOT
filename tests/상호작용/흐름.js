@@ -1449,6 +1449,12 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     for (const cid of ['xp:menu:manage', 'xp:mng:boost', 'xp:mng:raidauto', 'xp:mng:farm', 'xp:mngno', 'xp:menu:home', 'xp:menu:adjust', 'xp:menu:home']) {
       await xp.handleXpButton(mkInteraction({ user: ADMIN, customId: cid, message: msg }));
     }
+    // XP 관리의 주간 결산 스위치: 끄면 OFF 로 바뀌어 보이고, 다시 켜면 ON
+    const { isWeeklyOn } = require(path.join(root, 'handlers/레벨/주간결산.js'));
+    for (const on of [false, true]) {
+      await xp.handleXpButton(mkInteraction({ user: ADMIN, customId: 'xp:mng:weekly', message: msg }));
+      assert(isWeeklyOn('g1') === on && JSON.stringify(msg.components).includes(`**주간 결산**　${on ? '🟢 ON' : '⚪ OFF'}`), `주간 결산 스위치가 ${on ? '켜지지' : '꺼지지'} 않음`);
+    }
     // XP 조정 유저 패널: 해킹 툴 지급(최대 2개에서 멈춤) · 회수
     const hackMod = require(path.join(root, 'handlers/게임/아이템.js'));
     for (let i = 0; i < 3; i++) await xp.handleXpButton(mkInteraction({ user: ADMIN, customId: 'xp:itemadd:hx1:hack', message: msg }));

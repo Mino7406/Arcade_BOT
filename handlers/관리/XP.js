@@ -31,6 +31,7 @@ const { REROLL_NAME, REROLL_MAX, getRerolls, grantReroll, useReroll, rerollEmoji
 const { GATEWAY_NAME, GATEWAY_MAX, getGateways, grantGateway, useGateway, gatewayEmoji, gatewayButtonEmoji } = require('../게임/아이템');
 const { getRaidStatus, setAutoSpawn, setNextSpawnAt, setNextMonster, forceSpawnRaid, forceEndRaid, getRaidParty, kickFromRaid } = require('../레이드');
 const { MONSTERS, HARD_MONSTERS } = require('../레이드/전투');
+const { isWeeklyOn, toggleWeekly } = require('../레벨/주간결산');
 const { kstDateTimeString, parseKstDateTime } = require('../공통/시간');
 const { displayNameFromMember } = require('../공통/이름');
 
@@ -107,10 +108,11 @@ function buildActionRows(guildId, targetId) {
   ];
 }
 
-// ── "XP 관리" 패널: 일반파밍/미니게임 긴급정지 + 뉴비부스트 토글 ──
+// ── "XP 관리" 패널: 일반파밍/미니게임 긴급정지 + 뉴비부스트·주간 결산·레이드 스위치 ──
 function buildManageView(notice, guildId) {
   const st = getXpState();
   const raid = getRaidStatus(guildId);
+  const weekly = isWeeklyOn(guildId);
   const toggle = (id, on, offLabel, onLabel, offEmoji = '⏸️', onEmoji = '▶️') =>
     new ButtonBuilder().setCustomId(id)
       .setEmoji(on ? onEmoji : offEmoji)
@@ -135,6 +137,12 @@ function buildManageView(notice, guildId) {
         button: new ButtonBuilder().setCustomId('xp:mng:boost').setEmoji('✨')
           .setLabel(st.newbieBoostEnabled ? '끄기' : '켜기')
           .setStyle(st.newbieBoostEnabled ? ButtonStyle.Secondary : ButtonStyle.Primary),
+      },
+      {
+        text: `**주간 결산**　${weekly ? '🟢 ON' : '⚪ OFF'}\n-# 매주 월요일 낮 12시쯤 놀이터에 지난주 순위 그림을 올림 · 꺼도 기록은 계속 모음`,
+        button: new ButtonBuilder().setCustomId('xp:mng:weekly').setEmoji('🏆')
+          .setLabel(weekly ? '끄기' : '켜기')
+          .setStyle(weekly ? ButtonStyle.Secondary : ButtonStyle.Primary),
       },
       {
         text: `**레이드 자동 출현**　${raid.autoSpawn ? '🟢 가동 중' : '🔴 중지됨'}\n-# 하루~이틀마다(무작위) 놀이터에 출현 · 진행 중엔 채팅·통화방·미니게임 XP 정지`,
@@ -460,6 +468,10 @@ async function handleXpButton(interaction) {
       const st = setXpSwitch('newbieBoostEnabled', !getXpState().newbieBoostEnabled);
       logAction(interaction, 'XP 관리', `뉴비부스트 ${st.newbieBoostEnabled ? 'ON' : 'OFF'}`);
       await interaction.update(buildManageView(`✅ 뉴비부스트를 **${st.newbieBoostEnabled ? '켰습니다' : '껐습니다'}**.`, interaction.guildId));
+    } else if (targetId === 'weekly') {
+      const on = toggleWeekly(interaction.guildId);
+      logAction(interaction, 'XP 관리', `주간 결산 ${on ? 'ON' : 'OFF'}`);
+      await interaction.update(buildManageView(`✅ 주간 결산을 **${on ? '켰습니다' : '껐습니다'}**.`, interaction.guildId));
     } else if (targetId === 'raidauto') {
       const raid = setAutoSpawn(!getRaidStatus(interaction.guildId).autoSpawn);
       logAction(interaction, 'XP 관리', `레이드 자동 출현 ${raid.autoSpawn ? '가동' : '중지'}`);

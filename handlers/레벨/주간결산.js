@@ -1,4 +1,4 @@
-// 주간결산.js — 지난주 활동을 그림 한 장으로 만들어 월요일 낮(KST)에 놀이터에 올린다. 관리자는 /관리 → 주간 결산에서 이번 주를 미리 보고 켜고 끈다.
+// 주간결산.js — 지난주 활동을 그림 한 장으로 만들어 월요일 낮(KST)에 놀이터에 올린다. 관리자는 /관리 → 주간 결산에서 이번 주를 미리 보고, 거기나 XP 관리에서 켜고 끈다.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -162,6 +162,7 @@ async function weeklyPanel(guild, now = Date.now()) {
     )],
   });
 }
+const isWeeklyOn = guildId => !weekly.guildWeek(guildId).off;
 function toggleWeekly(guildId) {
   const g = weekly.guildWeek(guildId);
   g.off = !g.off;
@@ -169,4 +170,4 @@ function toggleWeekly(guildId) {
   return !g.off;
 }
 
-module.exports = { buildWeeklyView, weeklyPayload, postIfDue, startWeeklyScheduler, weeklyPanel, toggleWeekly };
+module.exports = { buildWeeklyView, weeklyPayload, postIfDue, startWeeklyScheduler, weeklyPanel, isWeeklyOn, toggleWeekly };
