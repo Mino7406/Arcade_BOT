@@ -10,11 +10,13 @@ const { WHITE, clamp01, smooth, easeOut, mix, wash, shake, frameLight, rays } = 
 const {
   W, H, S, PW, PH, CARD, STEP, MX, MY, BOX, cardX, cardMid, rgb, painter,
   cut, stand, spreadOut, patch, same, reveal, tear, fade,
-  burst, label, pop, trail, HP_BAR, ALAT_BAR, memberBar, cardLight, stampOf, stamp, strikeArt, healArt, oval, gather, crumble,
+  label, pop, trail, HP_BAR, ALAT_BAR, memberBar, cardLight, stampOf, stamp, oval, gather, crumble,
 } = require('./연출도구');
+const { RAMP, chips, flare, ring, strike: blow, tapsOf, heal, shield, meteor } = require('./타격연출');
 
 const LEAD = 160;                            // 첫 장면(고르던 화면 그대로)을 보여 주는 시간
-const BEAT = { hit: 280, big: 420, miss: 240, heal: 380, guard: 200, cast: 340, idle: 160 }; // 파티원 한 명의 차례
+// 파티원 한 명의 차례: [준비하는 시간, 다음 사람까지의 시간]. 맞은 뒤의 여운은 다음 사람의 준비와 겹친다
+const BEAT = { hit: [200, 340], big: [400, 640], miss: [200, 300], heal: [160, 440], guard: [80, 240], cast: [160, 440], idle: [40, 160] };
 const POISON = 380;                          // 독·즉사 피해가 뜨는 시간
 const SETTLE = 560, RAGE = 760, DEATH = 1200;
 
@@ -43,8 +45,9 @@ function plan(r) {
     const me = prev.members.findIndex(m => m.userId === now.by), { role } = prev.members[me], act = now.act ?? {};
     const minion = now.minions.findIndex((hp, k) => hp < was.minions[k]), dealt = minion >= 0 ? was.minions[minion] - now.minions[minion] : Math.max(0, was.hp - now.hp);
     const kind = act.heal ? 'heal' : dealt ? 'hit' : act.label === '방어' ? 'guard' : act.value === 0 || ['빗나감', '헛손질'].includes(act.label) ? 'miss' : act.skill ? 'cast' : 'idle';
-    beats.push({ at: t, land: t + (kind === 'hit' || kind === 'miss' ? 120 : 40), kind, big: !!act.skill, crit: !!act.crit, step: i + 1, who: me, col: order.indexOf(role), role, minion, value: dealt, was, now });
-    t += kind === 'hit' && act.skill ? BEAT.big : BEAT[kind];
+    const [lead, next] = BEAT[kind === 'hit' && act.skill ? 'big' : kind];
+    beats.push({ at: t, land: t + lead, kind, big: !!act.skill, crit: !!act.crit, step: i + 1, who: me, col: order.indexOf(role), role, minion, value: dealt, was, now });
+    t += next;
     was = now;
   });
   const out = { beats, party: t, scene: last.escaton ? 'escaton' : last.ambushLanded ? 'ambush' : last.cometLanded ? 'comet' : null, poison: null, wind: null, strike: null, hit: null, counter: null, rage: null, death: null };
@@ -84,7 +87,7 @@ function turn(r, part) {
   if (!prev || !last?.steps || !kit.load()) return null;
   const T = plan(r), p = painter(), n = last.steps.length, order = rolesOfMonster(prev.monster), N = last.turn;
   const alat = prev.monster.theme === 'alat', hpBar = alat ? ALAT_BAR : HP_BAR, energy = prev.monster.theme === 'energy' ? 3 : 1; // energy: 몸에 두른 번개를 몇 가지 모양으로 바꿔 가며 그릴지
-  const tint = (c => [c.h ?? '#ffffff', c.o ?? '#ffd070'])(prev.monster.sprite?.palette ?? {});
+  const tint = (c => [c.h ?? '#ffffff', c.o ?? '#ffd070'])(prev.monster.sprite?.palette ?? {}), ramp = [0.35, 0.7, 1].map(k => rgb(tint[1]).map(v => v * k)).concat([rgb(tint[0]), WHITE]); // 몬스터의 색으로 만든 색 단계
 
   // ── 장면 ── 한 번 그린 것은 기억해 두고 다시 쓴다
   const kept = new Map(), once = (key, make) => { if (!kept.has(key)) kept.set(key, make()); return kept.get(key); };
@@ -128,7 +131,8 @@ function turn(r, part) {
   function partyTurn(t) {
     const done = T.beats.filter(x => t >= x.land), k = done.at(-1)?.step ?? 0;
     party(k).copy(p.buf);
-    let dx = 0, dy = bob(t), flash = 0;
+    let dx = 0, dy = bob(t), flash = 0, squash = 0;
+    for (const x of T.beats) for (const tap of tapsOf(x)) { const age = t - tap; if (age >= 0 && age < 120) { flash = Math.max(flash, age < STEP ? 0.6 : 0.15); dx += Math.cos(age / 18) * 5 * (1 - age / 120); } } // 큰 기술의 잔타
     for (const x of done) {
       const age = t - x.land, q = age / 420;
       if (x.now.hp < x.was.hp) trail(p, party(x.step - 1), party(x.step), hpBar, q, LOST);
@@ -136,27 +140,30 @@ function turn(r, part) {
       if (x.kind !== 'hit' || x.minion >= 0) continue;
       const k2 = Math.max(0, 1 - age / 240) * (x.big ? 1.5 : 1);
       flash = Math.max(flash, age < STEP ? 0.9 : age < STEP * 2 ? 0.45 : age < STEP * 3 ? 0.18 : 0); dx += Math.cos(age / 20) * 8 * k2; dy -= 7 * k2;
+      squash = Math.max(squash, (x.big ? 0.13 : 0.07) * Math.max(0, 1 - age / 160));
     }
-    stand(p, body(t), { dx, dy, flash });
+    for (const x of T.beats) if (x.kind === 'hit' || x.kind === 'miss') blow(p, x, t, spotOf(x), 'back');
+    stand(p, body(t), { dx, dy, flash, sx: 1 + squash, sy: 1 - squash });
     for (const x of T.beats) act(x, t);
   }
+  const spotOf = x => (x.kind === 'miss' ? [MX + 128, MY - 30] : x.minion >= 0 ? [MX + MINION_AT[x.minion % 3], 218] : [MX + [-16, 14, 0, 20][x.step % 4], MY + [6, -10, 12, -4][x.step % 4]]);
   function act(x, t) {
     if (t < x.at || t >= x.land + 700) return;
-    const age = t - x.land, i = x.who, spot = x.minion >= 0 ? [MX + MINION_AT[x.minion % 3], 218] : [MX + [-16, 14, 0, 20][x.step % 4], MY + [6, -10, 12, -4][x.step % 4]];
+    const age = t - x.land, i = x.who, spot = spotOf(x);
     if (x.kind === 'hit') {
-      if (age < 440) strikeArt(p, x, t, spot);
+      blow(p, x, t, spot);
       const [fx0, fy0] = x.minion >= 0 ? [[-46, -34], [46, -34], [-50, 6], [50, 6]][(x.step - 1) % 4] : FLOAT_AT[(x.step - 1) % 4];
       pop(p, x.value.toLocaleString(), spot[0] + fx0, spot[1] + fy0, age, { size: x.crit ? 46 : x.big ? 42 : 34, color: x.crit ? '#ffd23f' : '#ffffff', life: 700 });
       if (x.crit) pop(p, '치명타!', spot[0] + fx0, spot[1] + fy0 - 36, age, { size: 22, color: '#ff9a3c', life: 700 });
     } else if (x.kind === 'miss') {
-      const clumsy = x.now.act?.label === '헛손질', at = clumsy ? [cardMid(x.col), CARD.y + 30] : [MX + 128, MY - 40];
-      if (age < 0 && !clumsy) strikeArt(p, x, t, at);
+      const clumsy = x.now.act?.label === '헛손질', at = clumsy ? [cardMid(x.col), CARD.y + 30] : spot;
+      if (!clumsy) blow(p, x, t, spot);
       pop(p, x.now.act?.label === '빗나감' || clumsy ? x.now.act.label : '0', at[0], at[1], age, { size: 28, color: '#c8c0b4', life: 460 });
     } else if (x.kind === 'heal') {
       x.now.members.forEach((hp, m) => {
         const c = order.indexOf(prev.members[m].role), up = hp - x.was.members[m];
         if (!x.big && m !== i) return;
-        healArt(p, c, age, x.step); if (up > 0) pop(p, `+${up}`, cardX(c) + CARD.w - 44, CARD.y + 84, age, { size: 28, color: '#7cff9a', rise: 20, life: 620 });
+        heal(p, c, age, x.step, x.big ? x.role : 'potion'); if (up > 0) pop(p, `+${up}`, cardX(c) + CARD.w - 44, CARD.y + 84, age, { size: 28, color: '#7cff9a', rise: 20, life: 620 });
       });
     }
   }
@@ -164,10 +171,13 @@ function turn(r, part) {
   function guards(t) {
     const gone = T.hit == null ? T.party + 200 : T.hit + 200;
     for (const x of T.beats) {
-      if (t < x.land || t >= gone || (x.kind !== 'guard' && x.kind !== 'cast')) continue;
-      const age = t - x.land, wall = x.role === 'ice', over = T.hit != null && t >= T.hit, power = over ? 1 - (t - T.hit) / 200 : age < 120 ? 1 : 0.62 + 0.12 * Math.sin(age / 130);
+      if (t < x.at || (x.kind !== 'guard' && x.kind !== 'cast')) continue;
+      const age = t - x.land, wall = x.role === 'ice' && x.kind === 'cast', cards = wall ? prev.members.map(m => order.indexOf(m.role)) : [x.col];
+      for (const c of cards) shield(p, c, age, x.kind === 'guard' ? 'guard' : wall ? 'ice' : 'tank', x.step);
+      if (age < 0 || t >= gone) continue;
+      const over = T.hit != null && t >= T.hit, power = over ? 1 - (t - T.hit) / 200 : age < 120 ? 1 : 0.62 + 0.12 * Math.sin(age / 130);
       const color = x.kind === 'guard' ? [120, 190, 255] : wall ? [190, 240, 255] : [255, 206, 90];
-      for (const c of wall ? prev.members.map(m => order.indexOf(m.role)) : [x.col]) { const block = over && targets.some(g => g.c === c && g.dmg); cardLight(p, c, block ? mix(color, WHITE, 0.6) : color, { line: 3, reach: block ? 20 : 13, power: 0.6, alpha: power }); } // 막아 내는 순간 하얗게 번쩍인다
+      for (const c of cards) { const block = over && targets.some(g => g.c === c && g.dmg); cardLight(p, c, block ? mix(color, WHITE, 0.6) : color, { line: 3, reach: block ? 20 : 13, power: 0.6, alpha: power }); } // 막아 내는 순간 하얗게 번쩍인다
     }
   }
 
@@ -230,6 +240,13 @@ function turn(r, part) {
     const k = a < 120 ? 1 : 1 - easeOut((a - 120) / 300, 2);
     return { layer, dy: 10 * k, sx: 1 + (T.heavy ? 0.24 : 0.16) * k - spring, sy: 1 + (T.heavy ? 0.16 : 0.1) * k + spring, flash: a < STEP ? 0.6 : a < STEP * 2 ? 0.25 : 0 };
   }
+  // 몸으로 들이받은 자리
+  function slam(x, y, age) {
+    if (age < 0 || age >= 320) return;
+    if (age < STEP * 3) flare(p, x, y, [70, 96, 60][Math.floor(age / STEP)], ramp, 0.2, [1.1, 0.9, 0.55][Math.floor(age / STEP)]);
+    ring(p, x, y, 40 + 110 * easeOut(age / 280, 2.2), ramp, { flat: 0.4, thick: 0.3, power: 1 - age / 280 });
+    chips(p, x, y, age, ramp, { n: 18, far: 120, drop: 60, seed: N });
+  }
   function put(t, at) { // 몸 하나를 찍는다. 빠른 움직임이면 조금 전 모습을 흐리게 먼저 깐다
     const m = at(t);
     if (m?.fast) for (const [lag, alpha] of [[STEP * 0.8, 0.22], [STEP * 0.4, 0.45]]) { const g = at(t - lag); if (g?.fast) stand(p, g.layer, { ...g, alpha, flash: 0.35 }); }
@@ -262,7 +279,7 @@ function turn(r, part) {
       else if (T.spread === 'inhale') spreadOut(p, fx(), MX * S, MY * S, 1 + 0.9 * (1 - smooth(a / 200)), { y1: cardTop, alpha: clamp01(a / 120 + 0.2) });
       else if (T.spread === 'fall') spreadOut(p, fx(), MX * S, MY * S, 1, { dy: -190 * S * (1 - clamp01((a + STEP) / 160)) ** 1.4, y0: Math.round((BOX.y0 + 2) * S), y1: cardTop });
       else spreadOut(p, fx(), MX * S, MY * S, s, { y1: cardTop });
-      if (T.motion === 'tackle' && a >= 80) burst(p, MX + hitX * 0.9, CARD.y + 40, a - 80, ['#ffffff', tint[1]], { size: 58, count: 14, seed: N });
+      if (T.motion === 'tackle' && a >= 80) slam(MX + hitX * 0.9, CARD.y + 36, a - 80);
     }
     for (const x of targets) mark(x, t);
     bananas(t);
@@ -303,9 +320,9 @@ function turn(r, part) {
   }
   // 도발한 수호자의 반격: 방패가 몬스터에게 날아가 부딪친다
   function counter(t) {
-    if (T.counter == null || t < T.counter - 120) return;
-    const me = prev.members.find(m => m.userId === last.reflect.userId), x = { at: T.counter - 120, land: T.counter, role: me.role, col: order.indexOf(me.role), big: true, step: 2 }, age = t - T.counter;
-    if (age < 440) strikeArt(p, x, t, [MX, MY]);
+    if (T.counter == null || t < T.counter - 200) return;
+    const me = prev.members.find(m => m.userId === last.reflect.userId), x = { at: T.counter - 200, land: T.counter, role: me.role, col: order.indexOf(me.role), big: true, step: 2 }, age = t - T.counter;
+    blow(p, { ...x, kind: 'hit' }, t, [MX, MY]);
     if (age >= 0) trail(p, ready(), calm(), hpBar, age / 420, LOST);
     pop(p, last.reflect.value.toLocaleString(), MX + 150, MY - 30, age, { size: 42, life: 480 }); pop(p, '반격!', MX + 150, MY - 66, age, { size: 22, color: '#8fc4ff', life: 480 });
   }
@@ -323,9 +340,7 @@ function turn(r, part) {
     } else { // 하늘의 점이 이쪽으로 다가오며 커진다
       sick().copy(p.buf);
       wash(p, [150, 14, 6], 0.34 * u);
-      const R = 10 + 190 * u ** 2.8, y = 176 + 40 * u ** 2;
-      rays(p, MX * S, y * S, [255, 120, 60], 0.5 * u, t / 90, { beams: 14, reach: 420 });
-      for (const [k, c, al] of [[1.35, '#7a0c1c', 0.5], [1.12, '#e8203a', 0.85], [0.9, '#ff7a3a', 1], [0.62, '#ffd070', 1], [0.36, '#ffffff', 1]]) p.circle(MX, y, R * k * (1 + 0.04 * quake), c, al);
+      meteor(p, MX, 176 + 40 * u ** 2, 12 + 190 * u ** 2.8, t, u);
     }
     if (u > 0.35) shake(p, quake * 7 * (u - 0.35) * S, 0);
   }
@@ -342,7 +357,7 @@ function turn(r, part) {
     if (esc) { // 방출(1) → 식음(2) → 여운(3)
       if (a < 1240) land(1).copy(p.buf); else if (a < 1840) fade(p, land(1), land(2), (a - 1240) / 600); else if (a < 2200) land(2).copy(p.buf); else if (a < 2800) fade(p, land(2), land(3), (a - 2200) / 600); else land(3).copy(p.buf);
     } else if (a < 1160) land(0).copy(p.buf); else if (a < 1800) fade(p, land(0), land(3), (a - 1160) / 640); else land(3).copy(p.buf); // 폭발(0) → 잔잔함(3)
-    if (a < 1100) { burst(p, MX, MY + 22, a - 80, ['#fff4c0', '#ff8a3a'], { size: 230, count: 34, seed: N, drop: 160, life: 900 }); if (!esc) for (const x of targets) mark(x, t); } // 에스카톤의 빛은 카드까지 덮는다
+    if (a < 1100) { chips(p, MX, MY + 22, a - 80, RAMP.fire, { n: 46, far: 420, seed: N, drop: 200, life: 900, size: 3 }); if (!esc) for (const x of targets) mark(x, t); } // 에스카톤의 빛은 카드까지 덮는다
     if (a < 160) wash(p, WHITE, [0.96, 0.7, 0.4, 0.16][Math.floor(a / STEP)]);
     if (a < 480) { const k = 15 * (1 - a / 480), f = Math.floor(a / STEP); shake(p, (f % 2 ? -k : k) * S, (f % 3 - 1) * k * 0.7 * S); }
   }
@@ -370,7 +385,10 @@ function turn(r, part) {
     (T.strike != null ? calm() : party(n)).copy(p.buf);
     if (a < 440) { const f = Math.floor(a / STEP); stand(p, layer, { dx: (f % 2 ? 6 : -6), flash: f % 4 < 2 ? 0.9 : 0.25 }); } else {
       crumble(p, layer, (a - 440) / (DEATH - 440));
-      burst(p, MX, MY, a - 440, ['#fff4c0', '#ffb52e'], { size: 110, count: 26, seed: 3, drop: 60 });
+      const b0 = a - 440;
+      if (b0 < STEP * 4) flare(p, MX, MY, [110, 170, 140, 80][Math.floor(b0 / STEP)], RAMP.gold, 0, [1.3, 1.1, 0.8, 0.5][Math.floor(b0 / STEP)]);
+      if (b0 < 360) ring(p, MX, MY + 10, 60 + 200 * easeOut(b0 / 360, 2.2), RAMP.gold, { flat: 0.5, thick: 0.24, power: 1 - b0 / 360 });
+      chips(p, MX, MY, b0, RAMP.gold, { n: 34, far: 230, seed: 3, drop: 70, life: 700, size: 3 });
     }
     if (T.strike == null) for (const x of T.beats) act(x, t);
   }
