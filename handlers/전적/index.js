@@ -1,5 +1,6 @@
 // 전적/index.js — /전적 명령의 상호작용: 나에게만 보이는 선택창([롤] [발로란트] [오버워치] [이터널 리턴] [계정 연결]) → 채널에 공개되는 전적 이미지.
 // 본서버 공개 여부·쓸 수 있는 채널은 config.js 의 RECORD_SEARCH_TEST_ONLY · RECORD_SEARCH_CHANNEL_IDS 가 정한다. 외부 서비스는 createRecordHandlers 로 주입해서 테스트한다.
+// 놀이터에서는 /전적이 전적 대결 카드로 열린다(대결.js).
 //
 // 게임마다 다른 것(이름·색·탭·닉네임 형식)은 아래 GAMES 표에 모아 두고, 흐름은 한 벌만 둔다. 게임을 더할 때는 표에 한 칸을 더한다.
 //
@@ -8,7 +9,7 @@
 //   record:pick         — 다른 사람 전적의 멤버 선택 메뉴
 //   record:link / record:link_modal — 계정 연결 모달 열기 / 제출
 //   record:find / record:find_modal — 닉네임으로 검색 모달 열기 / 제출
-//   record:vs / record:vs_pick — 전적 비교 카드 열기 / 비교할 멤버 고르기, record:vs:<게임>:<왼쪽 유저 id>:<오른쪽 유저 id> — 비교 이미지 올리기
+//   record:vs… · record:duel… — 전적 대결(대결.js)
 //   record:home         — 처음 선택 카드로
 //   record:q:<lol|val|er|ow>:<탭>:<조회 키> — 이미지의 탭. 조회 키는 롤 puuid, 발로란트·오버워치 이름#태그, 이터널 리턴 닉네임
 const path = require('path');
@@ -30,15 +31,17 @@ const { createOwClient, parseBattleTag, OwError, owErrorMessage } = require('./�
 const { fetchValorant } = require('./헨릭');
 const { recordEmoji, movingEmoji } = require('./이모지');
 const { createOwnerStore } = require('./소유자');
-const { buildCompare, addArt } = require('./비교');
-const { playMs } = require('./비교연출');
+const { createCompareFlow } = require('./대결');
+const { createDuelRules } = require('./대결규칙');
+const levels = require('../레벨/레벨링');
+const { getMemberNames } = require('../레벨/랭킹');
 const painter = require('../공통/그림일꾼');
 const { warmLolRender } = require('./롤그림');
 const { warmValorantRender } = require('./발로그림');
 const { warmErRender } = require('./이리그림');
 const { warmOwRender } = require('./오버그림');
 const { card, payload, menu } = require('../공통/카드');
-const { RECORD_SEARCH_CHANNEL_IDS, ADMIN_IDS } = require('../../config');
+const { RECORD_SEARCH_CHANNEL_IDS, PLAYGROUND_CHANNEL_ID, ADMIN_IDS } = require('../../config');
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const QUEUE_TABS = [['all', '전체'], ['solo', '솔랭'], ['flex', '자랭'], ['normal', '일반'], ['aram', '칼바람'], ['arena', '아레나']];
@@ -58,7 +61,7 @@ const info = ({ color = 'warn', header, sub, lines = [], rows, footer }, ephemer
 const notReadyCard = () => info({ color: 'muted', header: '🚧 준비 중이에요', sub: '전적 검색', lines: ['전적 검색은 지금 테스트 서버에서만 쓸 수 있어요.'] });
 const wrongChannelCard = () => info({
   header: '📍 이 채널에서는 쓸 수 없어요', sub: '전적 검색',
-  lines: ['`/전적`은 아래 채널에서 쓸 수 있어요.', `${RECORD_SEARCH_CHANNEL_IDS.map(id => `<#${id}>`).join('\n')}\n🔊 음성채널 채팅방`],
+  lines: ['`/전적`은 아래 채널에서 쓸 수 있어요.', `${RECORD_SEARCH_CHANNEL_IDS.map(id => `<#${id}>`).join('\n')}\n🔊 음성채널 채팅방`, `⚔️ 전적 대결은 <#${PLAYGROUND_CHANNEL_ID}>에서 해요.`],
 });
 // 안내 카드의 문제 줄: 게임 이름(굵게)을 한 줄로 쓰고 줄을 바꿔 문구를 쓴다(긴 문구가 이름 옆에서 어색하게 꺾이지 않게)
 const problemLine = (label, message) => `**${label}**
@@ -135,14 +138,17 @@ function resultPayload(res, game, row, requester, locked = true) {
   return { ...payload(card({ color: game.color, top: requesterLine(requester), topButton: lockButton(locked), blocks: [{ image: 'attachment://record.png', divider: true }], footer: ZOOM_FOOTER, rows })), files: [new AttachmentBuilder(res.png, { name: 'record.png' })] };
 }
 
-// 전적 비교의 움직이는 그림을 선명한 그림으로 바꾸는 때: 받기 시작하는 시간 + 크기에 따른 받는 시간 + 재생 시간. 마지막 장면이 그 그림과 같아서 조금 늦어도 티가 나지 않는다.
-const SPIN_LOAD_MS = 1000, SPIN_BYTES_PER_MS = 1500;
-
-function createRecordHandlers({ compare = view => painter.paint('compare', view), compareSpin = view => painter.paint('compareSpin', view), wait = ms => new Promise(done => setTimeout(done, ms)), owners, canUse, canUseHere, getLinked, setLinked, save, lol, valorant, er, ow, verifyLol, verifyValorant, verifyEr, verifyOw }) {
+function createRecordHandlers({
+  owners, canUse, canUseHere, canCompareHere = () => false, getLinked, setLinked, save, lol, valorant, er, ow, verifyLol, verifyValorant, verifyEr, verifyOw,
+  // 전적 대결(대결.js)
+  rules, announce, memberNames = getMemberNames, now = Date.now, wait = ms => new Promise(done => setTimeout(done, ms)), compare = view => painter.paint('compare', view), compareSpin = view => painter.paint('compareSpin', view),
+}) {
   const services = { lol, valorant, er, ow };
   const verifiers = { lol: verifyLol, valorant: verifyValorant, er: verifyEr, ow: verifyOw }; // 입력한 계정 → 확인된 계정(없으면 오류)
+  const searchHere = i => canUseHere(i.guildId, i.channelId), compareHere = i => canCompareHere(i.guildId, i.channelId);
+  const eitherHere = i => searchHere(i) || compareHere(i); // 계정 연결은 검색하는 곳과 대결하는 곳 어디서나 한다
   // 쓸 수 없는 곳이면 안내 카드, 쓸 수 있으면 null(서버 한정 → 채널 제한 순서)
-  const blockedCard = i => (!canUse(i.guildId) ? notReadyCard() : !canUseHere(i.guildId, i.channelId) ? wrongChannelCard() : null);
+  const blockedCard = (i, allowedHere) => (!canUse(i.guildId) ? notReadyCard() : !allowedHere(i) ? wrongChannelCard() : null);
   async function requesterOfCard(i) {
     const ownerId = owners.get(i.message?.id);
     if (ownerId && ownerId !== i.user?.id) {
@@ -162,11 +168,18 @@ function createRecordHandlers({ compare = view => painter.paint('compare', view)
   const firstTab = game => game.tabs[0][0];
   const tabsFor = (game, res) => (!res.ok || !res.png ? null : tabRow(game, game.tabKey(res), firstTab(game)));
 
+  // 닉네임만 저장하는 게임은 닉네임을 바꾸면 연결이 끊긴다. "다시 확인해 주세요"만으로는 알 수 없어 할 일을 알려 준다.
+  const renamedMessage = own => (own ? '연결해 둔 닉네임을 찾을 수 없어요.\n닉네임을 바꿨다면 **계정 연결**로 다시 연결해 주세요.' : '이 멤버가 연결해 둔 닉네임을 찾을 수 없어요.\n닉네임을 바꿨을 수 있어요.');
+  const compareFlow = createCompareFlow({
+    games: GAMES, services, getLinked, memberNames, rules, compare, compareSpin, wait, announce, now, canSearchHere: searchHere,
+    parts: { gameTag, requesterLine, requesterOf, firstTab, renamedMessage, zoomFooter: ZOOM_FOOTER },
+  });
+
   // 선택 카드 한 장: 구분선으로 "내 전적 / 다른 사람 전적"을 나눈다. pickedId 가 있으면 그 멤버용 버튼이 켜진다.
-  function selectCard(pickedId, ephemeral, note) {
+  function selectCard(i, pickedId, ephemeral, note) {
     const rowOf = (...items) => new ActionRowBuilder().addComponents(...items);
     const mine = rowOf(...GAMES.map(g => button(`record:${g.code}:me`, g.name, g.style).setEmoji(g.emoji())));
-    const link = rowOf(button('record:link', '계정 연결').setEmoji('🔗'), button('record:vs', '전적 비교').setEmoji('⚔️'));
+    const link = rowOf(button('record:link', '계정 연결').setEmoji('🔗'), ...(compareHere(i) ? [button('record:vs', '전적 대결').setEmoji('⚔️')] : []));
     const pick = new UserSelectMenuBuilder().setCustomId('record:pick').setPlaceholder('👤 멤버를 골라 주세요').setMinValues(1).setMaxValues(1);
     if (pickedId) pick.setDefaultUsers(pickedId);
     const others = rowOf(...GAMES.map(g => button(`record:${g.code}:${pickedId ? `u:${pickedId}` : 'none'}`, g.name, g.style).setEmoji(g.emoji()).setDisabled(!pickedId)));
@@ -174,71 +187,22 @@ function createRecordHandlers({ compare = view => painter.paint('compare', view)
     return payload(card({
       color: note ? 'warn' : 'info', header: '🔍 전적 검색', sub: GAME_NAMES,
       blocks: [note ? `### ⚠️ 조회하지 못했어요\n${note}` : null, '### 🙋 내 전적', { rows: [mine, link] }, '### 👥 다른 사람 전적', { rows: [rowOf(pick), others, find] }],
+      footer: compareHere(i) ? undefined : `⚔️ 전적 대결은 <#${PLAYGROUND_CHANNEL_ID}>에서 할 수 있어요`,
     }), { ephemeral });
   }
 
-  // /전적 → 나에게만 보이는 선택 카드
+  // /전적 → 나에게만 보이는 카드: 놀이터에서는 전적 대결, 그 밖에는 전적 검색
   async function startRecordCommand(interaction) {
-    const blocked = blockedCard(interaction);
+    const blocked = blockedCard(interaction, eitherHere);
     if (blocked) return interaction.reply(blocked);
-    return interaction.reply(selectCard(null, true));
+    return interaction.reply(searchHere(interaction) ? selectCard(interaction, null, true) : compareFlow.pickCard(interaction, undefined, { ephemeral: true }));
   }
 
   // 멤버 선택 메뉴: 같은 카드를 그 멤버용 버튼이 켜진 모습으로 바꾼다
   async function handleRecordSelect(interaction) {
-    const blocked = blockedCard(interaction);
+    const vs = interaction.customId === 'record:vs_pick', blocked = blockedCard(interaction, vs ? compareHere : searchHere);
     if (blocked) return interaction.reply(blocked);
-    if (interaction.customId === 'record:vs_pick') return interaction.update(compareCard(pairOf(interaction.values, interaction.user.id)));
-    return interaction.update(selectCard(interaction.values[0], false));
-  }
-
-  // ── 전적 비교 ── 한 명을 고르면 나와, 두 명을 고르면 그 둘을 견준다.
-  const pairOf = (ids, me) => (ids.length === 2 ? ids : ids[0] === me ? null : [me, ids[0]]);
-  // pair: [왼쪽, 오른쪽] 유저 id. undefined 는 아직 안 고름, null 은 나 혼자를 고름
-  function compareCard(pair, note) {
-    const rowOf = (...items) => new ActionRowBuilder().addComponents(...items);
-    const pick = new UserSelectMenuBuilder().setCustomId('record:vs_pick').setPlaceholder('👥 비교할 멤버를 골라 주세요 (최대 2명)').setMinValues(1).setMaxValues(2);
-    if (pair) pick.setDefaultUsers(...pair);
-    const linked = g => pair?.every(id => getLinked(id)?.[g.id]);
-    const games = rowOf(...GAMES.map(g => button(`record:vs:${g.code}:${pair ? pair.join(':') : 'none'}`, g.name, g.style).setEmoji(g.emoji()).setDisabled(!linked(g))));
-    const guide = pair === null ? '나 말고 다른 멤버를 골라 주세요.' : !pair ? '한 명을 고르면 **나와**, 두 명을 고르면 **그 둘을** 비교해요.'
-      : `### <@${pair[0]}>  vs  <@${pair[1]}>\n${GAMES.some(linked) ? '비교할 게임을 눌러 주세요.\n두 사람 모두 연결한 게임만 켜져요.' : '두 사람이 함께 연결해 둔 게임이 없어요.\n각자 **계정 연결**을 먼저 해 주세요.'}`;
-    return payload(card({
-      color: note || pair === null ? 'warn' : 'info', header: '⚔️ 전적 비교', sub: GAME_NAMES,
-      blocks: [note ? `### ⚠️ 비교하지 못했어요\n${note}` : null, guide, { rows: [rowOf(pick), games, rowOf(button('record:home', '돌아가기').setEmoji('↩️'))] }],
-    }));
-  }
-  async function runCompare(interaction, game, pair) {
-    const again = note => interaction.editReply(compareCard(pair, note));
-    const targets = pair.map(id => getLinked(id)?.[game.id]);
-    const missing = pair.filter((_, i) => !targets[i]); // 버튼을 띄워 둔 사이에 연결이 풀린 경우
-    if (missing.length) return interaction.update(compareCard(pair, `<@${missing[0]}>님의 **${game.name}** 계정이 연결돼 있지 않아요.`));
-    await interaction.update(payload(card({ color: 'info', header: `${gameTag(game)} 전적 비교 중...`, sub: `${game.name} · 잠시만 기다려 주세요`, blocks: [`<@${pair[0]}>  vs  <@${pair[1]}>`] })));
-    const found = await Promise.all(targets.map(t => services[game.id].lookup(game.target(t), firstTab(game))));
-    const bad = found.findIndex(res => !res.ok);
-    if (bad >= 0) return again(`<@${pair[bad]}>님: ${found[bad].kind === 'not_found' ? renamedMessage(false) : found[bad].message}`);
-    const view = buildCompare(game.id, found[0].view, found[1].view);
-    if (view.empty !== undefined) return again(`<@${pair[view.empty]}>님은 비교할 **${game.name}** 기록이 없어요.`);
-    await addArt(view, services[game.id].art);
-    const noSpin = err => { console.error('전적 비교 연출을 못 그려 멈춘 그림만 올립니다:', err?.message ?? err); return null; };
-    const [png, gif] = await Promise.all([compare(view), compareSpin(view).catch(noSpin)]);
-    if (!png) return again('그림을 만들지 못했어요. 잠시 후 다시 해 주세요.');
-    const shot = (file, name) => ({
-      ...payload(card({ color: game.color, top: requesterLine(requesterOf(interaction)), blocks: [{ image: `attachment://${name}`, divider: true }], footer: ZOOM_FOOTER })),
-      files: [new AttachmentBuilder(file, { name })],
-    });
-    let sent;
-    try {
-      sent = await interaction.channel.send(gif ? shot(gif, 'compare.gif') : shot(png, 'compare.png'));
-    } catch (err) {
-      console.error('전적 비교 이미지를 올리지 못함:', err);
-      return again('이미지를 올리지 못했어요.\n봇이 이 채널에 파일을 올릴 수 있는지 확인해 주세요.');
-    }
-    await interaction.deleteReply().catch(() => {});
-    if (!gif) return;
-    // 다 재생되면 선명한 그림으로 바꾼다. 나중에 보는 사람은 기다리지 않고 결과를 바로 본다
-    await wait(SPIN_LOAD_MS + gif.length / SPIN_BYTES_PER_MS + playMs(view));
-    await sent.edit(shot(png, 'compare.png')).catch(err => console.error('전적 비교 그림을 바꾸지 못해 움직이는 그림의 마지막 장면을 남깁니다:', err?.message ?? err));
+    return vs ? compareFlow.pick(interaction) : interaction.update(selectCard(interaction, interaction.values[0], false));
   }
 
   // 대상 키(me | u:<id>) → 조회할 계정. 연결이 없으면 target 이 null.
@@ -267,14 +231,12 @@ function createRecordHandlers({ compare = view => painter.paint('compare', view)
     }
   }
 
-  // 닉네임만 저장하는 게임은 닉네임을 바꾸면 연결이 끊긴다. "다시 확인해 주세요"만으로는 알 수 없어 할 일을 알려 준다.
-  const renamedMessage = own => (own ? '연결해 둔 닉네임을 찾을 수 없어요.\n닉네임을 바꿨다면 **계정 연결**로 다시 연결해 주세요.' : '이 멤버가 연결해 둔 닉네임을 찾을 수 없어요.\n닉네임을 바꿨을 수 있어요.');
-
   async function handleRecordButton(interaction) {
-    const blocked = blockedCard(interaction);
-    if (blocked) return interaction.reply(blocked);
     const parts = interaction.customId.split(':');
-    const action = parts[1];
+    const action = parts[1], vs = action === 'vs' || action === 'duel';
+    const blocked = blockedCard(interaction, vs ? compareHere : action === 'link' ? eitherHere : searchHere);
+    if (blocked) return interaction.reply(blocked);
+    if (vs) return compareFlow.press(interaction);
 
     if (action === 'link' || action === 'find') {
       const [title, skip] = action === 'link' ? ['게임 계정 연결', '연결 안 함'] : ['닉네임으로 전적 검색', '조회 안 함'];
@@ -283,11 +245,7 @@ function createRecordHandlers({ compare = view => painter.paint('compare', view)
           new TextInputBuilder().setCustomId(g.id).setStyle(TextInputStyle.Short).setPlaceholder(g.placeholder).setRequired(false).setMaxLength(g.max)))));
     }
 
-    if (action === 'home') return interaction.update(selectCard(null, false));
-    if (action === 'vs') {
-      const vsGame = GAMES.find(g => g.code === parts[2]);
-      return vsGame ? runCompare(interaction, vsGame, parts.slice(3)) : interaction.update(compareCard());
-    }
+    if (action === 'home') return interaction.update(selectCard(interaction, null, false));
 
     // 🔒 잠금 버튼: 요청자와 관리자만 켜고 끌 수 있다(주인을 모르는 옛 메시지는 관리자만). 같은 카드의 버튼 모양만 바꾼다.
     if (action === 'lock') {
@@ -336,7 +294,7 @@ function createRecordHandlers({ compare = view => painter.paint('compare', view)
       await interaction.update(searchingCard(game));
       const res = await services[game.id].lookup(target, firstTab(game));
       const problem = res.kind === 'not_found' ? renamedMessage(own) : await upload(interaction, res, game, tabsFor(game, res));
-      if (problem) return interaction.editReply(selectCard(null, false, problem)); // 선택 카드로 돌아와 다시 고를 수 있게
+      if (problem) return interaction.editReply(selectCard(interaction, null, false, problem)); // 선택 카드로 돌아와 다시 고를 수 있게
       return interaction.deleteReply().catch(() => {}); // 이미지가 올라갔으니 선택 카드는 지운다
     }
   }
@@ -363,7 +321,7 @@ function createRecordHandlers({ compare = view => painter.paint('compare', view)
 
   // 계정 연결 모달 제출: 입력한 계정이 실제로 있는지 확인하고, 하나라도 틀리면 아무것도 저장하지 않는다.
   async function handleRecordModal(interaction) {
-    const blocked = blockedCard(interaction);
+    const blocked = blockedCard(interaction, interaction.customId === 'record:find_modal' ? searchHere : eitherHere);
     if (blocked) return interaction.reply(blocked);
     await interaction.deferReply({ flags: EPHEMERAL });
     if (interaction.customId === 'record:find_modal') return handleFind(interaction);
@@ -417,11 +375,12 @@ function getLive() {
   const er = createErService({ client: erApi, statics, fetchJson, render: view => painter.paint('er', view) });
   // 오버워치는 약속된 한도가 없는 주소라 넉넉히 띄워 부른다(1초 4회).
   const ow = createOwService({ client: createOwClient({ limiter: createLimiter({ perSecond: 4, perWindow: 120 }) }), statics, fetchJson, render: view => painter.paint('ow', view) });
+  const rules = createDuelRules({ xp: levels, linkProblem: accounts.linkProblem });
   live = {
-    store, owners, lol, valorant, er, ow,
+    store, owners, rules, lol, valorant, er, ow,
     handlers: createRecordHandlers({
-      owners,
-      canUse: accounts.canUseRecordSearch, canUseHere: accounts.canUseRecordChannel, getLinked: accounts.getLinked, setLinked: accounts.setLinked, save: accounts.saveRecordAccounts,
+      owners, rules, announce: levels.announceLevelUp,
+      canUse: accounts.canUseRecordSearch, canUseHere: accounts.canUseRecordChannel, canCompareHere: accounts.canCompareHere, getLinked: accounts.getLinked, setLinked: accounts.setLinked, save: accounts.saveRecordAccounts,
       lol, valorant, er, ow,
       verifyLol: lol.verify,
       verifyEr: er.verify,
@@ -436,11 +395,12 @@ function loadRecordSearch() {
   accounts.loadRecordAccounts();
   getLive().store.load();
   getLive().owners.load();
+  getLive().rules.load();
 }
 
 function saveRecordSearch() {
   accounts.saveRecordAccounts();
-  if (live) { live.store.save(); live.owners.save(); }
+  if (live) { live.store.save(); live.owners.save(); live.rules.save(); }
 }
 
 // 봇이 켜진 뒤 한가할 때 미리 데운다(레이드 그림과 같은 방식): 그림 엔진·글자 모양은 잘게 나눠 한 조각씩, 정적 데이터는 네트워크로.

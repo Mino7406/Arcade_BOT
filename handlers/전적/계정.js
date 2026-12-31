@@ -1,9 +1,10 @@
 // 계정.js — /전적에서 쓰는 게임 계정 연결 저장소와 "테스트 서버 한정" 판정.
 // 저장 모양: { [discordUserId]: { lol?: { puuid, name, tag }, valorant?: { name, tag, region }, er?: { name }, ow?: { name, tag } } }
+// 계정마다 at(그 계정을 연결한 때), swapped(다른 계정에서 바꿔 연결했으면 true)가 붙는다. 이 표시가 생기기 전에 연결한 것에는 없다.
 const fs = require('fs');
 const path = require('path');
 const { writeJsonIfChanged } = require('../공통/저장');
-const { RECORD_SEARCH_TEST_ONLY, RECORD_SEARCH_CHANNEL_IDS, isTestGuild } = require('../../config');
+const { RECORD_SEARCH_TEST_ONLY, RECORD_SEARCH_CHANNEL_IDS, PLAYGROUND_CHANNEL_ID, isTestGuild } = require('../../config');
 const { isTempVoiceChannel } = require('../레벨/음성채널');
 
 const ACCOUNTS_PATH = path.join(__dirname, '..', '..', 'DB', 'riot-accounts.json');
@@ -41,9 +42,26 @@ function getLinked(userId) {
   return accounts[userId] ?? null;
 }
 
-function setLinked(userId, linked) {
-  accounts[userId] = { ...(accounts[userId] ?? {}), ...linked };
+const SWAP_MS = 7 * 24 * 60 * 60 * 1000;
+const fullName = a => `${a.name}#${a.tag ?? ''}`.toLowerCase();
+const sameAccount = (a, b) => (!!a.puuid && a.puuid === b.puuid) || fullName(a) === fullName(b);
+
+function setLinked(userId, linked, now = Date.now()) {
+  const old = accounts[userId] ?? {}, next = { ...old };
+  for (const [game, acc] of Object.entries(linked)) {
+    const before = old[game], { at, swapped } = !before ? { at: now } : sameAccount(before, acc) ? before : { at: now, swapped: true };
+    next[game] = { ...acc, ...(at && { at }), ...(swapped && { swapped }) };
+  }
+  accounts[userId] = next;
   dirty = true;
+}
+
+// 전적 대결에서 이 계정에 XP 를 줄 수 없는 까닭: 'swapped'(다른 계정으로 바꾼 지 7일이 안 됨) | 'shared'(다른 멤버가 먼저 연결한 계정) | null
+function linkProblem(userId, game, now = Date.now()) {
+  const acc = accounts[userId]?.[game];
+  if (!acc) return null;
+  if (acc.swapped && now - acc.at < SWAP_MS) return 'swapped';
+  return Object.entries(accounts).some(([id, a]) => id !== userId && a[game] && (a[game].at ?? 0) < (acc.at ?? 0) && sameAccount(a[game], acc)) ? 'shared' : null;
 }
 
 // 테스트 한정 동안은 테스트 서버(길드)에서만 true.
@@ -56,4 +74,9 @@ function canUseRecordChannel(guildId, channelId) {
   return isTestGuild(guildId) || RECORD_SEARCH_CHANNEL_IDS.includes(channelId) || isTempVoiceChannel(channelId);
 }
 
-module.exports = { canUseRecordChannel, parseRiotId, loadRecordAccounts, saveRecordAccounts, getLinked, setLinked, canUseRecordSearch };
+// 전적 대결은 놀이터에서만 한다. 놀이터의 /전적은 전적 대결 카드로 열린다.
+function canCompareHere(guildId, channelId) {
+  return isTestGuild(guildId) || channelId === PLAYGROUND_CHANNEL_ID;
+}
+
+module.exports = { canUseRecordChannel, canCompareHere, parseRiotId, loadRecordAccounts, saveRecordAccounts, getLinked, setLinked, linkProblem, canUseRecordSearch };

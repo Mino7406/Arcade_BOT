@@ -1,4 +1,4 @@
-// 전적 비교 연출 테스트: node tests/전적/비교연출테스트.js — 움직이는 그림이 언제나 결과 그림에서 끝나는지, 길이와 크기가 알맞은지, 숫자가 바르게 올라가는지
+// 전적 대결 연출 테스트: node tests/전적/비교연출테스트.js — 움직이는 그림이 언제나 결과 그림에서 끝나는지, 길이와 크기가 알맞은지, 숫자가 바르게 올라가는지
 const assert = require('assert');
 const path = require('path');
 const root = path.join(__dirname, '..', '..');
@@ -40,4 +40,4 @@ for (const [name, v] of Object.entries(CASES)) {
   if (name === '비김') assert.ok(spin(v).equals(gif), '같은 판은 같은 그림');
 }
 assert.ok(len.비김 < len['왼쪽이 이김'] - 1500, '비기면 우승 장면 없이 끝난다');
-console.log(`전적 비교 연출 테스트 통과 — ${Object.entries(len).map(([k, ms]) => `${k} ${ms}ms`).join(', ')}`);
+console.log(`전적 대결 연출 테스트 통과 — ${Object.entries(len).map(([k, ms]) => `${k} ${ms}ms`).join(', ')}`);

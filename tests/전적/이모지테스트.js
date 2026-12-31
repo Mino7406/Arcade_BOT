@@ -31,6 +31,7 @@ for (const key of ['loading', 'dots']) {
 (async () => {
   assert.deepStrictEqual([movingEmoji('loading', '⏳'), movingEmoji('dots', '...')], ['⏳', '...'], '준비 전에는 기본 글자');
   assert.strictEqual(recordEmoji('val_rank'), null, '준비 전에는 null(호출부가 기본 이모지를 쓴다)');
+  assert.deepStrictEqual(recordEmoji('er'), { id: '1587380485967970305', name: 'rec2_er' }, '이터널 리턴 로고는 준비 전에도 나온다');
 
   // 이미 있는 건 다시 만들지 않고, 없는 것만 등록한다
   const created = [];
@@ -50,6 +51,7 @@ for (const key of ['loading', 'dots']) {
   // 등록이 실패해도 예외 없이 넘어간다(그 이모지만 기본 이모지로 표시)
   const failing = { application: { emojis: { fetch: async () => [], create: async () => { throw new Error('Maximum number of emojis reached'); } } } };
   assert.strictEqual(typeof await ensureRecordEmojis(failing), 'number');
+  assert.strictEqual(recordEmoji('er'), null, '지워져서 다시 등록하지도 못한 이모지는 쓰지 않는다');
   assert.strictEqual(await ensureRecordEmojis({}), 0, '봇 앱 정보가 없으면 0');
   console.log('전적 이모지 테스트 통과');
 })();

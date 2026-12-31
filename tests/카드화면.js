@@ -429,17 +429,27 @@ async function buildScreens() {
     add('전적 검색', '롤 전적 이미지 (유저 정보 · 최근 20판 통계 · 최근 5경기)', '채널에 공개로 올라가요 · 아래 두 줄 버튼으로 큐(전체·솔랭·자랭 / 일반·칼바람·아레나)를 바꿔요', sentRoll[0], { files: png(sentRoll[0].files) });
     add('전적 검색', '발로란트 전적 이미지 (HenrikDev)', '유저 정보 · 최근 20판 통계 · 최근 5경기(모드·맵·요원·K/D/A) · 아래 버튼으로 전체/경쟁전/일반전/신속 플레이/스파이크 돌격/팀 데스매치/데스매치를 바꿔요', sentVal[0], { files: png(sentVal[0].files) });
 
-    // 전적 비교: 고르는 화면과 결과
+    // 전적 대결(놀이터의 /전적): 고르기 → 신청 → 결과
     {
       const sides = [['Mino', 9], ['Yunsoo', 6]].map(([name, wins], n) => ({ name, solo: { tier: n ? 'GOLD' : 'EMERALD', rank: 'II', lp: 40, wins: 60, losses: 50 }, flex: null, icons: {}, names: {}, summary: summarize(sampleMatches.concat(sampleMatches).map((m, i) => ({ ...m, win: i < wins, k: m.k + n }))) }));
-      const { buildCompare } = req('handlers/전적/비교.js');
-      const shots = [];
-      const vs = createRecordHandlers({ canUse: () => true, canUseHere: () => true, setLinked() {}, save() {}, getLinked: id => ({ lol: { name: id, tag: 'KR1', puuid: id } }), lol: { lookup: async t => ({ ok: true, png: lolPng, text: 'x', puuid: t.puuid, view: sides[t.puuid === '1' ? 0 : 1] }) }, compare: async v => req('handlers/전적/비교그림.js').renderCompare(v), compareSpin: async () => null }); // 움직이는 그림이 끝난 뒤의 모습
-      await vs.handleRecordSelect({ ...shotBase, customId: 'record:vs_pick', values: ['2'], update: async p => shots.push(p) });
-      await vs.handleRecordButton({ ...shotBase, customId: 'record:vs:lol:1:2', channel: { send: async p => shots.push(p) } });
-      if (!buildCompare('lol', ...sides).sides || shots.length !== 2) throw new Error('전적 비교 화면을 만들지 못함');
-      add('전적 검색', '전적 비교 — 고르기', '한 명을 고르면 나와, 두 명을 고르면 그 둘을 비교해요', shots[0]);
-      add('전적 검색', '전적 비교 — 결과', '더 좋은 쪽이 밝게 보이고, 가운데는 앞선 항목 수예요', shots[1], { files: png(shots[1].files) });
+      const { createDuelRules } = req('handlers/전적/대결규칙.js');
+      const levels = { isMinigameXpFrozen: () => false, isUserXpFrozen: () => false, isExcludedGuild: () => false, isLevelsLoaded: () => true, applyXp: () => ({ leveledUp: false }) };
+      const vs = createRecordHandlers({
+        canUse: () => true, canUseHere: () => false, canCompareHere: () => true, setLinked() {}, save() {}, getLinked: id => ({ lol: { name: id, tag: 'KR1', puuid: id } }), lol: { lookup: async t => ({ ok: true, png: lolPng, text: 'x', puuid: t.puuid, view: sides[t.puuid === '1' ? 0 : 1] }) },
+        compare: async v => req('handlers/전적/비교그림.js').renderCompare(v), compareSpin: async () => null, // 움직이는 그림이 끝난 뒤의 모습
+        rules: createDuelRules({ file: '없는파일.json', xp: levels, linkProblem: () => null }), wait: () => new Promise(() => {}), memberNames: async () => new Map([['1', '민호'], ['2', '윤수']]),
+      });
+      const shots = {}, take = name => async p => { shots[name] = p; };
+      await vs.startRecordCommand({ ...shotBase, reply: take('start') });
+      await vs.handleRecordSelect({ ...shotBase, customId: 'record:vs_pick', values: ['2'], update: take('pick') });
+      await vs.handleRecordButton({ ...shotBase, customId: 'record:vs:lol:1:2', deferUpdate: async () => {}, channel: { send: async p => { shots.invite = p; return { id: 'M' }; } } });
+      await vs.handleRecordButton({ ...shotBase, user: { id: '2' }, customId: 'record:duel:ok:lol:1:2', message: { id: 'M', createdTimestamp: Date.now() }, editReply: take('result') });
+      await vs.handleRecordButton({ ...shotBase, customId: 'record:vs:lol:1:2', channel: { send: async () => ({ edit: take('again') }) } });
+      add('전적 대결', '/전적 — 놀이터에서 열린 카드 (나에게만 보임)', '한 명을 고르면 나와 겨루고, 두 명을 고르면 그 둘이 겨뤄요', shots.start);
+      add('전적 대결', '상대를 고른 뒤', '두 사람 모두 연결한 게임만 켜져요 · 누르면 채널에 신청이 올라가요', shots.pick);
+      add('전적 대결', '신청 (채널에 공개)', '수락은 상대만, 거절은 상대와 신청한 사람(취소), XP 없이 보기는 신청한 사람만 · 10분 동안 답이 없으면 닫혀요', shots.invite);
+      add('전적 대결', '결과', '움직이는 그림이 다 재생되면 이 모습으로 바뀌고 그때 XP를 받아요', shots.result, { files: png(shots.result.files) });
+      add('전적 대결', '결과 — XP를 받을 수 없을 때', '까닭을 작은 글씨로 적어요 · 신청 없이 바로 겨뤄요', shots.again, { files: png(shots.again.files) });
     }
 
     // 이터널 리턴: 모드 탭과 전용 화면. 실제 아이콘이 든 그림(tests/전적/out/real-er.png)이 있으면 그걸 쓴다

@@ -230,7 +230,7 @@ function createErService({ client, statics, fetchJson = async u => (await fetch(
   // 계정 연결할 때 닉네임이 실제로 있는지 확인하고, 게임에 적힌 그대로의 닉네임을 돌려준다(없으면 ErError).
   const verify = async name => ({ name: (await client.user(name)).name });
 
-  // 전적 비교 카드에 크게 넣는 실험체 그림(id: 스킨 또는 실험체 번호)
+  // 전적 대결 카드에 크게 넣는 실험체 그림(id: 스킨 또는 실험체 번호)
   async function art(id) {
     const url = (await getTable())?.charArts[id];
     return url ? statics.urlIcon('er-art-big', id, url, { size: 640 }) : null;

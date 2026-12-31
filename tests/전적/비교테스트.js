@@ -1,4 +1,4 @@
-// 전적 비교 테스트: node tests/전적/비교테스트.js  (확인용 그림 저장: --save → tests/전적/out/compare-*.png)
+// 전적 대결 테스트: node tests/전적/비교테스트.js  (확인용 그림 저장: --save → tests/전적/out/compare-*.png)
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -66,5 +66,5 @@ has(draw('ow', 'ow', ow('Mino', 1001), ow('Other', 900)), '지원 다이아몬�
   // 기록이 없는 사람
   assert.deepStrictEqual(buildCompare('lol', lol('A', 3, ['Ahri']), lol('B', 3, ['Ahri'], { summary: summarize([]) })), { empty: 1 });
   assert.deepStrictEqual(buildCompare('ow', { ...ow('A', 1), mode: null }, ow('B', 1)), { empty: 0 });
-  console.log('전적 비교 테스트 통과');
+  console.log('전적 대결 테스트 통과');
 })().catch(err => { console.error(err); process.exit(1); });

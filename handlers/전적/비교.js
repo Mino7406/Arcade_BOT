@@ -69,13 +69,13 @@ const GAMES = {
 const OW_TIERS = ['bronze', 'silver', 'gold', 'platinum', 'diamond', 'master', 'grandmaster', 'champion'];
 const rankOrder = r => OW_TIERS.indexOf(r.tier) * 10 - (r.div ?? 0);
 
-// 두 사람의 view → 비교 그림의 view. 기록이 없는 사람이 있으면 { empty: 그 사람 번호(0 | 1) }.
+// 두 사람의 view → 비교 그림의 view(games 는 두 사람의 판 수). 기록이 없는 사람이 있으면 { empty: 그 사람 번호(0 | 1) }.
 function buildCompare(game, left, right) {
   const g = GAMES[game], views = [left, right], games = views.map(v => (v ? g.games(v) : 0));
   const empty = games.findIndex(n => !n);
   if (empty >= 0) return { empty };
   const basis = game === 'ow' ? '전체 기록 · 처치·피해·치유는 10분당' : `최근 ${games[0] === games[1] ? games[0] : games.join('판 · ')}판`;
-  return { game, footer: `${basis} · ${g.source}`, sides: views.map(g.side) };
+  return { game, games, footer: `${basis} · ${g.source}`, sides: views.map(g.side) };
 }
 
 // 전적 카드에는 없는 큰 캐릭터 그림을 받아 채운다. art(캐릭터) → 파일 | null

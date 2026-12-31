@@ -13,6 +13,7 @@ const LABELS = {
   'riot-accounts.json': '전적 — 연결한 계정',
   'riot-matches.json': '전적 — 받아 둔 경기',
   'riot-owners.json': '전적 — 이미지 띄운 사람',
+  'duel.json': '전적 — 대결로 XP를 받은 기록',
   'raid.json': '레이드 일정 · 진행 상태',
   'hacktool.json': '해킹 툴 보유량',
   'gateway.json': '블랙월 게이트웨이 보유량',

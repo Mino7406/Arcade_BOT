@@ -129,7 +129,7 @@ function buildManageView(notice, guildId) {
         button: toggle('xp:mng:farm', st.farmFrozen, '긴급정지', '재개'),
       },
       {
-        text: `**미니게임 XP**　${st.minigameFrozen ? '🔴 정지됨' : '🟢 작동 중'}\n-# 오목 · 룰렛 · 틱택토 · 끝말잇기 · 퀴즈`,
+        text: `**미니게임 XP**　${st.minigameFrozen ? '🔴 정지됨' : '🟢 작동 중'}\n-# 오목 · 룰렛 · 틱택토 · 끝말잇기 · 퀴즈 · 전적 대결`,
         button: toggle('xp:mng:game', st.minigameFrozen, '긴급정지', '재개'),
       },
       {

@@ -54,7 +54,7 @@ function randomMatchBonusXp() {
 const XP_STATE_PATH = path.join(__dirname, '..', '..', 'DB', 'xp-state.json');
 const xpState = {
   farmFrozen: false,        // 일반 파밍(메시지·TTS·통화방 체류·내전/모집 완료 보너스) XP 지급 정지
-  minigameFrozen: false,    // 미니게임(오목·룰렛·틱택토·끝말잇기·퀴즈) XP 정산 정지
+  minigameFrozen: false,    // 미니게임(오목·룰렛·틱택토·끝말잇기·퀴즈)과 전적 대결 XP 정산 정지
   newbieBoostEnabled: true, // 뉴비부스트 역할 2배 적용 여부
   frozenUsers: {},          // { [guildId]: { [userId]: true } } — /관리 → XP 조정에서 개별 유저 XP 지급 정지
 };

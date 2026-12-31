@@ -163,7 +163,7 @@ function createValorantService({
     return inflight.get(id);
   }
 
-  // 전적 비교 카드에 크게 넣는 요원 전신 그림(전적 카드에 쓰는 것보다 크다)
+  // 전적 대결 카드에 크게 넣는 요원 전신 그림(전적 카드에 쓰는 것보다 크다)
   async function art(id) {
     const url = (await getTable()).agents[id]?.hero;
     return url ? statics.urlIcon('valorant-hero-big', id, url, { size: 800 }) : null;

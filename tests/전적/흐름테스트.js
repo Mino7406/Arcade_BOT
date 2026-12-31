@@ -8,7 +8,7 @@ const { ensureRecordEmojis } = require(path.join(root, 'handlers', '전적', '�
 const { RiotError } = require(path.join(root, 'handlers', '전적', '리오트.js'));
 const { ErError } = require(path.join(root, 'handlers', '전적', '이리API.js'));
 const { OwError, owErrorMessage } = require(path.join(root, 'handlers', '전적', '오버API.js'));
-const { TEST_GUILD_IDS } = require(path.join(root, 'config.js'));
+const { TEST_GUILD_IDS, PLAYGROUND_CHANNEL_ID } = require(path.join(root, 'config.js'));
 const command = require(path.join(root, 'commands', '전적', '전적.js'));
 
 const TEST_GUILD = TEST_GUILD_IDS[0];
@@ -24,17 +24,15 @@ const idsOf = p => {
   return ids;
 };
 
-function setup({ lolLookup, compareResult, spinResult = null, linked = {}, lolResult, valResult, erResult, owResult, verifyLol, verifyVal, verifyEr, verifyOw } = {}) {
-  const lookups = { lol: [], val: [], valTabs: [], er: [], ow: [], waits: [] };
+function setup({ lolLookup, linked = {}, lolResult, valResult, erResult, owResult, verifyLol, verifyVal, verifyEr, verifyOw } = {}) {
+  const lookups = { lol: [], val: [], valTabs: [], er: [], ow: [] };
   const saved = { links: [], saves: 0 };
   const ownerMap = new Map();
   const handlers = createRecordHandlers({
-    compare: async view => { lookups.compared = view; return compareResult === undefined ? Buffer.from('png') : compareResult; },
-    compareSpin: async () => { if (spinResult instanceof Error) throw spinResult; return spinResult; },
-    wait: async ms => { lookups.waits.push(ms); },
     owners: { get: k => ownerMap.get(k), set: (k, v) => ownerMap.set(k, v), del: k => ownerMap.delete(k) },
     canUse: g => g === TEST_GUILD || g === 'PUB',
     canUseHere: (g, c) => g === TEST_GUILD || ['MAIN', 'TTS', 'TEMPVC'].includes(c),
+    canCompareHere: g => g === TEST_GUILD, // 전적 대결은 대결테스트.js 에서 본다
     getLinked: id => linked[id] ?? null,
     setLinked: (id, v) => { saved.links.push([id, v]); },
     save: () => { saved.saves++; },
@@ -55,7 +53,7 @@ function fakeInteraction(over = {}) {
   const i = {
     calls, guildId: TEST_GUILD, user: { id: 'U1', username: 'user1', globalName: null }, member: { displayName: '닉네임1' }, customId: '',
     fields: { getTextInputValue: id => (over.fieldValues ?? {})[id] ?? '' },
-    channel: { send: async p => { calls.push(['send', p]); return { id: 'MSG', edit: async q => { calls.push(['edit', q]); } }; } },
+    channel: { send: async p => { calls.push(['send', p]); return { id: 'MSG' }; } },
     message: { id: 'MSG' },
     reply: async p => { calls.push(['reply', p]); },
     deferReply: async p => { calls.push(['deferReply', p]); },
@@ -191,6 +189,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   const wrongText = textOf(first(i, 'reply')[1]);
   for (const id of ['1340523443413844048', '1374679502394884178', '1522575222589620254']) assert.ok(wrongText.includes(`<#${id}>`), `${id} 채널 링크`);
   assert.ok(wrongText.includes('음성채널 채팅방'));
+  assert.ok(wrongText.includes(`전적 대결은 <#${PLAYGROUND_CHANNEL_ID}>`), '놀이터에서 할 수 있는 것도 알려 준다');
 
   // 연결 있으면: 채널에 이미지 한 장 + 큐 버튼 3개
   const linked = { U1: { lol: { puuid: 'PUUID-1', name: 'Mino', tag: 'KR1' }, valorant: { name: 'Mino', tag: 'KR1', region: 'kr' } } };
@@ -554,70 +553,6 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   const { fetch: realFetch } = global, { error, warn } = console, signals = [];
   global.fetch = async (url, opt) => { if (String(url).includes('dakgg')) signals.push(opt?.signal); throw new Error('접속 안 함'); };
   console.error = () => {};
-  // ── 전적 비교 ──
-  {
-    const { summarize } = require(path.join(root, 'handlers', '전적', '집계.js'));
-    const viewOf = (name, wins) => ({ name, solo: null, flex: null, icons: {}, names: {}, summary: summarize(Array.from({ length: wins === null ? 0 : 10 }, (_, n) => ({ win: n < wins, champ: 'Ahri', k: 1, d: 1, a: 1, pos: '' }))) });
-    const acc = name => ({ lol: { name, tag: 'KR1', puuid: `P-${name}` } });
-    const views = { 'P-나': viewOf('나', 6), 'P-너': viewOf('너', 4), 'P-새내기': viewOf('새내기', null) };
-    const open = (opts = {}) => {
-      const x = setup({ linked: { U1: { ...acc('나'), er: { name: '나' } }, U2: acc('너'), U3: acc('새내기'), U4: {} }, ...opts });
-      return x;
-    };
-    const service = async (handlersOf, customId, over) => { const it = fakeInteraction({ customId, ...over }); await handlersOf.handleRecordButton(it); return it; };
-    const pickVs = async (h, values) => { const it = fakeInteraction({ customId: 'record:vs_pick', values }); await h.handleRecordSelect(it); return first(it, 'update')[1]; };
-    const gameIds = card => idsOf(card).filter(id => id.startsWith('record:vs:'));
-    const disabledOf = card => { const out = {}; (function walk(x) { if (x?.custom_id?.startsWith('record:vs:')) out[x.custom_id.split(':')[2]] = !!x.disabled; (x?.components ?? []).forEach(walk); })({ components: card.components.map(json) }); return out; };
-
-    let x = open();
-    let card = first(await service(x.handlers, 'record:vs'), 'update')[1];
-    assert.ok(textOf(card).includes('전적 비교') && idsOf(card).includes('record:vs_pick') && idsOf(card).includes('record:home'));
-    assert.deepStrictEqual(disabledOf(card), { lol: true, val: true, ow: true, er: true }, '고르기 전에는 게임을 못 누른다');
-    card = await pickVs(x.handlers, ['U2']);
-    assert.deepStrictEqual(gameIds(card)[0], 'record:vs:lol:U1:U2', '한 명을 고르면 나와 비교');
-    assert.deepStrictEqual(disabledOf(card), { lol: false, val: true, ow: true, er: true }, '둘 다 연결한 게임만 켜진다');
-    assert.ok(gameIds(await pickVs(x.handlers, ['U3', 'U2']))[0].endsWith('U3:U2'), '두 명을 고르면 그 둘');
-    assert.ok(textOf(await pickVs(x.handlers, ['U1'])).includes('나 말고'), '나만 고르면 안내');
-    assert.ok(textOf(await pickVs(x.handlers, ['U4'])).includes('함께 연결해 둔 게임이 없어요'));
-    assert.ok(idsOf(first(await service(x.handlers, 'record:home'), 'update')[1]).includes('record:lol:me'), '돌아가기');
-    assert.ok(gameIds(card).every(id => id.length <= 100) && 'record:vs:val:'.length + 41 <= 100, 'customId 길이');
-
-    const lookup = async t => ({ ok: true, png: Buffer.from('png'), text: 't', puuid: t.puuid, view: views[t.puuid] });
-    x = open({ lolLookup: lookup });
-    let done = await service(x.handlers, 'record:vs:lol:U1:U2');
-    assert.strictEqual(first(done, 'send')[1].files[0].name, 'compare.png');
-    assert.deepStrictEqual(x.lookups.compared.sides.map(s => s.name), ['나', '너']);
-    assert.ok(first(done, 'deleteReply'), '올리고 나면 선택 카드를 지운다');
-    done = await service(x.handlers, 'record:vs:lol:U1:U3');
-    assert.ok(!first(done, 'send') && textOf(first(done, 'editReply')[1]).includes('기록이 없어요'), '경기가 없는 사람');
-    done = await service(x.handlers, 'record:vs:lol:U1:U4');
-    assert.ok(!first(done, 'send') && textOf(first(done, 'update')[1]).includes('연결돼 있지 않아요'), '그 사이 연결이 풀림');
-    done = await service(open({ lolLookup: async () => ({ ok: false, message: '요청이 몰렸어요' }) }).handlers, 'record:vs:lol:U1:U2');
-    assert.ok(!first(done, 'send') && textOf(first(done, 'editReply')[1]).includes('요청이 몰렸어요'), '조회 실패');
-    done = await service(open({ lolLookup: lookup, compareResult: null }).handlers, 'record:vs:lol:U1:U2');
-    assert.ok(!first(done, 'send') && textOf(first(done, 'editReply')[1]).includes('그림을 만들지 못했어요'));
-    // 움직이는 그림을 먼저 올리고, 다 재생되면 같은 메시지를 선명한 그림으로 바꾼다
-    const { playMs } = require(path.join(root, 'handlers', '전적', '비교연출.js'));
-    x = open({ lolLookup: lookup, spinResult: Buffer.alloc(300_000) });
-    done = await service(x.handlers, 'record:vs:lol:U1:U2');
-    assert.deepStrictEqual(done.calls.map(c => c[0]), ['update', 'send', 'deleteReply', 'edit'], '선택 카드는 재생을 기다리지 않고 바로 지운다');
-    const imageOf = p => JSON.stringify(p.components.map(json)).match(/attachment:\/\/([\w.]+)/)[1];
-    for (const [step, name] of [['send', 'compare.gif'], ['edit', 'compare.png']]) { const p = first(done, step)[1]; assert.ok(p.files[0].name === name && imageOf(p) === name, `${step}: ${name}`); }
-    assert.deepStrictEqual(first(done, 'edit')[1].attachments, [], '움직이는 그림은 메시지에서 뺀다');
-    assert.ok(x.lookups.waits.length === 1 && x.lookups.waits[0] > playMs(x.lookups.compared) + 500, '받는 시간과 재생 시간을 기다린다');
-    const said = []; console.error = (...a) => said.push(a.join(' '));
-    x = open({ lolLookup: lookup, spinResult: new Error('일꾼이 바쁨') });
-    done = await service(x.handlers, 'record:vs:lol:U1:U2');
-    assert.ok(first(done, 'send')[1].files[0].name === 'compare.png' && !first(done, 'edit') && !x.lookups.waits.length && said.length === 1, '움직이는 그림을 못 그리면 멈춘 그림만 올린다');
-    const gone = fakeInteraction({ customId: 'record:vs:lol:U1:U2' });
-    gone.channel = { send: async () => ({ id: 'MSG', edit: async () => { throw new Error('지워진 메시지'); } }) };
-    await open({ lolLookup: lookup, spinResult: Buffer.alloc(10) }).handlers.handleRecordButton(gone);
-    assert.strictEqual(said.length, 2, '재생 중에 메시지가 지워져도 오류로 끝나지 않는다');
-    console.error = () => {};
-    done = await service(open({ lolLookup: lookup }).handlers, 'record:vs:lol:U1:U2', { guildId: 'OTHER' });
-    assert.ok(textOf(first(done, 'reply')[1]).includes('준비 중'), '쓸 수 없는 서버');
-  }
-
   await new Promise(done => { console.warn = done; require(path.join(root, 'handlers', '전적', 'index.js')).warmUpRecordSearch(); });
   Object.assign(console, { error, warn }); global.fetch = realFetch;
   assert.ok(signals.length === 2 && signals.every(x => x instanceof AbortSignal), `${signals.length}번 중 시간 제한 없음 ${signals.filter(x => !x).length}번`);
@@ -626,7 +561,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   const { riotErrorMessage } = require(path.join(root, 'handlers', '전적', '리오트.js'));
   const { erErrorMessage } = require(path.join(root, 'handlers', '전적', '이리API.js'));
   const notices = ['not_found', 'denied', 'rate', 'unavailable', 'no_key', 'no_roster', 'hidden'].flatMap(kind => [riotErrorMessage, erErrorMessage, owErrorMessage].map(f => f({ kind })));
-  const source = require('fs').readFileSync(path.join(root, 'handlers', '전적', 'index.js'), 'utf8');
+  const source = ['index.js', '대결.js', '대결규칙.js'].map(f => require('fs').readFileSync(path.join(root, 'handlers', '전적', f), 'utf8')).join('\n');
   for (const m of source.matchAll(/'([^'\n]*[가-힣][^'\n]*요\.)'/g)) notices.push(m[1].replace(/\\n/g, '\n'));
   assert.ok(notices.length > 30);
   for (const line of notices.flatMap(t => t.split('\n'))) assert.ok(lineWidth(line) <= 30, `한 줄이 너무 김(${lineWidth(line)}): ${line}`);

@@ -29,7 +29,7 @@ const { handleRaidButton, startRaidScheduler, isPlaygroundPaused, noteChannelMes
 // 레이드 중 막는 명령어 → 안내 문구의 "~수 없습니다" 앞부분(문구는 룰렛 안내와 같은 형식으로 통일)
 const RAID_PAUSED_COMMANDS = {
   끝말잇기: '끝말잇기를 할', 틱택토: '틱택토를 할', 오목: '오목을 둘', 룰렛: '룰렛을 돌릴',
-  레벨: '레벨을 확인할', 랭킹: '랭킹을 확인할',
+  레벨: '레벨을 확인할', 랭킹: '랭킹을 확인할', 전적: '전적 대결을 할',
 };
 const { handleQuizAdminButton, handleQuizCreateModal } = require('./handlers/관리/퀴즈관리');
 const { buildNaejeonGameSelectPayload, buildMojipGameSelectPayload, buildReloadListPayload } = require('./handlers/매치/메뉴');
@@ -433,7 +433,9 @@ client.on('interactionCreate', async (interaction) => {
 
     // 레이드 진행 중에는 놀이터 미니게임·/레벨·/랭킹을 쓸 수 없다(그 서버의 레이드일 때만 — 서버별로 따로).
     // 이미 진행 중이던 판은 그대로 끝까지 둔다(XP는 어차피 멈춤).
-    if (interaction.isChatInputCommand() && RAID_PAUSED_COMMANDS[interaction.commandName] && isPlaygroundPaused(interaction.guildId)) {
+    // /전적은 놀이터에서만 막는다(다른 채널에서는 전적 검색이라 XP와 상관없다).
+    if (interaction.isChatInputCommand() && RAID_PAUSED_COMMANDS[interaction.commandName] && isPlaygroundPaused(interaction.guildId)
+      && (interaction.commandName !== '전적' || interaction.channelId === WORDCHAIN_RANKING_CHANNEL_ID)) {
       logBlocked(interaction, '레이드 진행 중이라 놀이터 일시 정지');
       await interaction.reply(notice(`👾 **몬스터 때문에 XP 시스템이 고장 나 ${RAID_PAUSED_COMMANDS[interaction.commandName]} 수 없습니다.**`, { ephemeral: true }));
       return;
@@ -465,7 +467,7 @@ client.on('interactionCreate', async (interaction) => {
       interaction.customId?.startsWith('panel:') || // 채널 관리(청소·삭제) 메뉴 — 관리자 전용이라 어느 채널에서든 쓸 수 있다
       interaction.customId?.startsWith('realm:') ||
       interaction.customId?.startsWith('cobblemon:') ||
-      (interaction.isChatInputCommand() && interaction.commandName === '전적') || // /전적은 자체 채널 규칙(메인·TTS·임시 음성채널 채팅)을 쓴다
+      (interaction.isChatInputCommand() && interaction.commandName === '전적') || // /전적은 자체 채널 규칙(메인·TTS·임시 음성채널 채팅은 검색, 놀이터는 대결)을 쓴다
       interaction.customId?.startsWith('record:') ||
       interaction.customId?.startsWith('raid:') || // 레이드는 출현한 채널(놀이터·테스트 채널)에서 그대로 진행
       interaction.customId?.startsWith('form:');

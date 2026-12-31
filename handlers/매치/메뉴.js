@@ -32,7 +32,7 @@ function buildMojipGameSelectPayload() {
       { label: '발로란트',         value: 'valorant',  emoji: { id: GAME_EMOJIS.valorant } },
       { label: '오버워치',         value: 'overwatch', emoji: { id: GAME_EMOJIS.overwatch } },
       { label: '배틀그라운드',     value: 'pubg',      emoji: { id: GAME_EMOJIS.pubg } },
-      { label: '이터널 리턴',      value: 'er',        emoji: recordEmoji('er') ?? '🏝️' }, // 이 봇의 앱 이모지(준비 전이면 기본 이모지)
+      { label: '이터널 리턴',      value: 'er',        emoji: recordEmoji('er') ?? '🏝️' }, // 이 봇의 앱 이모지(지워졌고 다시 등록하지도 못했을 때만 기본 이모지)
       { label: '직접 입력',        value: 'custom',    emoji: '✏️' },
     ]);
 

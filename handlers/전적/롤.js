@@ -175,7 +175,7 @@ function createLolService({ riot, store, statics, render = renderLol, now = Date
     return { puuid: acc.puuid, name: acc.gameName ?? name, tag: acc.tagLine ?? tag };
   }
 
-  // 전적 비교 카드에 크게 넣는 챔피언 그림(게임 로딩 화면의 세로 그림 308×560)
+  // 전적 대결 카드에 크게 넣는 챔피언 그림(게임 로딩 화면의 세로 그림 308×560)
   const art = champ => statics.urlIcon('lol-loading', champ, `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${champ}_0.jpg`, { size: 560 });
 
   return { lookup, verify, warm, art };

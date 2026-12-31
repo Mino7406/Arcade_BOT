@@ -1,6 +1,7 @@
 // 이모지.js — 전적 버튼·탭에 붙는 앱 이모지(발로란트·롤 모드 로고, 이터널 리턴 로고).
 // 그림은 assets/이모지/rec_*.png (valorant-api.com 의 게임 모드·티어 아이콘을 128px 로 줄인 것).
 // 봇이 켜질 때 ensureRecordEmojis 로 없는 것만 앱 이모지로 등록하고, 준비되기 전이나 실패하면 호출부가 기본 이모지를 쓴다.
+// 이터널 리턴 로고만은 등록된 번호를 적어 두어, 준비되기 전이나 목록을 못 읽었을 때도 그 로고가 나온다.
 const path = require('path');
 const { logSystem, logError } = require('../공통/로그');
 
@@ -20,7 +21,7 @@ const emojiFile = key => path.join(DIR, `rec_${key}.${GIFS.includes(key) ? 'gif'
 const EMOJI_PREFIX = 'rec2_'; // rec2: 발로란트 모드 아이콘을 흰색 → 빨강으로 바꾼 버전
 const emojiName = key => `${EMOJI_PREFIX}${key}`;
 
-const emojis = new Map(); // 'val_rank' → { id, name }
+const emojis = new Map([['er', { id: '1587380485967970305', name: 'rec2_er' }]]); // 'val_rank' → { id, name }
 
 async function ensureRecordEmojis(client) {
   const manager = client.application?.emojis;
@@ -44,6 +45,7 @@ async function ensureRecordEmojis(client) {
       if (emoji) created++;
     }
     if (emoji) emojis.set(key, { id: emoji.id, name, ...(emoji.animated && { animated: true }) });
+    else emojis.delete(key); // 지워진 이모지를 쓰면 메시지가 통째로 거부된다
   }
   if (created) logSystem({ 유형: '봇 상태', 내용: `전적 탭용 앱 이모지 ${created}개 등록` });
   return emojis.size;

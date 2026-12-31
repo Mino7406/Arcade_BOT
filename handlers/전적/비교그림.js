@@ -71,6 +71,6 @@ function draw(d, v) {
 }
 
 module.exports = {
-  renderCompare: decorRenderer('전적 비교', draw),
+  renderCompare: decorRenderer('전적 대결', draw),
   parts: { draw, castOf, drawStage, drawCard, drawScore, drawRow, drawFooter, leader, cardX, rowY, CARD_W, CARD_H, CARD_Y, MID, REACH, ROWS, PITCH, SCORE_X, SCORE_Y, BIG, SMALL, NUM_W, LOSE },
 };
