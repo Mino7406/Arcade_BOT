@@ -338,6 +338,17 @@ async function buildScreens() {
   add('관리 · 안내 패널', '/관리 홈 — 소식 알림 일시정지됨', '일시정지하면 재개 버튼으로 바뀌고 확인도 멈춰요', adminHome({ guildId: '1', note: '⏸️ **소식 알림을 일시정지했어요.** 재개할 때까지 새 글이 올라와도 알리지 않아요.' }));
   patchState = { ...patchState, paused: false };
   add('관리 · 안내 패널', '/관리 홈 — 소유자', '소유자에게만 DB 관리 버튼이 보여요', adminHome({ guildId: '1', viewerId: req('config.js').OWNER_IDS[0] }));
+  {
+    const { weeklyPayload } = req('handlers/레벨/주간결산.js');
+    const view = {
+      period: '12월 28일 ~ 1월 3일', people: 43,
+      top: [['민호', 1840, 14, 2], ['아케이드', 1510, 21, 1], ['윤수', 1190, 9, 2], ['호박고구마', 760, 17, 0], ['별빛', 640, 6, 1]].map(([name, xp, lv, up]) => ({ name, xp, text: `+${xp.toLocaleString('en-US')} XP`, level: `Lv.${lv}`, up: up ? `${up}레벨 상승` : '' })),
+      awards: [['통화방', '아케이드', '21시간 40분'], ['내전 · 모집', '민호', '9번 참여'], ['미니게임', '별빛', '12승'], ['룰렛', '윤수', '+830 XP'], ['퀴즈', '호박고구마', '4문제 정답'], ['레이드', null, '']].map(([label, name, text]) => ({ label, name, text })),
+      totals: [['함께한 사람', '43명'], ['모은 XP', '18,420'], ['오른 레벨', '27'], ['통화 시간', '213시간']],
+    };
+    const shot = weeklyPayload(view, req('handlers/레벨/주간그림.js').renderWeekly(view));
+    add('레벨 · 랭킹 · 퀴즈', '주간 결산', '매주 월요일 낮에 놀이터에 올라가요', shot, { files: png(shot.files) });
+  }
   add('관리 · 안내 패널', '/관리 → DB 관리', '저장 파일과 로그를 골라 JSON으로 받아요(소유자만)', req('handlers/관리/DB관리.js').buildDbPanel());
   add('관리 · 안내 패널', '/관리 → DB 관리 → 파일 올리기', '올린 파일을 바로 바꾸지 않고 먼저 확인해요', req('handlers/관리/DB관리.js').buildUploadPanel({
     files: [{ name: 'levels.json', data: Buffer.alloc(151000) }, { name: 'tier.json', data: Buffer.alloc(20) }],
@@ -424,6 +435,19 @@ async function buildScreens() {
     await shotHandlers.handleRecordButton({ ...shotBase, customId: 'record:val:me', channel: { send: async p => sentVal.push(p) } });
     add('전적 검색', '롤 전적 이미지 (유저 정보 · 최근 20판 통계 · 최근 5경기)', '채널에 공개로 올라가요 · 아래 두 줄 버튼으로 큐(전체·솔랭·자랭 / 일반·칼바람·아레나)를 바꿔요', sentRoll[0], { files: png(sentRoll[0].files) });
     add('전적 검색', '발로란트 전적 이미지 (HenrikDev)', '유저 정보 · 최근 20판 통계 · 최근 5경기(모드·맵·요원·K/D/A) · 아래 버튼으로 전체/경쟁전/일반전/신속 플레이/스파이크 돌격/팀 데스매치/데스매치를 바꿔요', sentVal[0], { files: png(sentVal[0].files) });
+
+    // 전적 비교: 고르는 화면과 결과
+    {
+      const sides = [['Mino', 9], ['Yunsoo', 6]].map(([name, wins], n) => ({ name, solo: { tier: n ? 'GOLD' : 'EMERALD', rank: 'II', lp: 40, wins: 60, losses: 50 }, flex: null, icons: {}, names: {}, summary: summarize(sampleMatches.concat(sampleMatches).map((m, i) => ({ ...m, win: i < wins, k: m.k + n }))) }));
+      const { buildCompare } = req('handlers/전적/비교.js');
+      const shots = [];
+      const vs = createRecordHandlers({ canUse: () => true, canUseHere: () => true, setLinked() {}, save() {}, getLinked: id => ({ lol: { name: id, tag: 'KR1', puuid: id } }), lol: { lookup: async t => ({ ok: true, png: lolPng, text: 'x', puuid: t.puuid, view: sides[t.puuid === '1' ? 0 : 1] }) }, compare: async v => req('handlers/전적/비교그림.js').renderCompare(v) });
+      await vs.handleRecordSelect({ ...shotBase, customId: 'record:vs_pick', values: ['2'], update: async p => shots.push(p) });
+      await vs.handleRecordButton({ ...shotBase, customId: 'record:vs:lol:1:2', channel: { send: async p => shots.push(p) } });
+      if (!buildCompare('lol', ...sides).sides || shots.length !== 2) throw new Error('전적 비교 화면을 만들지 못함');
+      add('전적 검색', '전적 비교 — 고르기', '한 명을 고르면 나와, 두 명을 고르면 그 둘을 비교해요', shots[0]);
+      add('전적 검색', '전적 비교 — 결과', '더 좋은 쪽이 밝게 보이고, 가운데는 앞선 항목 수예요', shots[1], { files: png(shots[1].files) });
+    }
 
     // 이터널 리턴: 모드 탭과 전용 화면. 실제 아이콘이 든 그림(tests/전적/out/real-er.png)이 있으면 그걸 쓴다
     {

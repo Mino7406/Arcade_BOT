@@ -24,18 +24,19 @@ const idsOf = p => {
   return ids;
 };
 
-function setup({ linked = {}, lolResult, valResult, erResult, owResult, verifyLol, verifyVal, verifyEr, verifyOw } = {}) {
+function setup({ lolLookup, compareResult, linked = {}, lolResult, valResult, erResult, owResult, verifyLol, verifyVal, verifyEr, verifyOw } = {}) {
   const lookups = { lol: [], val: [], valTabs: [], er: [], ow: [] };
   const saved = { links: [], saves: 0 };
   const ownerMap = new Map();
   const handlers = createRecordHandlers({
+    compare: async view => { lookups.compared = view; return compareResult === undefined ? Buffer.from('png') : compareResult; },
     owners: { get: k => ownerMap.get(k), set: (k, v) => ownerMap.set(k, v), del: k => ownerMap.delete(k) },
     canUse: g => g === TEST_GUILD || g === 'PUB',
     canUseHere: (g, c) => g === TEST_GUILD || ['MAIN', 'TTS', 'TEMPVC'].includes(c),
     getLinked: id => linked[id] ?? null,
     setLinked: (id, v) => { saved.links.push([id, v]); },
     save: () => { saved.saves++; },
-    lol: { lookup: async (t, q) => { lookups.lol.push([t, q]); return lolResult ?? { ok: true, png: Buffer.from('png'), text: 't', puuid: t.puuid ?? 'PUUID-X', label: 'A bc#KR1' }; } },
+    lol: { lookup: lolLookup ?? (async (t, q) => { lookups.lol.push([t, q]); return lolResult ?? { ok: true, png: Buffer.from('png'), text: 't', puuid: t.puuid ?? 'PUUID-X', label: 'A bc#KR1' }; }) },
     valorant: { lookup: async (t, tab) => { lookups.val.push(t); lookups.valTabs.push(tab); return valResult ?? { ok: true, png: Buffer.from('png'), text: 't', label: 'V#KR1', id: `${t.name}#${t.tag}` }; } },
     er: { lookup: async (t, tab) => { lookups.er.push([t, tab]); return erResult ?? { ok: true, png: Buffer.from('png'), text: 't', label: t.name, id: t.name, tab }; } },
     ow: { lookup: async (t, tab) => { lookups.ow.push([t, tab]); return owResult ?? { ok: true, png: Buffer.from('png'), text: 't', label: `${t.name}#${t.tag}`, id: `${t.name}#${t.tag}`, tab }; } },
@@ -118,7 +119,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   const startCard = async () => { const x = fakeInteraction(); await handlers.startRecordCommand(x); return first(x, 'reply')[1]; };
   p = await startCard();
   assert.ok(isEph(p), '선택창은 나에게만');
-  assert.deepStrictEqual(idsOf(p), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:link', 'record:pick', 'record:lol:none', 'record:val:none', 'record:ow:none', 'record:er:none', 'record:find']);
+  assert.deepStrictEqual(idsOf(p), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:link', 'record:vs', 'record:pick', 'record:lol:none', 'record:val:none', 'record:ow:none', 'record:er:none', 'record:find']);
   const text = textOf(p);
   assert.ok(text.includes('🔍 전적 검색'), '카드 제목');
   assert.ok(text.includes('내 전적') && text.includes('다른 사람 전적'), '두 구역 제목');
@@ -128,7 +129,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   const by = id => comps.find(c => c.custom_id === id);
   // 게임 버튼 네 개가 한 줄, 계정 연결과 닉네임으로 검색은 각각 그 아랫줄. 색: 롤 파랑·발로란트 빨강·오버워치 초록·이터널 리턴 하양(회색)
   const buttonRows = comps.filter(c => c.type === 1 && c.components[0].type === 2).map(c => c.components);
-  assert.deepStrictEqual(buttonRows.map(r => r.length), [4, 1, 4, 1]);
+  assert.deepStrictEqual(buttonRows.map(r => r.length), [4, 2, 4, 1]);
   assert.deepStrictEqual([buttonRows[1][0].custom_id, buttonRows[3][0].custom_id], ['record:link', 'record:find']);
   for (const row of [buttonRows[0], buttonRows[2]]) assert.deepStrictEqual(row.map(b => b.style), [1, 4, 3, 2]);
   assert.strictEqual(by('record:lol:me').emoji.id, '1510933684750913626', '롤 로고 이모지');
@@ -144,7 +145,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   i = fakeInteraction({ customId: 'record:pick', values: ['U9'] });
   await handlers.handleRecordSelect(i);
   const [, upd] = first(i, 'update');
-  assert.deepStrictEqual(idsOf(upd), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:link', 'record:pick', 'record:lol:u:U9', 'record:val:u:U9', 'record:ow:u:U9', 'record:er:u:U9', 'record:find']);
+  assert.deepStrictEqual(idsOf(upd), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:link', 'record:vs', 'record:pick', 'record:lol:u:U9', 'record:val:u:U9', 'record:ow:u:U9', 'record:er:u:U9', 'record:find']);
   const comps2 = []; (function walk(x) { comps2.push(x); (x?.components ?? []).forEach(walk); })({ components: upd.components.map(json) });
   assert.ok(!comps2.find(c => c.custom_id === 'record:lol:u:U9').disabled, '고른 뒤엔 켜짐');
   assert.deepStrictEqual(comps2.find(c => c.custom_id === 'record:pick').default_values, [{ id: 'U9', type: 'user' }], '고른 멤버가 메뉴에 표시됨');
@@ -551,6 +552,52 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   const { fetch: realFetch } = global, { error, warn } = console, signals = [];
   global.fetch = async (url, opt) => { if (String(url).includes('dakgg')) signals.push(opt?.signal); throw new Error('접속 안 함'); };
   console.error = () => {};
+  // ── 전적 비교 ──
+  {
+    const { summarize } = require(path.join(root, 'handlers', '전적', '집계.js'));
+    const viewOf = (name, wins) => ({ name, solo: null, flex: null, icons: {}, names: {}, summary: summarize(Array.from({ length: wins === null ? 0 : 10 }, (_, n) => ({ win: n < wins, champ: 'Ahri', k: 1, d: 1, a: 1, pos: '' }))) });
+    const acc = name => ({ lol: { name, tag: 'KR1', puuid: `P-${name}` } });
+    const views = { 'P-나': viewOf('나', 6), 'P-너': viewOf('너', 4), 'P-새내기': viewOf('새내기', null) };
+    const open = (opts = {}) => {
+      const x = setup({ linked: { U1: { ...acc('나'), er: { name: '나' } }, U2: acc('너'), U3: acc('새내기'), U4: {} }, ...opts });
+      return x;
+    };
+    const service = async (handlersOf, customId, over) => { const it = fakeInteraction({ customId, ...over }); await handlersOf.handleRecordButton(it); return it; };
+    const pickVs = async (h, values) => { const it = fakeInteraction({ customId: 'record:vs_pick', values }); await h.handleRecordSelect(it); return first(it, 'update')[1]; };
+    const gameIds = card => idsOf(card).filter(id => id.startsWith('record:vs:'));
+    const disabledOf = card => { const out = {}; (function walk(x) { if (x?.custom_id?.startsWith('record:vs:')) out[x.custom_id.split(':')[2]] = !!x.disabled; (x?.components ?? []).forEach(walk); })({ components: card.components.map(json) }); return out; };
+
+    let x = open();
+    let card = first(await service(x.handlers, 'record:vs'), 'update')[1];
+    assert.ok(textOf(card).includes('전적 비교') && idsOf(card).includes('record:vs_pick') && idsOf(card).includes('record:home'));
+    assert.deepStrictEqual(disabledOf(card), { lol: true, val: true, ow: true, er: true }, '고르기 전에는 게임을 못 누른다');
+    card = await pickVs(x.handlers, ['U2']);
+    assert.deepStrictEqual(gameIds(card)[0], 'record:vs:lol:U1:U2', '한 명을 고르면 나와 비교');
+    assert.deepStrictEqual(disabledOf(card), { lol: false, val: true, ow: true, er: true }, '둘 다 연결한 게임만 켜진다');
+    assert.ok(gameIds(await pickVs(x.handlers, ['U3', 'U2']))[0].endsWith('U3:U2'), '두 명을 고르면 그 둘');
+    assert.ok(textOf(await pickVs(x.handlers, ['U1'])).includes('나 말고'), '나만 고르면 안내');
+    assert.ok(textOf(await pickVs(x.handlers, ['U4'])).includes('함께 연결해 둔 게임이 없어요'));
+    assert.ok(idsOf(first(await service(x.handlers, 'record:home'), 'update')[1]).includes('record:lol:me'), '돌아가기');
+    assert.ok(gameIds(card).every(id => id.length <= 100) && 'record:vs:val:'.length + 41 <= 100, 'customId 길이');
+
+    const lookup = async t => ({ ok: true, png: Buffer.from('png'), text: 't', puuid: t.puuid, view: views[t.puuid] });
+    x = open({ lolLookup: lookup });
+    let done = await service(x.handlers, 'record:vs:lol:U1:U2');
+    assert.strictEqual(first(done, 'send')[1].files[0].name, 'compare.png');
+    assert.deepStrictEqual(x.lookups.compared.sides.map(s => s.name), ['나', '너']);
+    assert.ok(first(done, 'deleteReply'), '올리고 나면 선택 카드를 지운다');
+    done = await service(x.handlers, 'record:vs:lol:U1:U3');
+    assert.ok(!first(done, 'send') && textOf(first(done, 'editReply')[1]).includes('기록이 없어요'), '경기가 없는 사람');
+    done = await service(x.handlers, 'record:vs:lol:U1:U4');
+    assert.ok(!first(done, 'send') && textOf(first(done, 'update')[1]).includes('연결돼 있지 않아요'), '그 사이 연결이 풀림');
+    done = await service(open({ lolLookup: async () => ({ ok: false, message: '요청이 몰렸어요' }) }).handlers, 'record:vs:lol:U1:U2');
+    assert.ok(!first(done, 'send') && textOf(first(done, 'editReply')[1]).includes('요청이 몰렸어요'), '조회 실패');
+    done = await service(open({ lolLookup: lookup, compareResult: null }).handlers, 'record:vs:lol:U1:U2');
+    assert.ok(!first(done, 'send') && textOf(first(done, 'editReply')[1]).includes('그림을 만들지 못했어요'));
+    done = await service(open({ lolLookup: lookup }).handlers, 'record:vs:lol:U1:U2', { guildId: 'OTHER' });
+    assert.ok(textOf(first(done, 'reply')[1]).includes('준비 중'), '쓸 수 없는 서버');
+  }
+
   await new Promise(done => { console.warn = done; require(path.join(root, 'handlers', '전적', 'index.js')).warmUpRecordSearch(); });
   Object.assign(console, { error, warn }); global.fetch = realFetch;
   assert.ok(signals.length === 2 && signals.every(x => x instanceof AbortSignal), `${signals.length}번 중 시간 제한 없음 ${signals.filter(x => !x).length}번`);

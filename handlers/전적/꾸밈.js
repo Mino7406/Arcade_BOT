@@ -22,6 +22,7 @@ const THEMES = {
   valorant: { ...BASE, muted: '#b6c0ce', bg: '#0b1219', panel: '#17222d', accent: '#ff4655', big: '#ffffff', cut: 16 }, // 게임 화면처럼 모서리를 비스듬히 자른다. 강조색이 패배색과 같아 숫자에는 흰색을 쓴다
   er: { ...BASE, bg: '#0a0f18', panel: '#151d2b', accent: '#4db8ea', radius: 14 },
   ow: { ...BASE, bg: '#0f131c', panel: '#1b2131', accent: '#f99e1a', radius: 10 },
+  weekly: { ...BASE, bg: '#0d0f16', panel: '#1a1e2a', accent: '#ffd166', up: '#7ee2a8', radius: 12 }, // 주간 결산(레벨/주간그림.js)
 };
 
 const hexRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));

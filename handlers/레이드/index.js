@@ -40,7 +40,8 @@ const {
   isErrored, errorTurnsLeft, isVulnerable, vulnTurnsLeft, isDoomed,
   isStunned, slowTurnsLeft, isShielded, isPowered, poisonTurnsLeft, poisonStacks, poisonDamage, isConfused, chillStacks, isFeared, isPhased, isStenched, stenchTurnsLeft, minionsAlive, isWeak, weakTurnsLeft, telegraphText, isWarnIntent, minusPct, contribution,
 } = require('./전투');
-const { renderRecruit, renderBattle, renderEnd, warmUp } = require('./그림');
+const { warmUp } = require('./그림');
+const painter = require('../공통/그림일꾼');
 
 // ── 설정 ────────────────────────────────────────────────────────
 const SPAWN_INTERVAL_DAYS = [1, 2]; // 출현 간격(일) 최소~최대. 매번 이 안에서 무작위로 뽑은 날 뒤, 아래 시간대 중 무작위 시각
@@ -255,7 +256,7 @@ function glitchClock() {
 }
 
 async function recruitView(r, { redraw = true } = {}) {
-  const image = await pickImage(r, redraw, () => renderRecruit(r));
+  const image = await pickImage(r, redraw, () => painter.paint('raidRecruit', r));
   const m = r.monster;
   const sections = [];
   if (!image) {
@@ -414,7 +415,7 @@ function effectLines(b) {
 
 async function battleView(r, { redraw = true } = {}) {
   const b = r.battle;
-  const image = await pickImage(r, redraw, () => renderBattle(r));
+  const image = await pickImage(r, redraw, () => painter.paint('raidBattle', r));
   const m = b.monster;
   const sections = [];
   if (!image) {
@@ -580,7 +581,7 @@ function endSummary(r, outcome, rewards) {
 }
 
 async function endView(r, outcome, rewards = []) {
-  const image = await pickImage(r, true, () => renderEnd(r, outcome, rewards));
+  const image = await pickImage(r, true, () => painter.paint('raidEnd', r, outcome, rewards));
   const b = r.battle;
   const sections = [];
   if (!image) {
@@ -1446,7 +1447,7 @@ async function spawnScheduled(client) {
 }
 
 function startRaidScheduler(client) {
-  warmUp(MONSTERS); // 그림 엔진·글자 모양을 잘게 나눠 미리 준비(첫 레이드가 봇을 멈추지 않게)
+  if (!painter.running()) warmUp(MONSTERS); // 일꾼이 있으면 일꾼이 준비한다. 그림 엔진·글자 모양을 잘게 나눠 미리 준비(첫 레이드가 봇을 멈추지 않게)
   // 이어갈 레이드가 있으면 메시지를 불러오는 동안에도 XP가 새지 않게 미리 멈춰 두고, 다 끝난 뒤 실제 상태로 맞춘다.
   if (Object.keys(state.active).some(g => !isExcludedGuild(g))) setRaidXpFrozen(true);
   recoverInterruptedRaids(client)

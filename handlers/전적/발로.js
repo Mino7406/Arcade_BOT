@@ -130,8 +130,9 @@ function createValorantService({
 
     const names = { agents: Object.fromEntries(Object.entries(t.agents).map(([id, a]) => [id, a.name])), maps: t.maps };
     const label = TAB_LABEL[tab] ?? TAB_LABEL.all;
-    const png = render({ profile, summary, matches: rows, form: picked.map(m => m.result), icons, names, tab: label, now: now() });
-    return { ok: true, png: png ?? null, text: plainText(profile, summary, rows, names, label), label: profile.name || `${name}#${tag}`, id: `${name}#${tag}`, tab };
+    const view = { profile, summary, matches: rows, form: picked.map(m => m.result), icons, names, tab: label, now: now() };
+    const png = await render(view);
+    return { ok: true, png: png ?? null, view, text: plainText(profile, summary, rows, names, label), label: profile.name || `${name}#${tag}`, id: `${name}#${tag}`, tab };
   }
 
   // lookup({ name, tag }, tab) — tab: all | comp | unrated | swift | etc. 같은 조회가 동시에 들어오면 한 번만 만든다.

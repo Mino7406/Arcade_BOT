@@ -129,8 +129,8 @@ function createLolService({ riot, store, statics, render = renderLol, now = Date
       if (file && fs.existsSync(file)) icons.positions[p.pos] = file;
     }
     const view = { name: shownName, tag: shownTag, level: summoner.summonerLevel, queue, solo, flex, summary, matches: rows, form: recent.map(m => m.win), icons, names: Object.fromEntries(champKeys.map(c => [c, statics.champName(c)])) };
-    const png = render(view);
-    return { ok: true, png: png ?? null, text: plainText(view), puuid, label: `${shownName}#${shownTag}` };
+    const png = await render(view);
+    return { ok: true, png: png ?? null, text: plainText(view), view, puuid, label: `${shownName}#${shownTag}` };
   }
 
   async function lookupOnce(target, queue) {

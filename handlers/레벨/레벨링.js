@@ -7,6 +7,7 @@ const path = require('path');
 const { logSystem, logError, userLabel } = require('../공통/로그');
 const { writeJsonIfChanged } = require('../공통/저장');
 const { isTempVoiceChannel } = require('./음성채널');
+const weekly = require('./주간기록');
 
 const {
   EXCLUDED_GUILD_IDS,
@@ -237,6 +238,7 @@ function applyXp(guildId, userId, amount, reason) {
   const newXp = oldXp + amount;
   guildLevels[userId] = newXp;
   const newLevel = levelFromXp(newXp).level;
+  weekly.record(guildId, userId, amount, newLevel - oldLevel, reason); // 주간 결산용
 
   if (reason) {
     logSystem({
@@ -483,6 +485,7 @@ function startVoiceXpTicker(client) {
         || await guild?.members.fetch(userId).catch(() => null);
       const boost = hasNewbieBoost(member) ? NEWBIE_BOOST_XP_MULTIPLIER : 1;
       const result = applyXp(guildId, userId, randomVoiceXp() * boost);
+      weekly.recordVoice(guildId, userId);
       if (!result.leveledUp) continue;
       await announceLevelUp(client, guildId, userId, result.newLevel);
     }

@@ -18,6 +18,7 @@ const { handleTttButton } = require('./handlers/게임/틱택토');
 const { handleOmokButton, handleOmokMessage } = require('./handlers/게임/오목');
 const { loadRoulette, saveRoulette, handleRouletteButton } = require('./handlers/게임/룰렛');
 const { loadBotMatchXp, saveBotMatchXp } = require('./handlers/게임/봇전한도');
+const { loadWeekly, saveWeekly } = require('./handlers/레벨/주간기록');
 const { loadItems, ensureItemEmojis } = require('./handlers/게임/아이템');
 const { loadDmPrefs, saveDmPrefs, buildDmSettingPayload, handleDmSettingButton } = require('./handlers/매치/DM설정');
 const { loadRealmRoster, saveRealmRoster } = require('./forms/마크/명단');
@@ -344,6 +345,7 @@ async function onReady(c) {
   loadRoulette(); // 룰렛 일일 플레이 기록 복원
   loadRecordSearch(); // 전적 검색: 연결한 Riot ID와 받아 둔 경기 복원
   loadItems(); // 레이드 보상 아이템(해킹 툴·블랙월 게이트웨이·역린) 보유량 복원(바뀔 때마다 바로 저장)
+  loadWeekly(); // 주간 결산에 쓸 이번 주 활동 기록 복원
   loadBotMatchXp(); // 끝말잇기·틱택토 봇전 일일 XP 한도 기록 복원
   loadDmPrefs(); // 내전/모집 DM 알림 끈 유저 목록 복원
   loadRealmRoster(); // 마인크래프트 렐름 승인 명단 복원
@@ -353,7 +355,9 @@ async function onReady(c) {
   startVoiceXpTicker(c); // 통화방 체류 XP 1분 틱 시작
   await reconcileTempChannels(c); // 재시작 전 만들어둔 임시 음성채널 중 빈 방 정리
   await reconcileMatchBonusMessages(c); // 봇이 꺼져있던 동안 인증 채널에 올라와 예약이 빠진 메시지 복구
+  require('./handlers/공통/그림일꾼').start(); // 전적·레이드 그림을 별도 스레드에서 그린다(그리는 동안 다른 버튼이 멈추지 않게)
   startQuizScheduler(c); // 놀이터 채널에 하루 한 번 무작위 시각으로 상식퀴즈를 출제
+  require('./handlers/레벨/주간결산').startWeeklyScheduler(c); // 월요일 낮에 놀이터에 지난주 결산 그림을 올림
   startRaidScheduler(c); // 하루~이틀마다(무작위) 놀이터에 레이드 몬스터 출현
   // 이미 올라가 있는 안내 패널·렐름 패널·명단을 지금 코드의 디자인으로 자동 갱신(내전/모집은 복원 때, 코블몬은 위에서 이미 함)
   refreshPostedMessages(c, { includeMatches: false })
@@ -488,7 +492,7 @@ client.on('interactionCreate', async (interaction) => {
         await handleMojipMemberAdd(interaction);
       } else if (interaction.customId === 'xp:pick') {
         await handleXpUserSelect(interaction);
-      } else if (interaction.customId === 'record:pick') {
+      } else if (interaction.customId === 'record:pick' || interaction.customId === 'record:vs_pick') {
         await handleRecordSelect(interaction);
       }
 
@@ -747,6 +751,7 @@ function saveStores() {
   try { saveRecordSearch(); } catch (e) { console.error('전적 검색 자동 저장 실패:', e); logErrorThrottled('save:record', '저장 오류', '전적 검색 자동 저장 실패', e); }
   try { saveDmPrefs(); } catch (e) { console.error('DM 알림 설정 자동 저장 실패:', e); }
   try { saveBotMatchXp(); } catch (e) { console.error('봇전 XP 한도 자동 저장 실패:', e); logErrorThrottled('save:botxp', '저장 오류', 'botMatchXp.json 자동 저장 실패', e); }
+  try { saveWeekly(); } catch (e) { console.error('주간 기록 자동 저장 실패:', e); logErrorThrottled('save:weekly', '저장 오류', 'weekly.json 자동 저장 실패', e); }
   try { saveRealmRoster(); } catch (e) { console.error('렐름 승인 명단 자동 저장 실패:', e); logErrorThrottled('save:roster', '저장 오류', 'realm_roster.json 자동 저장 실패', e); }
 }
 setInterval(saveStores, 30_000);
@@ -786,6 +791,7 @@ function shutdown(signal) {
     try { saveRoulette(); } catch (e) { console.error('룰렛 종료 저장 실패:', e); }
     try { saveRecordSearch(); } catch (e) { console.error('전적 검색 종료 저장 실패:', e); }
     try { saveBotMatchXp(); } catch (e) { console.error('봇전 XP 한도 종료 저장 실패:', e); }
+    try { saveWeekly(); } catch (e) { console.error('주간 기록 종료 저장 실패:', e); }
     try { saveDmPrefs(); } catch (e) { console.error('DM 알림 설정 종료 저장 실패:', e); }
     try { saveRealmRoster(); } catch (e) { console.error('렐름 승인 명단 종료 저장 실패:', e); }
   }

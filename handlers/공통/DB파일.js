@@ -19,6 +19,7 @@ const LABELS = {
   'reroll.json': '역린 보유량',
   'roulette.json': '룰렛 플레이 기록',
   'botmatch-xp.json': '봇전 하루 보상 누적',
+  'weekly.json': '주간 결산 기록',
   'xp-state.json': 'XP 스위치 · 지급 정지',
   'quiz.json': '퀴즈(정답 포함)',
   'patchnote.json': '소식 — 이미 알린 글',

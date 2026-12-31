@@ -8,6 +8,8 @@
 //   record:pick         — 다른 사람 전적의 멤버 선택 메뉴
 //   record:link / record:link_modal — 계정 연결 모달 열기 / 제출
 //   record:find / record:find_modal — 닉네임으로 검색 모달 열기 / 제출
+//   record:vs / record:vs_pick — 전적 비교 카드 열기 / 비교할 멤버 고르기, record:vs:<게임>:<왼쪽 유저 id>:<오른쪽 유저 id> — 비교 이미지 올리기
+//   record:home         — 처음 선택 카드로
 //   record:q:<lol|val|er|ow>:<탭>:<조회 키> — 이미지의 탭. 조회 키는 롤 puuid, 발로란트·오버워치 이름#태그, 이터널 리턴 닉네임
 const path = require('path');
 const {
@@ -28,6 +30,8 @@ const { createOwClient, parseBattleTag, OwError, owErrorMessage } = require('./�
 const { fetchValorant } = require('./헨릭');
 const { recordEmoji, movingEmoji } = require('./이모지');
 const { createOwnerStore } = require('./소유자');
+const { buildCompare } = require('./비교');
+const painter = require('../공통/그림일꾼');
 const { warmLolRender } = require('./롤그림');
 const { warmValorantRender } = require('./발로그림');
 const { warmErRender } = require('./이리그림');
@@ -130,7 +134,7 @@ function resultPayload(res, game, row, requester, locked = true) {
   return { ...payload(card({ color: game.color, top: requesterLine(requester), topButton: lockButton(locked), blocks: [{ image: 'attachment://record.png', divider: true }], footer: ZOOM_FOOTER, rows })), files: [new AttachmentBuilder(res.png, { name: 'record.png' })] };
 }
 
-function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked, save, lol, valorant, er, ow, verifyLol, verifyValorant, verifyEr, verifyOw }) {
+function createRecordHandlers({ compare = view => painter.paint('compare', view), owners, canUse, canUseHere, getLinked, setLinked, save, lol, valorant, er, ow, verifyLol, verifyValorant, verifyEr, verifyOw }) {
   const services = { lol, valorant, er, ow };
   const verifiers = { lol: verifyLol, valorant: verifyValorant, er: verifyEr, ow: verifyOw }; // 입력한 계정 → 확인된 계정(없으면 오류)
   // 쓸 수 없는 곳이면 안내 카드, 쓸 수 있으면 null(서버 한정 → 채널 제한 순서)
@@ -158,7 +162,7 @@ function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked
   function selectCard(pickedId, ephemeral, note) {
     const rowOf = (...items) => new ActionRowBuilder().addComponents(...items);
     const mine = rowOf(...GAMES.map(g => button(`record:${g.code}:me`, g.name, g.style).setEmoji(g.emoji())));
-    const link = rowOf(button('record:link', '계정 연결').setEmoji('🔗'));
+    const link = rowOf(button('record:link', '계정 연결').setEmoji('🔗'), button('record:vs', '전적 비교').setEmoji('⚔️'));
     const pick = new UserSelectMenuBuilder().setCustomId('record:pick').setPlaceholder('👤 멤버를 골라 주세요').setMinValues(1).setMaxValues(1);
     if (pickedId) pick.setDefaultUsers(pickedId);
     const others = rowOf(...GAMES.map(g => button(`record:${g.code}:${pickedId ? `u:${pickedId}` : 'none'}`, g.name, g.style).setEmoji(g.emoji()).setDisabled(!pickedId)));
@@ -180,7 +184,49 @@ function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked
   async function handleRecordSelect(interaction) {
     const blocked = blockedCard(interaction);
     if (blocked) return interaction.reply(blocked);
+    if (interaction.customId === 'record:vs_pick') return interaction.update(compareCard(pairOf(interaction.values, interaction.user.id)));
     return interaction.update(selectCard(interaction.values[0], false));
+  }
+
+  // ── 전적 비교 ── 한 명을 고르면 나와, 두 명을 고르면 그 둘을 견준다.
+  const pairOf = (ids, me) => (ids.length === 2 ? ids : ids[0] === me ? null : [me, ids[0]]);
+  // pair: [왼쪽, 오른쪽] 유저 id. undefined 는 아직 안 고름, null 은 나 혼자를 고름
+  function compareCard(pair, note) {
+    const rowOf = (...items) => new ActionRowBuilder().addComponents(...items);
+    const pick = new UserSelectMenuBuilder().setCustomId('record:vs_pick').setPlaceholder('👥 비교할 멤버를 골라 주세요 (최대 2명)').setMinValues(1).setMaxValues(2);
+    if (pair) pick.setDefaultUsers(...pair);
+    const linked = g => pair?.every(id => getLinked(id)?.[g.id]);
+    const games = rowOf(...GAMES.map(g => button(`record:vs:${g.code}:${pair ? pair.join(':') : 'none'}`, g.name, g.style).setEmoji(g.emoji()).setDisabled(!linked(g))));
+    const guide = pair === null ? '나 말고 다른 멤버를 골라 주세요.' : !pair ? '한 명을 고르면 **나와**, 두 명을 고르면 **그 둘을** 비교해요.'
+      : `### <@${pair[0]}>  vs  <@${pair[1]}>\n${GAMES.some(linked) ? '비교할 게임을 눌러 주세요.\n두 사람 모두 연결한 게임만 켜져요.' : '두 사람이 함께 연결해 둔 게임이 없어요.\n각자 **계정 연결**을 먼저 해 주세요.'}`;
+    return payload(card({
+      color: note || pair === null ? 'warn' : 'info', header: '⚔️ 전적 비교', sub: GAME_NAMES,
+      blocks: [note ? `### ⚠️ 비교하지 못했어요\n${note}` : null, guide, { rows: [rowOf(pick), games, rowOf(button('record:home', '돌아가기').setEmoji('↩️'))] }],
+    }));
+  }
+  async function runCompare(interaction, game, pair) {
+    const again = note => interaction.editReply(compareCard(pair, note));
+    const targets = pair.map(id => getLinked(id)?.[game.id]);
+    const missing = pair.filter((_, i) => !targets[i]); // 버튼을 띄워 둔 사이에 연결이 풀린 경우
+    if (missing.length) return interaction.update(compareCard(pair, `<@${missing[0]}>님의 **${game.name}** 계정이 연결돼 있지 않아요.`));
+    await interaction.update(payload(card({ color: 'info', header: `${gameTag(game)} 전적 비교 중...`, sub: `${game.name} · 잠시만 기다려 주세요`, blocks: [`<@${pair[0]}>  vs  <@${pair[1]}>`] })));
+    const found = await Promise.all(targets.map(t => services[game.id].lookup(game.target(t), firstTab(game))));
+    const bad = found.findIndex(res => !res.ok);
+    if (bad >= 0) return again(`<@${pair[bad]}>님: ${found[bad].kind === 'not_found' ? renamedMessage(false) : found[bad].message}`);
+    const view = buildCompare(game.id, found[0].view, found[1].view);
+    if (view.empty !== undefined) return again(`<@${pair[view.empty]}>님은 비교할 **${game.name}** 기록이 없어요.`);
+    const png = await compare(view);
+    if (!png) return again('그림을 만들지 못했어요. 잠시 후 다시 해 주세요.');
+    try {
+      await interaction.channel.send({
+        ...payload(card({ color: game.color, top: requesterLine(requesterOf(interaction)), blocks: [{ image: 'attachment://compare.png', divider: true }], footer: ZOOM_FOOTER })),
+        files: [new AttachmentBuilder(png, { name: 'compare.png' })],
+      });
+    } catch (err) {
+      console.error('전적 비교 이미지를 올리지 못함:', err);
+      return again('이미지를 올리지 못했어요.\n봇이 이 채널에 파일을 올릴 수 있는지 확인해 주세요.');
+    }
+    return interaction.deleteReply().catch(() => {});
   }
 
   // 대상 키(me | u:<id>) → 조회할 계정. 연결이 없으면 target 이 null.
@@ -223,6 +269,12 @@ function createRecordHandlers({ owners, canUse, canUseHere, getLinked, setLinked
       return interaction.showModal(new ModalBuilder().setCustomId(`record:${action}_modal`).setTitle(title)
         .addLabelComponents(GAMES.map(g => new LabelBuilder().setLabel(`${g.name} ${g.nameLabel} (비워두면 ${skip})`).setTextInputComponent(
           new TextInputBuilder().setCustomId(g.id).setStyle(TextInputStyle.Short).setPlaceholder(g.placeholder).setRequired(false).setMaxLength(g.max)))));
+    }
+
+    if (action === 'home') return interaction.update(selectCard(null, false));
+    if (action === 'vs') {
+      const vsGame = GAMES.find(g => g.code === parts[2]);
+      return vsGame ? runCompare(interaction, vsGame, parts.slice(3)) : interaction.update(compareCard());
     }
 
     // 🔒 잠금 버튼: 요청자와 관리자만 켜고 끌 수 있다(주인을 모르는 옛 메시지는 관리자만). 같은 카드의 버튼 모양만 바꾼다.
@@ -346,13 +398,13 @@ function getLive() {
     fetchBuffer: async url => Buffer.from(await (await get(url)).arrayBuffer()),
     dir: ICON_DIR,
   });
-  const lol = createLolService({ riot, store, statics });
-  const valorant = createValorantService({ key: henrikKey, statics });
+  const lol = createLolService({ riot, store, statics, render: view => painter.paint('lol', view) });
+  const valorant = createValorantService({ key: henrikKey, statics, render: view => painter.paint('valorant', view) });
   // 이터널 리턴 공식 API 는 롤과 한도가 따로라 대기열도 따로 둔다(1초 5회).
   const erApi = createErClient({ key: process.env.ER_API_KEY ?? '', limiter: createLimiter({ perSecond: 5, perWindow: 600 }) });
-  const er = createErService({ client: erApi, statics, fetchJson });
+  const er = createErService({ client: erApi, statics, fetchJson, render: view => painter.paint('er', view) });
   // 오버워치는 약속된 한도가 없는 주소라 넉넉히 띄워 부른다(1초 4회).
-  const ow = createOwService({ client: createOwClient({ limiter: createLimiter({ perSecond: 4, perWindow: 120 }) }), statics, fetchJson });
+  const ow = createOwService({ client: createOwClient({ limiter: createLimiter({ perSecond: 4, perWindow: 120 }) }), statics, fetchJson, render: view => painter.paint('ow', view) });
   live = {
     store, owners, lol, valorant, er, ow,
     handlers: createRecordHandlers({
@@ -383,7 +435,7 @@ function saveRecordSearch() {
 // 첫 /전적이 느리지 않게 하는 것이 목적이라 실패해도 조용히 넘어간다.
 function warmUpRecordSearch() {
   const startedAt = Date.now();
-  const steps = [() => warmLolRender(), () => warmValorantRender(), () => warmErRender(), () => warmOwRender()];
+  const steps = painter.running() ? [] : [() => warmLolRender(), () => warmValorantRender(), () => warmErRender(), () => warmOwRender()];
   const next = () => {
     const step = steps.shift();
     if (!step) {

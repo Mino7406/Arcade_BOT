@@ -94,6 +94,7 @@ ${xpLine}`,
           new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId('panel:bot_msg_delete:admin').setLabel('봇 메시지 삭제').setEmoji('🤖').setStyle(ButtonStyle.Secondary),
             ...(OWNER_IDS.includes(viewerId) ? [new ButtonBuilder().setCustomId('admin:db').setLabel('DB 관리').setEmoji('🗄️').setStyle(ButtonStyle.Secondary)] : []),
+            new ButtonBuilder().setCustomId('admin:weekly').setLabel('주간 결산').setEmoji('🏆').setStyle(ButtonStyle.Secondary),
           ),
           // 테스트 전용 버튼은 테스트 서버에서만 보인다(다른 관리자가 본서버에서 잘못 누르지 않도록)
           ...(isTestGuild(guildId) ? [new ActionRowBuilder().addComponents(
@@ -164,6 +165,18 @@ async function handleAdminButton(interaction) {
 
   if (sub === 'db' || sub.startsWith('db:')) {
     await require('./DB관리').handleDbButton(interaction);
+    return;
+  }
+
+  if (sub === 'weekly' || sub === 'weekly:toggle') {
+    const { weeklyPanel, toggleWeekly } = require('../레벨/주간결산');
+    await interaction.deferUpdate();
+    if (sub === 'weekly:toggle') {
+      const on = toggleWeekly(guildId);
+      logAction(interaction, '관리', `주간 결산 ${on ? '켜기' : '끄기'}`);
+    }
+    const panel = await weeklyPanel(interaction.guild).catch(err => { console.error('주간 결산 미리보기 실패:', err); return null; });
+    await interaction.editReply(panel ?? buildAdminHome({ guildId, viewerId, note: '⚠️ **주간 결산을 불러오지 못했어요.** 잠시 후 다시 해 주세요.' }));
     return;
   }
 

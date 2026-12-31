@@ -86,13 +86,14 @@ function createOwService({ client, statics, fetchJson = async u => (await fetch(
     }
     await Promise.all(jobs);
 
-    const png = render({ tab, player: { name: p.name, tag: p.tag, endorsement: p.endorsement }, at: p.at, note, ranks, rankSeason: p.rankSeason, mode, seasons, favorite, names, icons, now: now() });
+    const view = { tab, player: { name: p.name, tag: p.tag, endorsement: p.endorsement }, at: p.at, note, ranks, rankSeason: p.rankSeason, mode, seasons, favorite, names, icons, now: now() };
+    const png = await render(view);
     const rankLine = Object.entries(ranks).map(([role, r]) => `${ROLE_NAMES[role]} ${r.text}`).join(' · ');
     const lines = tab === 'season'
       ? (seasons ?? []).map(s => `${seasonText(s.season)} ${record(s)}`)
       : mode ? [record(mode.all), ...mode.heroes.map(h => `${names[h.hero]} ${record(h)}`)] : [];
     const text = [`**${label}** (${OW_TABS.find(([k]) => k === tab)[1]})`, note, `티어: ${rankLine || '기록 없음'}`, ...(lines.length ? lines : ['기록이 없어요'])].filter(Boolean).join('\n');
-    return { value: { ok: true, png: png ?? null, text, label, id: label, tab }, partial: nexonDown || !heroes };
+    return { value: { ok: true, png: png ?? null, view, text, label, id: label, tab }, partial: nexonDown || !heroes };
   }
 
   // lookup({ name, tag }, tab) — 같은 조회가 동시에 들어오면 한 번만 만든다. 덜 받은 결과와 실패는 두지 않는다.

@@ -189,12 +189,13 @@ function createErService({ client, statics, fetchJson = async u => (await fetch(
     for (const id of new Set(data.items)) if (t.assets) jobs.push(statics.urlIcon('er-item', id, `${t.assets}ItemIcon_${id}.png`, { size: ITEM_ICON_SIZE }).then(f => { icons.items[id] = f; }));
     await Promise.all(jobs);
 
-    const png = render({
+    const view = {
       ...data.view, tab, hero, player: { name: user.name, level: p.games[0]?.level ?? 0 }, rank, tier,
       season: season ? t.seasons[season.id] ?? season.name : '', names: t.names, icons, now: now(),
-    });
+    };
+    const png = await render(view);
     const text = [`**${user.name}** (${ER_TABS.find(([k]) => k === tab)[1]})`, `랭크: ${tier.text}`, ...data.lines].join('\n');
-    return { value: { ok: true, png: png ?? null, text, label: user.name, id: user.name, tab }, partial: !!data.partial || !rank || !table };
+    return { value: { ok: true, png: png ?? null, view, text, label: user.name, id: user.name, tab }, partial: !!data.partial || !rank || !table };
   }
 
   // lookup({ name }, tab) — 같은 조회가 동시에 들어오면 한 번만 만든다. 덜 받은 결과와 실패는 두지 않는다.
