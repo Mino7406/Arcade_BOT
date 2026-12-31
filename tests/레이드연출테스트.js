@@ -61,6 +61,7 @@ const CASES = {
   '습격': play('slime', 'ambush', { boss: 'heungseong' }),
   '예고 없는 습격': play('ghost', 'attack', { acts: 'ssss', boss: 'heungseong', set: b => { b.hp = 150; } }),
   '혜성': play('heungseong', 'smash'),
+  '혜성을 반격': play('heungseong', 'smash', { acts: 'aasa' }),
   '에스카톤': play('alatreon', 'smash'),
 };
 assert.ok(CASES.분노.r.battle.rage && CASES.토벌.outcome === 'clear' && CASES.전멸.outcome === 'wipe' && CASES.에스카톤.last.escaton && CASES.혜성.last.cometLanded, '시험하려던 장면이 맞다');
@@ -91,6 +92,13 @@ for (const name of ['습격', '혜성']) {
   assert.ok(longest <= 120, `${name}: 가장 오래 멈춘 시간 ${longest}ms`);
 }
 assert.ok(Object.values(ROLES).every(x => x.emoji !== ACTIONS.guard.emoji), '방어 버튼은 직업 그림과 헷갈리지 않는다');
+// 도발한 수호자의 반격: 받아 낸 충격이 금빛으로 몬스터에게 되돌아간다. 떨어진 혜성도 마찬가지다
+for (const name of ['반격', '혜성을 반격']) {
+  const { r, last } = CASES[name], T = plan(r), { w, frames } = readGif(turn(r));
+  assert.ok(last.reflect && T.counter != null, '시험하려던 장면이 맞다');
+  const at = ms => { let sum = 0; return frames.find(f => (sum += f.ms) > ms).rgb; }, gold = rgb => { let n = 0; for (let y = 100; y < 200; y++) for (let x = 260; x < 415; x++) { const i = (y * w + x) * 3; if (rgb[i] > 240 && rgb[i + 1] > 190 && rgb[i + 2] < 190) n++; } return n; };
+  assert.ok(gold(at(T.real(T.counter) + 60)) > gold(at(T.real(T.counter - 420) - 20)) + 1000, `${name}: 금빛 광선이 닿는다`);
+}
 // 연출을 그린 뒤에도 정지 그림은 그대로이고, 같은 턴은 언제 그려도 같은 그림이다
 assert.ok(before.equals(battleFrame(CASES['브레스(화염)'].r, { tick: 1 })), '연출이 다른 그림을 바꾸지 않는다');
 assert.ok(turn(CASES.반격.r).equals(turn(CASES.반격.r)), '같은 턴은 같은 그림');

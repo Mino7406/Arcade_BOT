@@ -13,7 +13,7 @@ const {
   cut, stand, patch, same, tear, fade, label, pop, trail, HP_BAR, ALAT_BAR, memberBar, cardLight,
 } = require('./연출도구');
 const { TAU, RAMP, dots, noise, cloud, ray, chips, flare, ring, orb, bolt, jagged, plus, blaze, weapon, wave, inhale, seep, dissolve } = require('./도트효과');
-const { strike: blow, shove, tapsOf, kindle, heal, shield, block } = require('./타격연출');
+const { strike: blow, shove, rebound, REBOUND, tapsOf, kindle, heal, shield, block } = require('./타격연출');
 const skill = require('./기술연출');
 const sky = require('./낙하연출');
 const { ELEMENT } = skill;
@@ -74,7 +74,7 @@ function plan(r) {
     out.hit = out.strike + (out.motion === 'leap' ? STEP : out.motion === 'tackle' ? FLY : skill.reachOf(out.art) ?? REACH[out.spread]);
     t = out.hit + SETTLE;
   }
-  if (last.reflect && out.hit != null) { out.counter = out.hit + 260; t = Math.max(t, out.counter + 480); }
+  if (last.reflect && out.hit != null) { out.counter = out.hit + (out.scene ? 1500 : 60 + REBOUND); t = Math.max(t, out.counter + 480); }
   const calmed = out.calm = t; // 몬스터의 기술이 다 걷힌 때
   if (!prev.rage && b.rage && b.monster.id === prev.monster.id) { out.rage = t; t += RAGE; }
   if (b.hp <= 0) { out.death = t; t += DEATH; }
@@ -390,13 +390,13 @@ function turn(r, part) {
     thrown.forEach((x, i) => { const x0 = MX + (alive[i % alive.length] ?? 0), x1 = cardMid(x.c) + 40, at = q => [x0 + (x1 - x0) * q, 222 + (CARD.y + 110 - 222) * q - Math.sin(q * Math.PI) * 80]; for (let j = 3; j > 0; j--) if (k - j * 0.06 > 0) orb(p, ...at(k - j * 0.06), 9 - j * 2, RAMP.gold, { power: 0.6 - j * 0.12 }); weapon(p, kit.banana(), ...at(k), { px: 8, turn: k * 11 }); });
   }
   const recoil = t => (T.counter == null ? 0 : shove({ role: 'tank', col: order.indexOf(prev.members.find(m => m.userId === last.reflect.userId).role) }, t - T.counter)); // 반격에 밀려나는 거리
-  // 도발한 수호자의 반격: 방패로 후려친다
+  // 도발한 수호자의 반격: 막아 낸 충격을 금빛 광선으로 되돌려 보낸다
   function counter(t) {
-    if (T.counter == null || t < T.counter - 200) return;
-    const me = prev.members.find(m => m.userId === last.reflect.userId), x = { at: T.counter - 200, land: T.counter, role: me.role, col: order.indexOf(me.role), big: true, step: 2 }, age = t - T.counter;
-    blow(p, { ...x, kind: 'hit' }, t, [MX, MY]);
+    const age = t - (T.counter ?? Infinity);
+    if (age < -REBOUND) return;
+    rebound(p, order.indexOf(prev.members.find(m => m.userId === last.reflect.userId).role), age, [MX, MY], N);
     if (age >= 0) trail(p, ready(), calm(), hpBar, age / 420, LOST);
-    pop(p, last.reflect.value.toLocaleString(), MX + 150, MY - 30, age, { size: 42, life: 480 }); pop(p, '반격!', MX + 150, MY - 66, age, { size: 22, color: '#8fc4ff', life: 480 });
+    pop(p, last.reflect.value.toLocaleString(), MX + 150, MY - 30, age, { size: 42, life: 480 }); pop(p, '반격!', MX + 150, MY - 66, age, { size: 22, color: '#ffd76a', life: 480 });
   }
 
   // ── 화면 전체를 쓰는 장면 ── 습격·혜성(하늘에서 떨어져 폭발)과 에스카톤(모았다가 화면을 삼키는 빛)
@@ -445,6 +445,7 @@ function turn(r, part) {
       for (const x of targets) flash(x, t);
       for (const x of aimed) skill.hit(p, c, { ...spot(x.c), age: t - landing(x), seed: x.c * 3 + N });
       for (const x of targets) { parry(x, t); mark(x, t); }
+      counter(t); // 돌덩이가 식은 뒤에 되돌려 보낸다
     }
     if (a < 160) wash(p, WHITE, [0.96, 0.7, 0.4, 0.16][Math.floor(a / STEP)]);
     if (a < 480) { const k = 15 * (1 - a / 480), f = Math.floor(a / STEP); shake(p, (f % 2 ? -k : k) * S, (f % 3 - 1) * k * 0.7 * S); }
