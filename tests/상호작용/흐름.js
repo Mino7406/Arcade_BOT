@@ -1137,7 +1137,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     const spin = mkInteraction({ user: 'u1', customId: `roulette:spin:${lobbyId}`, message: s._reply });
     // 카드는 두 번만 움직인다: 움직이는 그림으로 올리고 → 그 길이만큼 기다렸다가 결과로 고친다
     const steps = [], send = channel.send.bind(channel);
-    channel.send = async p => { const m = await send(p); if (/미리 올려/.test(p.content)) return m; steps.push(p); const edit = m.edit.bind(m); m.edit = async q => { steps.push(q); return edit(q); }; return m; };
+    channel.send = async p => { const m = await send(p); steps.push(p); const edit = m.edit.bind(m); m.edit = async q => { steps.push(q); return edit(q); }; return m; };
     waited = 0;
     await roulette.handleRouletteButton(spin);
     channel.send = send;

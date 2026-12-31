@@ -15,6 +15,7 @@
 const fs = require('fs');
 const {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
@@ -39,7 +40,6 @@ const { NAEJEON_CHAT_CHANNEL_IDS = {}, GAME_EMOJIS = {} } = require('../../confi
 const tiers = require('./티어');
 const maps = require('./맵');
 const { paint } = require('../공통/그림일꾼');
-const { prepare, media } = require('../공통/미리올리기');
 
 const MAX_TEAMS = 10;
 const MAX_MEMBERS = 15;
@@ -678,9 +678,9 @@ function buildBoardPayload(match, matchMsgId) {
     const hasImage = frame.final ? fs.existsSync(file) : !!frame.gif;
     blocks.push(frame.final ? `✔️ 맵 추첨 완료 - **[${maps.mapName(game, frame.key)}]**` : '### 🔍 맵 추첨 중...'); // 구역 맨 위 줄(이미지 위). 완료는 굵은 제목 없이 "맵 추첨 완료 - **맵 이름**"
     if (hasImage) {
-      const shown = frame.final ? media(file, 'map-final.jpg') : media(frame.gif, MAP_SPIN_FILE);
-      blocks.push({ image: shown.src, noDivider: true });
-      files.push(...shown.files);
+      const name = frame.final ? 'map-final.jpg' : 'map-spin.gif';
+      blocks.push({ image: `attachment://${name}`, noDivider: true });
+      files.push(new AttachmentBuilder(frame.final ? file : frame.gif, { name }));
     }
   }
 
@@ -913,24 +913,23 @@ async function editBoardNow(client, matchMsgId, match) {
 
 // 🗺️ 맵 추첨 연출: 결과를 먼저 저장(연출 중 봇이 꺼져도 다음 카드에 보임)하고, 움직이는 그림 한 장(맵연출.js)을 카드에 올린 뒤 다 돌 때쯤 이름이 박힌 확정 그림으로 바꾼다.
 // 카드 수정이 실패하면(메시지가 지워짐 등) 연출만 멈추고 결과는 그대로 둔다. 끝나면 잠금이 풀리는 시각에 카드를 한 번 고친다.
-const MAP_SPIN_FILE = 'map-spin.gif', MAP_SLACK_MS = 2200; // 그림을 받아 재생을 시작하는 데 걸리는 시간. 움직이는 그림이 결과 그림에서 멈춰 있으므로 넉넉해도 티가 나지 않는다
-// 미리 그리기: 연출 그림은 그리고 올리는 데 몇 초 걸려서, "맵을 추첨할까요?" 확인 창이 떠 있는 동안 당첨 맵을 정하고 별도 스레드에서 그려 올려 둔다. 3분이 지나면 버린다(약 3MB).
-const mapPrep = new Map(); // matchMsgId → { game, picked, clip(미리올리기.js), timer }
-function newMapSpin(client, game) {
+const MAP_SLACK_MS = 2200; // 그림을 받아 재생을 시작하는 데 걸리는 시간. 움직이는 그림이 결과 그림에서 멈춰 있으므로 넉넉해도 티가 나지 않는다
+// 미리 그리기: 연출 그림은 그리는 데 몇 초 걸려서, "맵을 추첨할까요?" 확인 창이 떠 있는 동안 당첨 맵을 정하고 별도 스레드에서 그려 둔다. 3분이 지나면 버린다(약 3MB).
+const mapPrep = new Map(); // matchMsgId → { game, picked, gif: Promise<Buffer | null>, timer }
+function newMapSpin(game) {
   const picked = maps.pickMap(game);
-  return { game, picked, clip: prepare(client, () => paint('mapSpin', game, maps.reelPlan(game, picked.key)).catch(err => { logError('팀 카드', '맵 추첨 연출을 그리지 못함', err); return null; }), MAP_SPIN_FILE) };
+  return { game, picked, gif: paint('mapSpin', game, maps.reelPlan(game, picked.key)).catch(err => { logError('팀 카드', '맵 추첨 연출을 그리지 못함', err); return null; }) };
 }
-function takeMapPrep(matchMsgId) {
+function dropMapPrep(matchMsgId) {
   const prep = mapPrep.get(matchMsgId);
   clearTimeout(prep?.timer);
   mapPrep.delete(matchMsgId);
   return prep;
 }
-const dropMapPrep = (matchMsgId) => takeMapPrep(matchMsgId)?.clip.drop();
-function prepareMapSpin(client, matchMsgId, game) {
+function prepareMapSpin(matchMsgId, game) {
   if (mapPrep.get(matchMsgId)?.game === game) return; // 확인 창을 또 열면 그려 둔 것을 그대로 쓴다
   dropMapPrep(matchMsgId);
-  const prep = newMapSpin(client, game);
+  const prep = newMapSpin(game);
   prep.timer = setTimeout(() => dropMapPrep(matchMsgId), 3 * 60 * 1000);
   prep.timer.unref?.();
   mapPrep.set(matchMsgId, prep);
@@ -938,16 +937,16 @@ function prepareMapSpin(client, matchMsgId, game) {
 
 async function runMapSpin(client, matchMsgId, match) {
   const game = match.data.game;
-  let prep = takeMapPrep(matchMsgId);
   try {
-    if (prep?.game !== game) { prep?.clip.drop(); prep = newMapSpin(client, game); }
+    let prep = dropMapPrep(matchMsgId);
+    if (prep?.game !== game) prep = newMapSpin(game);
     const spin = { key: prep.picked.key, gif: null };
     normalizeBoard(match).map = { game, key: spin.key, at: mapNow() };
     saveNow(client);
     mapSpin.set(matchMsgId, spin);
-    const drawn = prep.clip.take(), ready = await Promise.race([drawn.then(() => true), new Promise(r => setTimeout(r, 400, false))]);
+    const ready = await Promise.race([prep.gif.then(() => true), new Promise(r => setTimeout(r, 400, false))]);
     if (!ready) await editBoardNow(client, matchMsgId, match); // 아직 그리는 중이면 "추첨 중" 글과 잠긴 버튼부터 보여 준다
-    spin.gif = await drawn;
+    spin.gif = await prep.gif;
     if (spin.gif) { // 그리지 못했으면 연출 없이 바로 결과
       await editBoardNow(client, matchMsgId, match);
       await mapSleep(maps.SPIN_MS + MAP_SLACK_MS);
@@ -960,7 +959,6 @@ async function runMapSpin(client, matchMsgId, match) {
     await refreshBoard(client, matchMsgId, match).catch(() => {}); // 카드가 살아 있으면 새 결과가 바로 보이게 한 번 더 시도
   } finally {
     mapSpin.delete(matchMsgId);
-    prep?.clip.drop();
     scheduleMapUnlock(client, matchMsgId, match);
   }
 }
@@ -1545,7 +1543,7 @@ async function handleTeamButton(interaction) {
       return;
     }
     if (kind === 'ask') {
-      prepareMapSpin(interaction.client, matchMsgId, match.data.game); // 확인 창이 떠 있는 동안 연출을 미리 그린다
+      prepareMapSpin(matchMsgId, match.data.game); // 확인 창이 떠 있는 동안 연출을 미리 그린다
       await interaction.reply(notice('🔍 **맵을 추첨할까요?**\n-# 한 번 추첨하면 5분간 다시 추첨할 수 없어요.', {
         ephemeral: true,
         rows: [new ActionRowBuilder().addComponents(

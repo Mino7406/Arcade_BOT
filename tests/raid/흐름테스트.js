@@ -332,21 +332,21 @@ let ok4;
     await finish(GIF); await runTimers();
     assert(shown.length === n && !raidMod.getRaidStatus('gMain').active, '연출: 뒤늦게 다 그려도 끝난 화면을 덮지 않음');
 
-    // 미리 그리기: 한 명만 남으면 그 사람이 할 수 있는 행동마다 그려 보관 채널에 올려 두고, 고르는 즉시 그 주소로 보여 준다
-    const stash = require(path.join(root, 'config.js')).GIF_STASH_CHANNEL_ID, kept = [], seen = [], fetchChannel = client.channels.fetch;
-    client.channels.fetch = async (id) => (id !== stash ? fetchChannel(id) : { send: async () => { const k = kept.push(false) - 1; return { attachments: { first: () => ({ url: `https://cdn/${k}/raid.gif` }) }, delete: async () => { kept[k] = true; } }; } });
-    early = async (r) => { seen.push({ turn: r.prev.turn, hp: r.battle.hp, choice: r.prev.members.find(m => m.userId === '4').choice, members: r.battle.members.map(m => m.hp) }); return GIF; };
+    // 미리 그리기: 한 명만 남으면 그 사람이 할 수 있는 행동마다 그려 두고, 고르면 새로 그리지 않고 그것을 올린다(다른 채널에는 아무것도 올리지 않는다)
+    const seen = [], posted = [], fetchChannel = client.channels.fetch;
+    client.channels.fetch = async (id) => { const ch = await fetchChannel(id); return ch && { ...ch, send: async (p) => { posted.push(id); return ch.send(p); } }; };
+    early = async (r) => { const choice = r.prev.members.find(m => m.userId === '4').choice; seen.push({ hp: r.battle.hp, choice, members: r.battle.members.map(m => m.hp) }); return Buffer.from(`GIF89a ${choice}`); };
     await start();
     for (const u of ['1', '2', '3']) await press(u, 'raid:act:attack');
-    assert(seen.map(s => s.choice).join() === 'attack,skill,guard' && kept.length === 3, `미리 그리기: 남은 한 사람의 행동마다 그려 올려 둠(${seen.map(s => s.choice)})`);
+    assert(seen.map(s => s.choice).join() === 'attack,skill,guard', `미리 그리기: 남은 한 사람의 행동마다 그려 둠(${seen.map(s => s.choice)})`);
     asked.length = 0; n = shown.length;
-    await press('4', 'raid:act:skill');
+    await press('4', 'raid:act:skill'); await flushRender();
     const live = raidMod.raidForTest('gMain').battle, guess = seen.find(s => s.choice === 'skill');
-    assert(!asked.length && shown.length === n + 1 && last().url === 'https://cdn/1/raid.gif' && !last().file && last().text.includes('TURN 1 종료'), `미리 그리기: 고르면 '진행 중'을 거치지 않고 바로 올려 둔 그림으로(${last().url})`);
+    assert(!asked.length && last().file === 'raid.gif' && last().text.includes('TURN 1 종료') && String(current.files[0].attachment) === 'GIF89a skill', `미리 그리기: 고르면 새로 그리지 않고 그려 둔 것을 올림(${last().file})`);
     assert(live.hp === guess.hp && live.members.map(m => m.hp).join() === guess.members.join(), '미리 그리기: 보여 준 그림과 실제 결과가 같다');
-    assert(kept.join() === 'true,false,true', '미리 그리기: 쓰지 않은 것만 바로 지움');
+    assert(!posted.length, `미리 그리기: 다른 글을 따로 올리지 않음(${posted})`);
     await runTimers();
-    assert(kept.every(Boolean) && last().text.includes('TURN 2 · 행동을 고르세요'), '미리 그리기: 쓴 것도 다음 턴으로 넘어간 뒤에 지움');
+    assert(last().text.includes('TURN 2 · 행동을 고르세요'), '미리 그리기: 다 보여 주면 다음 턴으로');
     await raidMod.forceEndRaid('gMain');
     client.channels.fetch = fetchChannel;
     Object.assign(painter, { paint, running });

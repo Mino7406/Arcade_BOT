@@ -18,7 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, AttachmentBuilder,
   ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, MediaGalleryBuilder, MediaGalleryItemBuilder,
   ComponentType,
 } = require('discord.js');
@@ -43,7 +43,6 @@ const {
 const { warmUp } = require('./그림');
 const { turnMs } = require('./턴연출');
 const painter = require('../공통/그림일꾼');
-const { prepare, media } = require('../공통/미리올리기');
 
 // ── 설정 ────────────────────────────────────────────────────────
 const SPAWN_INTERVAL_DAYS = [1, 2]; // 출현 간격(일) 최소~최대. 매번 이 안에서 무작위로 뽑은 날 뒤, 아래 시간대 중 무작위 시각
@@ -64,8 +63,6 @@ const WARN_HOLD_MS = 5000;           // 모두 행동 불가(기절·빙결)여�
 const AMBUSH_STAGE_MS = 1000;       // (미사용 상수 유지)
 // 움직이는 그림으로 보여 주는 턴: 사람들 화면에 그림이 뜨기까지(크기만큼 더) + 움직이는 시간 + 다 움직인 뒤 결과를 읽는 시간. 위의 시간보다 짧지는 않게 한다
 const MOVE_LOAD_MS = 600, MOVE_BYTES_PER_MS = 1500, MOVE_READ_MS = 2000, MOVE_CLEAR_MS = 600;
-const READY_MS = 150;               // 턴 연출이 이 시간 안에 준비되면(미리 그려 둔 경우) '진행 중' 글자를 거치지 않고 바로 보여 준다
-const CLIP_KEEP_MS = 60_000;        // 미리 올려 둔 턴 연출을 쓴 뒤 보관 글을 남겨 두는 시간
 const UPLOAD_WAIT_MS = 8000;        // 그림이 이 시간 안에 안 올라가면 기다리지 않고 진행한다
 const RESULT_MS = 4500;             // 턴 결과 화면을 보여주는 시간 — 그동안 버튼이 꺼지고, 끝나면 다음 턴 선택 화면으로(3.5초는 짧다는 사용자 요청으로 4.5초)
 const BATTLE_LIMIT_MS = 20 * 60 * 1000; // 전투 제한 시간 — 넘기면 몬스터 도주
@@ -203,8 +200,8 @@ function bar(value, max, length) {
 // image: { png } 또는 { gif } 새 그림 첨부 / { url } 지난번 올린 그림 재사용 / null 그림 없음.
 function assemble(accent, image, sections) {
   const container = new ContainerBuilder().setAccentColor(accent);
-  const fresh = image?.gif ? media(image.gif, GIF_NAME) : image?.png ? media(image.png, PNG_NAME) : null;
-  const mediaUrl = fresh?.src ?? image?.url;
+  const file = image?.gif ? [image.gif, GIF_NAME] : image?.png ? [image.png, PNG_NAME] : null;
+  const mediaUrl = file ? `attachment://${file[1]}` : image?.url;
   if (mediaUrl) container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(mediaUrl)));
   for (const s of sections) {
     if (s.text) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(s.text));
@@ -213,7 +210,7 @@ function assemble(accent, image, sections) {
   }
   const payload = { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
   // 새 그림을 올릴 때는 이전 첨부를 지우고 교체한다. 글자만 고칠 때는 첨부를 건드리지 않아 기존 그림이 남는다.
-  if (fresh) { payload.files = fresh.files; payload.attachments = []; }
+  if (file) { payload.files = [new AttachmentBuilder(file[0], { name: file[1] })]; payload.attachments = []; }
   else if (image === null) payload.attachments = [];
   return payload;
 }
@@ -225,10 +222,10 @@ async function pickImage(r, redraw, render) {
     // 디스코드가 돌려준 CDN 주소를 다시 넣으면 '외부 링크 그림'으로 취급돼 수정할 때마다 다시 불러와
     // 그림이 깜빡였다(타이머가 5~10초마다 바뀔 때마다). 첨부 파일 이름으로 가리키면 이미 붙어 있는
     // 같은 첨부를 그대로 쓴다(글자만 고칠 때는 attachments를 보내지 않아 첨부가 유지된다).
-    return r.imageSrc ? { url: r.imageSrc } : null;
+    return r.imageFile ? { url: `attachment://${r.imageFile}` } : null;
   }
   const drawn = await render(), image = Buffer.isBuffer(drawn) ? { png: drawn } : drawn;
-  r.imageSrc = !image ? null : image.gif ? media(image.gif, GIF_NAME).src : `attachment://${PNG_NAME}`;
+  r.imageFile = !image ? null : image.gif ? GIF_NAME : PNG_NAME;
   return image;
 }
 
@@ -696,7 +693,7 @@ async function flush(r) {
       // 새 메시지에는 그림을 다시 첨부해야 하므로 그림도 새로 그린다. 끝난 레이드(결과 화면)는 그대로 둔다.
       const buried = r.phase !== 'ended' && !drawing && (r.forceRepost || isBuried(r));
       if (!drawing) r.forceRepost = false;
-      const payload = await currentView(r, redraw || (buried && !!r.imageSrc));
+      const payload = await currentView(r, redraw || (buried && !!r.imageFile));
       const result = buried ? await repostRaidMessage(r, payload) : await editRaidMessage(r, payload);
       saveActive(r); // 파티 변동·턴 진행 등 바뀐 상태를 저장(바뀐 게 없으면 쓰지 않음)
       // 채널이 없어졌거나 권한이 없으면 화면을 계속 보여줄 수 없으므로 레이드를 끝낸다(XP 정지가 남지 않게).
@@ -1021,7 +1018,7 @@ function nextTurn(r) {
 // 이 턴을 계산하기 전의 전투(턴연출.js 가 파티원의 행동부터 차례로 보여 줄 때 쓴다). 몬스터는 데이터가 커서 복사하지 않는다
 function beforeTurn({ monster, lastTurn, log, ...battle }) { return { ...structuredClone(battle), monster }; }
 
-// ── 턴 결과 미리 그리기 ── 고르지 않은 사람이 한 명만 남으면, 그 사람이 고를 수 있는 행동마다 결과를 미리 계산해 그려 둔다. 마지막 버튼을 누르는 즉시 움직이게.
+// ── 턴 결과 미리 그리기 ── 고르지 않은 사람이 한 명만 남으면, 그 사람이 고를 수 있는 행동마다 결과를 미리 계산해 그려 둔다. 마지막 버튼을 누른 뒤 그리는 시간을 기다리지 않게.
 // 한 턴의 주사위는 턴마다 정한 씨앗에서 나오므로, 같은 행동을 고르면 미리 계산한 것과 결과가 똑같다(foreseen 이 한 번 더 확인한다).
 function turnDice(r) {
   const { turn } = r.battle;
@@ -1030,12 +1027,10 @@ function turnDice(r) {
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 }
 const plainBattle = ({ monster, ...battle }) => JSON.stringify([monster.id, battle]);
-const dropAhead = (ahead) => { for (const { clip } of ahead?.found ?? []) clip.drop(); };
 function lookAhead(r) {
   if (!painter.running() || r.phase !== 'battle') return;
   const left = r.battle.members.filter(m => m.hp > 0 && !m.choice && !isStunned(r.battle, m)), now = plainBattle(r.battle);
   if (left.length !== 1 || r.ahead?.from === now) return;
-  dropAhead(r.ahead);
   const ahead = r.ahead = { from: now, found: [] }, me = left[0].userId;
   (async () => {
     for (const action of Object.keys(ACTIONS)) {
@@ -1045,34 +1040,30 @@ function lookAhead(r) {
       choose(battle, me, action);
       const prev = beforeTurn(battle);
       resolveTurn(battle, turnDice(r));
-      const clip = prepare(r.client, () => painter.paint('raidTurn', { ...r, monster: battle.monster, battle, prev, showingResult: true }), GIF_NAME);
-      ahead.found.push({ clip, result: plainBattle(battle) });
-      await clip.drawn; // 하나씩 그려서 다른 그림이 오래 밀리지 않게 한다
+      const gif = painter.paint('raidTurn', { ...r, monster: battle.monster, battle, prev, showingResult: true });
+      ahead.found.push({ gif, result: plainBattle(battle) });
+      await gif.catch(() => {}); // 하나씩 그려서 다른 그림이 오래 밀리지 않게 한다
     }
   })().catch(err => console.error('레이드 턴 연출을 미리 그리지 못했습니다(고른 뒤에 그립니다):', err?.message ?? err));
 }
-// 미리 그려 둔 것 가운데 실제 결과와 똑같은 것(없으면 null). 나머지는 지운다
+// 미리 그려 둔 것 가운데 실제 결과와 똑같은 것(없으면 undefined)
 function foreseen(r, ahead) {
-  const result = plainBattle(r.battle), hit = ahead?.found.find(f => f.result === result);
-  dropAhead(ahead && { found: ahead.found.filter(f => f !== hit) });
-  return hit?.clip ?? null;
+  const result = plainBattle(r.battle);
+  return ahead?.found.find(f => f.result === result)?.gif;
 }
 
-async function playTurn(r, prev, outcome, clip) {
+async function playTurn(r, prev, outcome, drawn) {
   const { turn } = r.battle, live = () => isCurrent(r) && r.phase === 'battle' && r.battle?.turn === turn && r.showingResult;
   Object.assign(r, { prev, showingResult: true, drawing: true, turnGif: null });
+  requestRender(r, { immediate: true }); // 그림을 그리고 올리는 1~3초 동안 버튼을 끄고 글자로 알린다
   let gif = null, ms = 0;
   try {
-    const drawing = clip ? clip.take().catch(() => painter.paint('raidTurn', r)) : painter.paint('raidTurn', r);
-    drawing.catch(() => {});
-    if (!await Promise.race([drawing.then(() => true, () => true), new Promise(done => setTimeout(done, READY_MS, false))])) requestRender(r, { immediate: true }); // 그리는 1~3초 동안 버튼을 끄고 글자로 알린다
-    gif = await drawing;
+    gif = await (drawn ? drawn.catch(() => painter.paint('raidTurn', r)) : painter.paint('raidTurn', r));
     ms = turnMs(r);
   } catch (err) {
     console.error('레이드 턴 연출을 못 그려 멈춘 그림으로 보여 줍니다:', err?.message ?? err);
   }
   Object.assign(r, { prev: null, drawing: false });
-  setTimeout(() => clip?.drop(), CLIP_KEEP_MS).unref(); // 다음 턴 그림으로 바뀐 뒤에 지운다
   if (!live()) return;
   if (!gif) { showStill(r, outcome); return; }
   r.turnGif = gif;
@@ -1420,7 +1411,7 @@ async function resumeRaid(client, message, saved) {
     helpReplies: [],
   };
   rememberImageUrl(r, message);
-  r.imageSrc = !r.imageUrl ? null : message.attachments?.size === 0 ? r.imageUrl : `attachment://${r.imageUrl.includes(GIF_NAME) ? GIF_NAME : PNG_NAME}`; // 미리 올려 둔 턴 연출이면 첨부가 없다
+  r.imageFile = !r.imageUrl ? null : r.imageUrl.includes(GIF_NAME) ? GIF_NAME : PNG_NAME;
   if (info.phase === 'battle') {
     r.battle = { ...info.battle, monster: rebindAmbush(info.battle, monster) }; // 습격 중이던 전투는 위장·진짜 몬스터를 다시 맞춘다
     r.battleStartedAt = info.battleStartedAt || now;
