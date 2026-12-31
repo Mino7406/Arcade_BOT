@@ -41,4 +41,10 @@ function writeJsonIfChanged(filePath, value, { space, stringify } = {}) {
   return true;
 }
 
-module.exports = { writeJsonIfChanged };
+// 30초마다 하는 자동 저장을 지금 바로 한 번 한다(/관리 → DB 관리에서 파일을 받기 직전).
+// 무엇을 저장할지는 index.js 가 setSaveNow 로 알려 준다 — 복원이 끝나기 전이면 index.js 쪽에서 아무것도 하지 않는다.
+let saveAllStores = null;
+function setSaveNow(fn) { saveAllStores = fn; }
+function saveNow() { saveAllStores?.(); }
+
+module.exports = { writeJsonIfChanged, setSaveNow, saveNow };

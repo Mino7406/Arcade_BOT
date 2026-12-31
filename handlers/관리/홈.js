@@ -1,15 +1,16 @@
-// /관리 화면 로직 — 관리자용 명령을 한 곳에 모은 통합 패널(XP 관리·XP 조정·퀴즈·패널 게시·소식 알림·게시물 최신화).
+// /관리 화면 로직 — 관리자용 명령을 한 곳에 모은 통합 패널(XP 관리·XP 조정·퀴즈·패널 게시·소식 알림·게시물 최신화·DB 관리).
 // 예전에는 /xp, /퀴즈, /패널이 따로 있었다. 이제 /관리 하나로 열고, 각 기능 화면은 "↩️ 메뉴로"로 이 홈에 돌아온다.
 // 홈에서 자주 쓰는 스위치(소식 알림 일시정지 등)는 줄 오른쪽 버튼으로 바로 누를 수 있다.
 
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
-const { ADMIN_IDS, isTestGuild } = require('../../config');
+const { ADMIN_IDS, OWNER_IDS, isTestGuild } = require('../../config');
 const { card, payload, asEphemeral, notice, COLORS } = require('../공통/카드');
 const { getXpState } = require('../레벨/레벨링');
 const { getRaidStatus } = require('../레이드');
 const { getQuizStatus } = require('../게임/퀴즈');
 const { getPatchNoteStatus, setPatchNotePaused, checkPatchNotesNow, sendPatchNoteTest } = require('./패치노트');
 const { logAction } = require('../공통/로그');
+const { versionLine } = require('../공통/버전');
 
 // 같은 게임의 패치노트·점검 확인을 한 줄로 합쳐 보여 준다(리그 오브 레전드 = 패치노트 + 점검).
 function patchSourceLines(status) {
@@ -44,8 +45,8 @@ function buildPatchBlocks(status) {
   ];
 }
 
-// 홈 화면. note: 방금 한 조작의 결과 한 줄.
-function buildAdminHome({ guildId, note } = {}) {
+// 홈 화면. note: 방금 한 조작의 결과 한 줄. viewerId: 보는 사람(소유자에게만 DB 관리 버튼이 보인다).
+function buildAdminHome({ guildId, viewerId, note } = {}) {
   const xp = getXpState();
   const raid = getRaidStatus(guildId);
   const quiz = getQuizStatus();
@@ -65,7 +66,7 @@ function buildAdminHome({ guildId, note } = {}) {
   return payload(card({
     color: bad ? COLORS.warn : COLORS.ok,
     header: '🛠️ ARCADE 관리',
-    sub: '소식 알림 · XP · 퀴즈 · 패널 · 게시물 · 채널 · 티어',
+    sub: `소식 알림 · XP · 퀴즈 · 패널 · 게시물 · 채널 · 티어\n-# ${versionLine()}`,
     blocks: [
       note || null,
       ...buildPatchBlocks(patch),
@@ -90,6 +91,7 @@ ${xpLine}`,
             new ButtonBuilder().setCustomId('admin:refresh').setLabel('새로고침').setEmoji('🔄').setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId('admin:channel').setLabel('게임모집 관리').setEmoji('🧹').setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId('panel:bot_msg_delete:admin').setLabel('봇 메시지 삭제').setEmoji('🤖').setStyle(ButtonStyle.Secondary),
+            ...(OWNER_IDS.includes(viewerId) ? [new ButtonBuilder().setCustomId('admin:db').setLabel('DB 관리').setEmoji('🗄️').setStyle(ButtonStyle.Secondary)] : []),
           ),
           // 테스트 전용 버튼은 테스트 서버에서만 보인다(다른 관리자가 본서버에서 잘못 누르지 않도록)
           ...(isTestGuild(guildId) ? [new ActionRowBuilder().addComponents(
@@ -119,26 +121,27 @@ async function handleAdminButton(interaction) {
   if (await denyUnlessAdmin(interaction)) return;
   const sub = interaction.customId.split(':').slice(1).join(':');
   const guildId = interaction.guildId;
+  const viewerId = interaction.user.id;
 
   if (sub === 'home') {
-    await interaction.update(buildAdminHome({ guildId }));
+    await interaction.update(buildAdminHome({ guildId, viewerId }));
     return;
   }
 
   if (sub === 'patch:toggle') {
     const status = getPatchNoteStatus();
-    if (!status) { await interaction.update(buildAdminHome({ guildId, note: '⚠️ **소식 알림이 아직 시작되지 않았어요.**' })); return; }
+    if (!status) { await interaction.update(buildAdminHome({ guildId, viewerId, note: '⚠️ **소식 알림이 아직 시작되지 않았어요.**' })); return; }
     const next = !status.paused;
     setPatchNotePaused(next);
     logAction(interaction, '관리', `소식 알림 ${next ? '일시정지' : '재개'}`);
-    await interaction.update(buildAdminHome({ guildId, note: next ? '⏸️ **소식 알림을 일시정지했어요.** 재개할 때까지 새 글이 올라와도 알리지 않아요.' : '▶️ **소식 알림을 재개했어요.** 곧 한 번 확인해요.' }));
+    await interaction.update(buildAdminHome({ guildId, viewerId, note: next ? '⏸️ **소식 알림을 일시정지했어요.** 재개할 때까지 새 글이 올라와도 알리지 않아요.' : '▶️ **소식 알림을 재개했어요.** 곧 한 번 확인해요.' }));
     return;
   }
 
   if (sub === 'patch:check') {
     await interaction.deferUpdate();
     const ran = await checkPatchNotesNow().catch(() => false);
-    await interaction.editReply(buildAdminHome({ guildId, note: ran ? '📡 **모든 출처를 지금 확인했어요.**' : '⚠️ **일시정지 중이거나 아직 시작 전이라 확인하지 않았어요.**' }));
+    await interaction.editReply(buildAdminHome({ guildId, viewerId, note: ran ? '📡 **모든 출처를 지금 확인했어요.**' : '⚠️ **일시정지 중이거나 아직 시작 전이라 확인하지 않았어요.**' }));
     return;
   }
 
@@ -153,7 +156,12 @@ async function handleAdminButton(interaction) {
     } catch (err) {
       note = `⚠️ **테스트 알림 전송 실패:** ${err?.message ?? err}`;
     }
-    await interaction.editReply(buildAdminHome({ guildId, note }));
+    await interaction.editReply(buildAdminHome({ guildId, viewerId, note }));
+    return;
+  }
+
+  if (sub === 'db' || sub.startsWith('db:')) {
+    await require('./DB관리').handleDbButton(interaction);
     return;
   }
 
@@ -180,7 +188,7 @@ async function handleAdminButton(interaction) {
     const { refreshPostedMessages } = require('./최신화');
     const result = await refreshPostedMessages(interaction.client, { includeCobblemon: true, includeRecent: true }).catch(err => ({ error: err?.message ?? String(err) }));
     logAction(interaction, '관리', `게시물 최신화 — ${result.summary ?? result.error}`);
-    await interaction.editReply(buildAdminHome({ guildId, note: result.error ? `⚠️ **최신화 중 오류:** ${result.error}` : `🔄 **화면을 새로고치고 게시물을 최신 디자인으로 갱신했어요.**\n-# ${result.summary}` }));
+    await interaction.editReply(buildAdminHome({ guildId, viewerId, note: result.error ? `⚠️ **최신화 중 오류:** ${result.error}` : `🔄 **화면을 새로고치고 게시물을 최신 디자인으로 갱신했어요.**\n-# ${result.summary}` }));
     return;
   }
 }
@@ -188,7 +196,7 @@ async function handleAdminButton(interaction) {
 // /관리 실행: 관리자만, 나만 보이는 홈 카드로.
 async function openAdminHome(interaction) {
   if (await denyUnlessAdmin(interaction)) return;
-  await interaction.reply(asEphemeral(buildAdminHome({ guildId: interaction.guildId })));
+  await interaction.reply(asEphemeral(buildAdminHome({ guildId: interaction.guildId, viewerId: interaction.user.id })));
 }
 
 module.exports = {

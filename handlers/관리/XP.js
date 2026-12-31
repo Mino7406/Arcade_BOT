@@ -420,7 +420,7 @@ async function handleXpButton(interaction) {
     } else if (targetId === 'manage') {
       await interaction.update(raidResultView(interaction)); // 테스트 서버면 레이드 테스트 화면, 아니면 XP 관리
     } else if (targetId === 'home') {
-      await interaction.update(buildAdminHome({ guildId: interaction.guildId })); // XP 콘솔은 /관리 홈으로 합쳐졌다
+      await interaction.update(buildAdminHome({ guildId: interaction.guildId, viewerId: interaction.user.id })); // XP 콘솔은 /관리 홈으로 합쳐졌다
     }
     return;
   }

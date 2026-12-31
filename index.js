@@ -43,6 +43,7 @@ const { handleLevelShareButton } = require('./handlers/레벨/레벨카드');
 const { handleRankingPageButton, handleRankingGotoButton, handleRankingGotoModal, handleRankingShareButton } = require('./handlers/레벨/랭킹');
 const { handleXpUserSelect, handleXpButton, handleXpModal } = require('./handlers/관리/XP');
 const { handleAdminButton } = require('./handlers/관리/홈');
+const { handleDbSelect } = require('./handlers/관리/DB관리');
 const { refreshPostedMessages } = require('./handlers/관리/최신화');
 const { loadLevels, saveLevels, loadXpState, handleMessageXp, trackVoiceStateUpdate, initVoiceStates, startVoiceXpTicker, announceLevelUp, MATCH_BONUS_CHANNEL_ID } = require('./handlers/레벨/레벨링');
 const { handleTempVoiceState, reconcileTempChannels } = require('./handlers/레벨/음성채널');
@@ -542,6 +543,8 @@ client.on('interactionCreate', async (interaction) => {
         await handlePanelMatchRecoverySelect(interaction);
       } else if (interaction.customId.startsWith('panel:match_convert_select:')) {
         await handlePanelMatchConvertSelect(interaction);
+      } else if (interaction.customId.startsWith('admin:db:')) {
+        await handleDbSelect(interaction); // /관리 → DB 관리: 고른 파일 받기
       }
 
     } else if (interaction.isModalSubmit()) {
@@ -764,7 +767,7 @@ client.on(Events.MessageReactionRemove, async (reaction, user) => {
 // 봇이 갑자기 죽어도(크래시) 최대 30초 전 상태까지는 보존됩니다.
 // dataReady가 true가 되기 전(복원 완료 전)에는 저장을 건너뛴다 — 안 그러면
 // 아직 비어있는 메모리 상태로 기존 N-M.json/levels.json을 덮어써 초기화시킨다.
-setInterval(() => {
+function saveStores() {
   if (!dataReady) return;
   try { saveAll(client); } catch (e) { console.error('자동 저장 실패:', e); logErrorThrottled('save:matches', '저장 오류', '내전/모집 자동 저장 실패', e); }
   try { saveLevels(); } catch (e) { console.error('레벨 자동 저장 실패:', e); logErrorThrottled('save:levels', '저장 오류', 'levels.json 자동 저장 실패 — XP가 디스크에 반영되지 않는 중', e); }
@@ -773,7 +776,9 @@ setInterval(() => {
   try { saveDmPrefs(); } catch (e) { console.error('DM 알림 설정 자동 저장 실패:', e); }
   try { saveBotMatchXp(); } catch (e) { console.error('봇전 XP 한도 자동 저장 실패:', e); logErrorThrottled('save:botxp', '저장 오류', 'botMatchXp.json 자동 저장 실패', e); }
   try { saveRealmRoster(); } catch (e) { console.error('렐름 승인 명단 자동 저장 실패:', e); logErrorThrottled('save:roster', '저장 오류', 'realm_roster.json 자동 저장 실패', e); }
-}, 30_000);
+}
+setInterval(saveStores, 30_000);
+require('./handlers/공통/저장').setSaveNow(saveStores); // /관리 → DB 관리에서 받기 직전에도 저장
 
 // ─── 예기치 못한 예외로 봇 전체가 죽지 않도록 ─────────────────
 // 타이머 콜백(예: 끝말잇기 턴 타이머)에서 예외가 나면 uncaughtException으로 프로세스가

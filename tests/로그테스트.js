@@ -31,8 +31,7 @@ const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
 L.logSystem({ 유형: 't', 내용: 'new-1120' });
 assert.ok(!fs.existsSync(path.join(tmp, 'DB', 'log.json')), '옛 파일 삭제');
 let files = fs.readdirSync(dir).sort();
-assert.ok(!files.includes('2026-11-06.json'), '14일보다 오래된 날 정리: ' + files);
-assert.ok(files.includes('2026-11-07.json'), '14일째는 남음');
+assert.ok(files.includes('2026-11-01.json'), '오래된 날도 지우지 않음: ' + files);
 assert.deepStrictEqual(read('2026-11-07.json').map(e => e.내용), ['d7-2', 'd7-1', 'd7-0']);
 assert.strictEqual(read('2026-11-20.json').length, 8000);
 assert.strictEqual(read('2026-11-20.json')[0].내용, 'd20-7999'); // 1번 파일은 오래된 8000개, 최신이 위
@@ -46,11 +45,36 @@ const p2 = read('2026-11-20_2.json');
 assert.strictEqual(p2[0].내용, 'new-1120'); // 이전 날짜 파일도 저장됨
 assert.strictEqual(p2.length, 1001);
 assert.deepStrictEqual(read('2026-11-21.json').map(e => e.내용), ['new-1121']);
-assert.ok(!files.includes('2026-11-07.json'), '날짜가 바뀌면 14일 지난 파일 정리: ' + files);
-assert.ok(files.includes('2026-11-08.json'));
+assert.ok(files.includes('2026-11-01.json'), '날짜가 바뀌어도 오래된 파일을 지우지 않음: ' + files);
 assert.ok(!files.some(f => f.includes('tmp')), '임시 파일 없음: ' + files);
 for (const f of files) assert.ok(fs.statSync(path.join(dir, f)).size < 2 * 1024 * 1024, f + ' 2MB 미만');
 console.log('파일:', files.join(', '));
 console.log('11-20 크기:', fs.statSync(path.join(dir, '2026-11-20.json')).size, 'B');
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log('통과');
+
+// flushLogs: 10초를 기다리지 않고 지금까지의 기록을 바로 파일로(/관리 → DB 관리에서 받기 직전)
+(async () => {
+  L.logSystem({ 유형: 't', 내용: 'now-1' });
+  await L.flushLogs();
+  assert.strictEqual(read('2026-11-21.json')[0].내용, 'now-1');
+  // 쓰는 도중 들어온 기록도 같이 저장된다
+  L.logSystem({ 유형: 't', 내용: 'now-2' });
+  const writing = L.flushLogs();
+  L.logSystem({ 유형: 't', 내용: 'now-3' });
+  await L.flushLogs();
+  await writing;
+  assert.deepStrictEqual(read('2026-11-21.json').slice(0, 3).map(e => e.내용), ['now-3', 'now-2', 'now-1']);
+
+  // 제외 유저 정리: 제외 목록이 그대로면 다시 켤 때 옛 로그를 전부 다시 읽지 않고, 목록이 바뀌면 다시 정리한다
+  const { LOG_EXCLUDE_IDS } = require(path.join(tmp, 'config.js'));
+  const file = path.join(tmp, 'handlers', '공통', '로그.js');
+  const restart = () => { delete require.cache[require.resolve(file)]; const M = require(file); M.logSystem({ 유형: 't', 내용: 'boot' }); M.flushLogsSync(); };
+  const old = { 시각: '2026-11-03 01:00:00', 유형: 't', 유저: `주인(${LOG_EXCLUDE_IDS[0]})`, 채널: '-', 내용: 'x' };
+  const put = () => fs.writeFileSync(path.join(dir, '2026-11-03.json'), JSON.stringify([old]));
+  put(); restart();
+  assert.strictEqual(read('2026-11-03.json').length, 1, '목록이 그대로인데 옛 로그를 다시 정리함');
+  LOG_EXCLUDE_IDS.push('999'); restart();
+  assert.strictEqual(read('2026-11-03.json').length, 0, '목록이 바뀌었는데 정리하지 않음');
+
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log('통과');
+})().catch(err => { console.error(err); process.exit(1); });

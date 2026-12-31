@@ -17,22 +17,28 @@
 
 const fs = require('fs');
 const path = require('path');
-const { KST_OFFSET_MS, kstDateString } = require('./시간');
+const { KST_OFFSET_MS } = require('./시간');
 const { displayNameFromInteraction } = require('./이름');
 const { LOG_EXCLUDE_IDS = [] } = require('../../config');
 
 // 제외 유저(config.LOG_EXCLUDE_IDS)가 유저·내용 어디에든 나오는 기록인지
 const isExcludedEntry = (e) => LOG_EXCLUDE_IDS.length > 0 && LOG_EXCLUDE_IDS.some(id => String(e?.유저).includes(id) || String(e?.내용).includes(id));
 
-// 이미 저장된 날짜 파일에서 제외 유저의 기록을 지운다(바뀐 파일만 다시 씀). 봇이 켜진 뒤 첫 기록 때 한 번.
+// 이미 저장된 날짜 파일에서 제외 유저의 기록을 지운다(바뀐 파일만 다시 씀). 봇이 켜진 뒤 첫 기록 때,
+// 제외 목록이 지난번 정리 때와 달라졌을 때만 한다 — 로그를 지우지 않고 계속 쌓으므로 켤 때마다 전부 읽으면 점점 느려진다.
+// 새 기록은 쓸 때 이미 걸러지므로 목록이 그대로면 다시 볼 필요가 없다.
 function purgeExcluded() {
   if (!LOG_EXCLUDE_IDS.length) return;
+  const mark = path.join(LOG_DIR, '.excluded'); // 지난번에 정리한 제외 목록
+  const ids = [...LOG_EXCLUDE_IDS].sort().join(',');
+  try { if (fs.readFileSync(mark, 'utf8') === ids) return; } catch { /* 아직 정리한 적 없음 */ }
   for (const f of listLogFiles()) {
     const file = path.join(LOG_DIR, f.name);
     const arr = readArray(file);
     const kept = arr.filter(e => !isExcludedEntry(e));
     if (kept.length !== arr.length) writeAtomicSync(file, kept);
   }
+  fs.writeFileSync(mark, ids, 'utf8');
 }
 
 // 로그는 날짜별 파일로 나눠 저장한다: DB/log/2026-11-12.json (KST 날짜).
@@ -46,9 +52,7 @@ fs.mkdirSync(LOG_DIR, { recursive: true });
 // 하루 기록이 이만큼을 넘으면 같은 날짜의 다음 파일(2026-11-12_2.json, _3 …)로 이어 쓴다.
 // 8000개 ≈ 1.6MB라 파일 하나가 사이트 편집기 한도(2MB) 안에 든다. _2가 앞 파일보다 나중 기록이다.
 const PART_MAX = 8000;
-// 오늘 포함 최근 이만큼의 날짜 파일만 남기고, 날짜가 바뀔 때 그보다 오래된 파일은 지운다.
-const KEEP_DAYS = 14;
-const DAY_MS = 24 * 60 * 60 * 1000;
+// 오래된 날짜 파일은 지우지 않는다(하루에 많아야 몇 MB). /관리 → DB 관리에서 날짜별로 받을 수 있다.
 
 function nowKstStr() {
   const kst = new Date(Date.now() + KST_OFFSET_MS);
@@ -127,15 +131,6 @@ function migrateLegacy() {
   console.log(`로그 이전: DB/log.json ${old.length}개 → DB/log/ 날짜별 ${byDate.size}개 날짜`);
 }
 
-function pruneOld(today) {
-  const cutoff = kstDateString(Date.parse(`${today}T00:00:00Z`) - KST_OFFSET_MS - (KEEP_DAYS - 1) * DAY_MS);
-  for (const f of listLogFiles()) {
-    if (f.date < cutoff) {
-      try { fs.unlinkSync(path.join(LOG_DIR, f.name)); } catch (err) { console.error('오래된 로그 삭제 실패:', err); }
-    }
-  }
-}
-
 // 지금 쓰고 있는 날짜 파일 하나만 메모리에 둔다: { date, part, count(기록 수), body(직렬화된 본문, 최신이 맨 앞) }.
 let cur = null;
 let initialized = false;
@@ -154,7 +149,7 @@ function openDay(date) {
 const LOG_FLUSH_DELAY_MS = 10_000;
 const dirtyFiles = new Map();
 let inFlight = new Map();
-let writing = false;
+let writing = null; // 돌고 있는 저장 루프(Promise). 없으면 null
 let flushTimer = null;
 
 async function flushLoop() {
@@ -171,16 +166,25 @@ async function flushLoop() {
 
 function startFlush() {
   flushTimer = null;
-  if (writing) return; // 이미 도는 루프가 방금 바뀐 내용까지 같이 저장한다
-  writing = true;
-  flushLoop()
+  if (writing) return writing; // 이미 도는 루프가 방금 바뀐 내용까지 같이 저장한다
+  writing = flushLoop()
     .catch(err => console.error('로그 파일 저장 실패:', err))
     .finally(() => {
       for (const [file, text] of inFlight) if (!dirtyFiles.has(file)) dirtyFiles.set(file, text); // 실패한 건 다음에 다시
       inFlight = new Map();
-      writing = false;
+      writing = null;
       if (dirtyFiles.size) scheduleWrite(); // 루프가 끝난 직후~여기 사이에 들어온 기록도 놓치지 않게
     });
+  return writing;
+}
+
+// 아직 파일에 안 쓴 기록을 지금 바로 저장하고 끝날 때까지 기다린다(DB 관리에서 로그를 받기 직전).
+async function flushLogs() {
+  for (let i = 0; i < 2; i++) { // 두 번째는 이미 돌던 저장이 끝나는 순간에 들어온 기록까지(실패가 이어져도 멈추게 두 번만)
+    clearTimeout(flushTimer);
+    await startFlush();
+    if (!dirtyFiles.size) break;
+  }
 }
 
 function scheduleWrite() {
@@ -212,10 +216,7 @@ function writeEntry(entry) {
     try { purgeExcluded(); } catch (err) { console.error('제외 유저 로그 정리 실패:', err); }
   }
   const date = String(entry.시각).slice(0, 10);
-  if (!cur || cur.date !== date) {
-    openDay(date);
-    try { pruneOld(date); } catch (err) { console.error('오래된 로그 정리 실패:', err); }
-  }
+  if (!cur || cur.date !== date) openDay(date);
   if (cur.count >= PART_MAX) cur = { date, part: cur.part + 1, count: 0, body: '' }; // 하루치가 많으면 다음 파일로
   const chunk = entryChunk(entry);
   cur.body = cur.body ? `${chunk},\n${cur.body}` : chunk; // 최신 로그를 맨 위에
@@ -369,4 +370,4 @@ function logAction(interaction, 유형, 내용) {
   });
 }
 
-module.exports = { logInteraction, logAction, logSystem, logError, logErrorThrottled, logGameResult, setLogClient, userLabel, flushLogsSync };
+module.exports = { logInteraction, logAction, logSystem, logError, logErrorThrottled, logGameResult, setLogClient, userLabel, listLogFiles, flushLogs, flushLogsSync };

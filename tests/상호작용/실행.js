@@ -15,11 +15,12 @@ try {
   fs.copyFileSync(path.join(repo, 'config.js'), path.join(tmp, 'config.js'));
   fs.copyFileSync(path.join(__dirname, '흐름.js'), path.join(tmp, 'run.js'));
   const result = spawnSync(process.execPath, ['--expose-gc', path.join(tmp, 'run.js')], {
-    encoding: 'utf8', timeout: 120_000,
+    encoding: 'utf8', timeout: 300_000, // 룰렛 연출을 실제 시간만큼 기다려 2분 넘게 걸린다
     env: { ...process.env, NODE_PATH: path.join(repo, 'node_modules') },
   });
   process.stdout.write((result.stdout || '') + (result.stderr || ''));
-  process.exitCode = result.status ? 1 : 0;
+  if (result.status === null) console.error(`❌ 끝까지 돌지 못함(${result.error?.code ?? result.signal})`); // 시간 초과로 끊긴 것을 통과로 세지 않게
+  process.exitCode = result.status === 0 ? 0 : 1;
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

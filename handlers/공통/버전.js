@@ -1,4 +1,4 @@
-// 버전.js — 지금 실행 중인 코드가 어느 커밋인지 알아낸다(봇 시작 때 콘솔에 한 줄로 보여 주려고).
+// 버전.js — 지금 실행 중인 코드가 어느 커밋인지 알아낸다(봇 시작 때 콘솔에 한 줄, /관리 첫 화면에 한 줄).
 // 호스팅에서 최신 푸시를 제대로 불러왔는지 확인하는 용도.
 // 1) git 명령이 있으면 그걸로, 2) 없으면(호스팅) .git 폴더의 커밋 데이터를 직접 읽어서 — 둘 다 짧은 해시·제목·커밋 시각.
 // 3) .git 이 없으면(파일만 받는 호스팅) 커밋 때 훅이 같이 올려 둔 version.json(.githooks/post-commit)에서 제목·시각. 4) 그것도 없으면 null.
@@ -183,8 +183,22 @@ function fromVersionFile() {
   }
 }
 
+// 켜질 때 한 번만 읽는다: 설명서만 바뀐 업데이트처럼 재시작 없이 파일만 새 커밋이 되기도 해서, 나중에 읽으면 실행 중인 코드와 다를 수 있다.
+const COMMIT = fromGitCommand() ?? fromGitFiles() ?? fromVersionFile();
+const STARTED = Math.floor(Date.now() / 1000);
+
 function getCommitInfo() {
-  return fromGitCommand() ?? fromGitFiles() ?? fromVersionFile();
+  return COMMIT;
+}
+
+// /관리 첫 화면의 버전 줄. 예: "버전 `c88276c` · 3시간 전 켜짐"
+// 새 버전이 켜지지 않아 되돌아왔으면(deploy/update.sh 가 .git/update-failed 에 그 커밋을 적어 둠) 둘째 줄로 알린다.
+function versionLine() {
+  const name = COMMIT?.hash ? `\`${COMMIT.hash}\`` : COMMIT?.date ? `${COMMIT.date} 커밋` : '?';
+  const line = `버전 ${name} · <t:${STARTED}:R> 켜짐`;
+  let failed = '';
+  try { failed = fs.readFileSync(path.join(GIT_DIR, 'update-failed'), 'utf8').trim(); } catch { /* 되돌아온 적 없음 */ }
+  return failed ? `${line}\n-# ⚠️ 새 버전 \`${failed.slice(0, 7)}\`이 켜지지 않아 이전 버전으로 돌아왔어요` : line;
 }
 
 // 콘솔에 찍을 한 줄. 예: "📦 실행 중인 커밋: 1961ab2 — 해킹 툴 사용 이모지 테두리를… (11/15 18:40)"
@@ -195,4 +209,4 @@ function commitLine() {
   return `📦 실행 중인 커밋: ${c.hash ?? ''}${c.hash ? subject : subject.replace(/^ — /, '')}${c.date ? ` (${c.date})` : ''}`;
 }
 
-module.exports = { getCommitInfo, commitLine };
+module.exports = { getCommitInfo, commitLine, versionLine };
