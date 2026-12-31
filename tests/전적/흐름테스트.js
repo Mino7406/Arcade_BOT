@@ -196,7 +196,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   const wrongText = textOf(first(i, 'reply')[1]);
   for (const id of ['1340523443413844048', '1374679502394884178', '1522575222589620254']) assert.ok(wrongText.includes(`<#${id}>`), `${id} 채널 링크`);
   assert.ok(wrongText.includes('음성채널 채팅방'));
-  assert.ok(wrongText.includes(`전적 대결은 <#${PLAYGROUND_CHANNEL_ID}>`), '놀이터에서 할 수 있는 것도 알려 준다');
+  assert.ok(wrongText.includes(`전적 대결은 <#${PLAYGROUND_CHANNEL_ID}> · <#1340523443413844048>에서`), '대결할 수 있는 곳도 알려 준다');
 
   // 연결 있으면: 채널에 이미지 한 장 + 큐 버튼 3개
   const linked = { U1: { lol: { puuid: 'PUUID-1', name: 'Mino', tag: 'KR1' }, valorant: { name: 'Mino', tag: 'KR1', region: 'kr' } } };

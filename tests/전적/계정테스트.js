@@ -3,7 +3,7 @@ const assert = require('assert');
 const path = require('path');
 const root = path.join(__dirname, '..', '..');
 const { parseRiotId, getLinked, setLinked, linkProblem, canUseRecordSearch, canUseRecordChannel, canCompareHere } = require(path.join(root, 'handlers', '전적', '계정.js'));
-const { TEST_GUILD_IDS, RECORD_SEARCH_TEST_ONLY, PLAYGROUND_CHANNEL_ID } = require(path.join(root, 'config.js'));
+const { TEST_GUILD_IDS, RECORD_SEARCH_TEST_ONLY, PLAYGROUND_CHANNEL_ID, XP_CHANNEL_ID, XP_TTS_CHANNEL_IDS } = require(path.join(root, 'config.js'));
 
 assert.deepStrictEqual(parseRiotId('Mino#KR1'), { name: 'Mino', tag: 'KR1' });
 assert.deepStrictEqual(parseRiotId('  불꽃이#1234 '), { name: '불꽃이', tag: '1234' });
@@ -46,7 +46,8 @@ for (const ch of ['1340523443413844048', '1374679502394884178', '152257522258962
 assert.strictEqual(canUseRecordChannel('999', '1'), false, '다른 채널은 막힘');
 assert.strictEqual(canUseRecordChannel('999', undefined), false);
 assert.strictEqual(canUseRecordChannel(TEST_GUILD_IDS[0], '1'), true, '테스트 서버는 어느 채널에서나');
-// 전적 대결은 놀이터에서만(테스트 서버는 어디서나)
+// 전적 대결은 놀이터와 메인 채팅에서만(테스트 서버는 어디서나). 메인 채팅은 전적 검색도 된다
 assert.ok(canCompareHere('999', PLAYGROUND_CHANNEL_ID) && !canUseRecordChannel('999', PLAYGROUND_CHANNEL_ID), '놀이터에서는 비교만');
-assert.ok(!canCompareHere('999', '1340523443413844048') && canCompareHere(TEST_GUILD_IDS[0], '1'));
+assert.ok(canCompareHere('999', XP_CHANNEL_ID) && canUseRecordChannel('999', XP_CHANNEL_ID), '메인 채팅은 검색과 대결 둘 다');
+assert.ok(XP_TTS_CHANNEL_IDS.every(id => !canCompareHere('999', id)) && !canCompareHere('999', '1') && canCompareHere(TEST_GUILD_IDS[0], '1'));
 console.log('계정 테스트 통과');

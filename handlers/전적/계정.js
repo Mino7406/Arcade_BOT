@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { writeJsonIfChanged } = require('../공통/저장');
-const { RECORD_SEARCH_TEST_ONLY, RECORD_SEARCH_CHANNEL_IDS, PLAYGROUND_CHANNEL_ID, isTestGuild } = require('../../config');
+const { RECORD_SEARCH_TEST_ONLY, RECORD_SEARCH_CHANNEL_IDS, RECORD_DUEL_CHANNEL_IDS, isTestGuild } = require('../../config');
 const { isTempVoiceChannel } = require('../레벨/음성채널');
 
 const ACCOUNTS_PATH = path.join(__dirname, '..', '..', 'DB', 'riot-accounts.json');
@@ -74,9 +74,9 @@ function canUseRecordChannel(guildId, channelId) {
   return isTestGuild(guildId) || RECORD_SEARCH_CHANNEL_IDS.includes(channelId) || isTempVoiceChannel(channelId);
 }
 
-// 전적 대결은 놀이터에서만 한다. 놀이터의 /전적은 전적 대결 카드로 열린다.
+// 전적 대결은 놀이터와 메인 채팅에서만 한다. 놀이터의 /전적은 전적 대결 카드로 열리고, 메인 채팅은 전적 검색 카드에 [전적 대결] 버튼이 붙는다.
 function canCompareHere(guildId, channelId) {
-  return isTestGuild(guildId) || channelId === PLAYGROUND_CHANNEL_ID;
+  return isTestGuild(guildId) || RECORD_DUEL_CHANNEL_IDS.includes(channelId);
 }
 
 module.exports = { canUseRecordChannel, canCompareHere, parseRiotId, loadRecordAccounts, saveRecordAccounts, getLinked, setLinked, linkProblem, canUseRecordSearch };

@@ -27,7 +27,7 @@ function open({ spin = Buffer.alloc(300_000), lookup, png = Buffer.from('png'), 
   const t = { now: NOON, given: [], waits: [], announced: [], expire: null, nextId: 100, made: 0, links: {} };
   const xp = { isMinigameXpFrozen: () => !!t.frozen, isRaidXpFrozen: () => false, isUserXpFrozen: () => false, isExcludedGuild: () => false, isLevelsLoaded: () => true, applyXp: (g, id, n) => { t.given.push([id, n]); return { leveledUp: !!t.levelUp, newLevel: 5 }; } };
   t.handlers = createRecordHandlers({
-    owners: { get() {}, set() {}, del() {} }, canUse: () => true, canUseHere: (g, c) => g === 'TEST' || c === 'MAIN', canCompareHere: (g, c) => g === 'TEST' || c === 'PLAY',
+    owners: { get() {}, set() {}, del() {} }, canUse: () => true, canUseHere: (g, c) => g === 'TEST' || c === 'MAIN' || c === 'CHAT', canCompareHere: (g, c) => g === 'TEST' || c === 'PLAY' || c === 'CHAT',
     getLinked: id => t.links[id] ?? ({ U1: { ...acc('나'), er: { name: '나' } }, U2: acc('너'), U3: acc('새내기'), U4: {}, U5: acc('비김'), U6: acc('입문') })[id] ?? null, setLinked() {}, save() {},
     memberNames: async () => new Map([['U1', '하나_별'], ['U2', '둘'], ['U5', '다섯']]), // U3 · U6 은 이름을 모른다(서버를 나감)
     lol: { lookup: lookup ?? (async x => ({ ok: true, png: Buffer.from('png'), text: 't', puuid: x.puuid, view: views[x.puuid] })) },
@@ -67,7 +67,11 @@ function open({ spin = Buffer.alloc(300_000), lookup, png = Buffer.from('png'), 
   assert.deepStrictEqual(idsOf(i.last).filter(id => !id.startsWith('record:vs:')), ['record:vs_pick', 'record:link'], '놀이터에는 돌아갈 전적 검색 카드가 없다');
   assert.deepStrictEqual(gamesOf(i.last), { lol: false, val: false, ow: false, er: false }, '고르기 전에는 게임을 못 누른다');
   i = await t.act('U1', '', { channelId: 'MAIN' });
-  assert.ok(idsOf(i.last).includes('record:lol:me') && !idsOf(i.last).includes('record:vs') && textOf(i.last).includes('전적 대결은 <#'), '다른 채널에서는 전적 검색만, 대결은 놀이터 안내');
+  assert.ok(idsOf(i.last).includes('record:lol:me') && !idsOf(i.last).includes('record:vs') && textOf(i.last).includes('전적 대결은 <#'), '다른 채널에서는 전적 검색만, 대결은 할 수 있는 곳 안내');
+  i = await t.act('U1', '', { channelId: 'CHAT' });
+  assert.ok(idsOf(i.last).includes('record:lol:me') && idsOf(i.last).includes('record:vs') && !textOf(i.last).includes('전적 대결은 <#'), '메인 채팅은 전적 검색 카드에 전적 대결 버튼');
+  i = await t.act('U1', 'record:vs', { channelId: 'CHAT' });
+  assert.ok(i.steps[0] === 'update' && textOf(i.last).includes('100 XP') && idsOf(i.last).includes('record:home'), '누르면 그 자리에서 대결 카드로 바뀌고 돌아갈 수 있다');
   i = await t.act('U1', '', { guildId: 'TEST' });
   assert.ok(idsOf(i.last).includes('record:lol:me') && idsOf(i.last).includes('record:vs'), '테스트 서버는 둘 다');
   i = await t.act('U1', 'record:vs', { guildId: 'TEST' });

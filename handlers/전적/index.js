@@ -1,6 +1,6 @@
 // 전적/index.js — /전적 명령의 상호작용: 나에게만 보이는 선택창([롤] [발로란트] [오버워치] [이터널 리턴] [메이플] [계정 연결]) → 채널에 공개되는 전적 이미지.
 // 본서버 공개 여부·쓸 수 있는 채널은 config.js 의 RECORD_SEARCH_TEST_ONLY · RECORD_SEARCH_CHANNEL_IDS 가 정한다. 외부 서비스는 createRecordHandlers 로 주입해서 테스트한다.
-// 놀이터에서는 /전적이 전적 대결 카드로 열린다(대결.js).
+// 놀이터에서는 /전적이 전적 대결 카드로 열리고, 메인 채팅에서는 선택창에 [전적 대결] 버튼이 붙는다(대결.js). 대결할 수 있는 채널은 RECORD_DUEL_CHANNEL_IDS.
 //
 // 게임마다 다른 것(이름·색·탭·닉네임 형식)은 아래 GAMES 표에 모아 두고, 흐름은 한 벌만 둔다. 게임을 더할 때는 표에 한 칸을 더한다.
 //
@@ -45,7 +45,7 @@ const { warmErRender } = require('./이리그림');
 const { warmOwRender } = require('./오버그림');
 const { warmMapleRender } = require('./메이플그림');
 const { card, payload, menu } = require('../공통/카드');
-const { RECORD_SEARCH_CHANNEL_IDS, PLAYGROUND_CHANNEL_ID, ADMIN_IDS } = require('../../config');
+const { RECORD_SEARCH_CHANNEL_IDS, RECORD_DUEL_CHANNEL_IDS, ADMIN_IDS } = require('../../config');
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const QUEUE_TABS = [['all', '전체'], ['solo', '솔랭'], ['flex', '자랭'], ['normal', '일반'], ['aram', '칼바람'], ['arena', '아레나']];
@@ -63,9 +63,10 @@ const OW_TAB_EMOJI = { all: () => EMOJI.overwatch, comp: () => '🏆', quick: ()
 // 안내 메시지는 전부 카드(제목·부제·본문·버튼)로 보낸다. ephemeral 이면 나에게만 보이고, 모달 응답처럼 이미 대기 중인 메시지를 고칠 때는 false.
 const info = ({ color = 'warn', header, sub, lines = [], rows, footer }, ephemeral = true) => payload(card({ color, header, sub, blocks: lines, rows, footer }), { ephemeral });
 const notReadyCard = () => info({ color: 'muted', header: '🚧 준비 중이에요', sub: '전적 검색', lines: ['전적 검색은 지금 테스트 서버에서만 쓸 수 있어요.'] });
+const DUEL_PLACES = `⚔️ 전적 대결은 ${RECORD_DUEL_CHANNEL_IDS.map(id => `<#${id}>`).join(' · ')}에서`;
 const wrongChannelCard = () => info({
   header: '📍 이 채널에서는 쓸 수 없어요', sub: '전적 검색',
-  lines: ['`/전적`은 아래 채널에서 쓸 수 있어요.', `${RECORD_SEARCH_CHANNEL_IDS.map(id => `<#${id}>`).join('\n')}\n🔊 음성채널 채팅방`, `⚔️ 전적 대결은 <#${PLAYGROUND_CHANNEL_ID}>에서 해요.`],
+  lines: ['`/전적`은 아래 채널에서 쓸 수 있어요.', `${RECORD_SEARCH_CHANNEL_IDS.map(id => `<#${id}>`).join('\n')}\n🔊 음성채널 채팅방`, `${DUEL_PLACES} 해요.`],
 });
 // 안내 카드의 문제 줄: 게임 이름(굵게)을 한 줄로 쓰고 줄을 바꿔 문구를 쓴다(긴 문구가 이름 옆에서 어색하게 꺾이지 않게)
 const problemLine = (label, message) => `**${label}**
@@ -205,7 +206,7 @@ function createRecordHandlers({
     return payload(card({
       color: note ? 'warn' : 'info', header: '🔍 전적 검색', sub: GAME_NAMES,
       blocks: [note ? `### ⚠️ 조회하지 못했어요\n${note}` : null, '### 🙋 내 전적', { rows: mine }, '### 👥 다른 사람 전적', { rows: [rowOf(pick), ...others] }],
-      footer: compareHere(i) ? undefined : `⚔️ 전적 대결은 <#${PLAYGROUND_CHANNEL_ID}>에서 할 수 있어요`,
+      footer: compareHere(i) ? undefined : `${DUEL_PLACES} 할 수 있어요`,
     }), { ephemeral });
   }
 
