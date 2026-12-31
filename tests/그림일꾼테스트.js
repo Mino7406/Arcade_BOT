@@ -37,8 +37,11 @@ const isPng = b => Buffer.isBuffer(b) && b.subarray(1, 4).toString() === 'PNG';
   // 그리는 동안 봇 스레드가 돌아간다
   let ticks = 0, last = performance.now(), worst = 0;
   const beat = setInterval(() => { const t = performance.now(); worst = Math.max(worst, t - last); last = t; ticks++; }, 5);
-  await Promise.all(Array.from({ length: 10 }, () => painter.paint('lol', view)));
+  const maps = require('../handlers/매치/맵'), spin = () => painter.paint('mapSpin', 'valorant', maps.reelPlan('valorant', 'ascent'));
+  const [gif] = await Promise.all([spin(), ...Array.from({ length: 10 }, () => painter.paint('lol', view))]);
   clearInterval(beat);
+  assert.strictEqual(gif.toString('latin1', 0, 6), 'GIF89a', '움직이는 그림도 일꾼이 그린다');
+  await assert.rejects(painter.paint('mapSpin', 'valorant', null), '움직이는 그림은 못 그리면 봇 스레드에서 다시 그리지 않고 오류를 돌려준다');
   assert.ok(ticks > 5 && worst < 100, `그리는 동안 봇이 멈추지 않아야 함(최대 ${worst.toFixed(0)}ms, ${ticks}번)`);
 
   // 일꾼이 그리다 오류를 내거나 죽으면 직접 그린다

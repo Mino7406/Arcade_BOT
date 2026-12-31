@@ -28,8 +28,11 @@ const MAP_POOLS = {
   ],
 };
 
-// 연출: 돌아가는 프레임 사이의 간격(ms). 합 약 6.2초 — 마지막(당첨 맵이 가운데)은 길게 멈춰 긴장감. 디스코드 수정 한도(5초에 5번)를 넘지 않게 프레임 5개 + 결과 1번, 뒤로 갈수록 느려진다. 이 뒤에 이름이 박힌 확정 프레임이 한 번 더 나온다.
-const SPIN_DELAYS_MS = [650, 800, 1000, 1250, 2500];
+// 연출 시간(ms): roll 흘러가다 멈출 때까지(그 끝의 settle 동안 제자리를 찾는다) · lock 당첨 맵에서 잠김 · show 결과 그림으로 넘어감. step: 장면 사이 간격
+// lossy: 비슷한 색을 갈음해 파일을 줄이는 정도(움짤.js)
+const SPIN = { roll: 4000, settle: 550, lock: 900, show: 650, step: 50, lossy: 3000 };
+const SPIN_MS = SPIN.roll + SPIN.lock + SPIN.show;
+const SHIFTS = [0, 0.24, 0.24, -0.62, -0.62]; // 멈추는 모양: 바로 · 지나쳤다 돌아오기 · 앞 카드에서 멈추는 척하다 넘어가기
 
 const ASSET_DIR = path.join(__dirname, '..', '..', 'assets', '맵');
 
@@ -46,9 +49,8 @@ const mapName = (game, key) => MAP_POOLS[game]?.find(x => x.key === key)?.name ?
 const mapImageFile = (game, key) => path.join(ASSET_DIR, game, `${key}.jpg`);
 const mapResultFile = (game, key) => path.join(ASSET_DIR, '결과', game, `${key}.jpg`);
 
-// 연출: 맵 카드가 슬롯처럼 옆으로 흘러가다 당첨 맵에서 멈춘다(handlers/매치/맵연출.js 가 프레임을 그림).
-// reelPlan: 카드 줄(strip: 맵 key 들, 이웃은 서로 다르고 당첨 맵은 stop 번째)과 프레임별 위치(offsets: 카드 몇 장째가 가운데인지 — 점점 느려져 마지막은 stop).
-const REEL_STOP = 12;
+// 연출 한 판: strip 흘려 보낼 카드 줄(맵 key 들. 이웃은 서로 다르고, 당첨 맵은 stop 번째에 한 번만) · shift 멈추는 모양. 그림은 handlers/매치/맵연출.js
+const REEL_STOP = 20;
 function reelPlan(game, finalKey, rnd = Math.random) {
   const pool = MAP_POOLS[game] ?? [];
   const strip = [];
@@ -57,9 +59,7 @@ function reelPlan(game, finalKey, rnd = Math.random) {
     const choices = pool.filter(x => x.key !== strip[k - 1] && x.key !== finalKey);
     strip.push(choices[Math.min(choices.length - 1, Math.floor(rnd() * choices.length))].key);
   }
-  const n = SPIN_DELAYS_MS.length;
-  const offsets = SPIN_DELAYS_MS.map((_, i) => (i === n - 1 ? REEL_STOP : REEL_STOP * (1 - (1 - (i + 1) / n) ** 2.2)));
-  return { strip, offsets };
+  return { strip, stop: REEL_STOP, shift: SHIFTS[Math.min(SHIFTS.length - 1, Math.floor(rnd() * SHIFTS.length))] };
 }
 
-module.exports = { MAP_POOLS, SPIN_DELAYS_MS, hasMapPool, pickMap, mapName, mapImageFile, mapResultFile, reelPlan, REEL_STOP };
+module.exports = { MAP_POOLS, SPIN, SPIN_MS, hasMapPool, pickMap, mapName, mapImageFile, mapResultFile, reelPlan, REEL_STOP };

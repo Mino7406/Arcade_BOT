@@ -592,8 +592,13 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     for (const k of ['input', 'balance', 'random', 'map']) assert(btn(`team:${k}:${id}`)?.disabled === true, `다시 그려도 ${k} 버튼은 비활성화 그대로여야 함`);
   });
 
-  await flow('맵 추첨: 주최자만 · 뽑을까요 확인 → 5프레임+확정 연출 · 5분 잠금 · 동시 클릭 · 수정 실패 · 팀을 다시 나눠도 유지', async () => {
+  await flow('맵 추첨: 주최자만 · 뽑을까요 확인 → 움직이는 그림 → 확정 · 5분 잠금 · 동시 클릭 · 수정 실패 · 팀을 다시 나눠도 유지', async () => {
     const mapMod = require(path.join(root, 'handlers/매치/맵.js'));
+    // 연출 그림은 그리는 데 몇 초 걸려서 여기서는 가짜로 바꾸고 몇 번 그렸는지만 센다(진짜 그림은 맵테스트.js)
+    const reel = require(path.join(root, 'handlers/매치/맵연출.js'));
+    const realSpin = reel.spin;
+    let drawn = 0;
+    reel.spin = (game, plan) => { drawn++; assert(plan.strip[plan.stop], '연출에 넘기는 카드 줄에 당첨 맵이 있어야 함'); return Buffer.from('GIF89a'); };
     const cardMod = require(path.join(root, 'handlers/공통/카드.js'));
     await naejeon.handleNaejeonModal(mkInteraction({ user: ADMIN, customId: 'naejeon:modal:valorant', fields: { title: '맵 내전', datetime: '내일 8시', players: '4', description: '' } }));
     await naejeon.handleNaejeonButton(mkInteraction({ user: ADMIN, customId: 'naejeon:publish', message: new FakeMsg(cardMod.notice('p'), channel) }));
@@ -622,6 +627,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     let askedFlags = 0; const askedReply = asked.reply.bind(asked); asked.reply = async (p) => { askedFlags = p.flags ?? 0; return askedReply(p); };
     await team.handleTeamButton(asked);
     const aj = replyJson(asked);
+    assert(drawn === 1, `확인 창이 뜨면 연출을 미리 한 번 그려야 함(${drawn}번)`);
     assert(aj.includes('맵을 추첨할까요') && aj.includes(`team:map_ok:${id}`) && aj.includes(`team:map_no:${id}`) && !m.board.map && (askedFlags & 64), '주최자에게 나만 보이는 "맵을 추첨할까요?" 확인 창이 떠야 함(아직 안 돎)');
 
     // 취소하면 확인 창이 지워지고 아무 일도 없다
@@ -634,14 +640,16 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     await team.handleTeamButton(sneaky);
     assert(!m.board.map && replyJson(sneaky).includes('주최자만'), '주최자가 아니면 확인 버튼도 소용없어야 함');
 
-    // 확인하면 카드에서 연출: 첫 수정은 헤더 맵 추첨 중, 마지막은 확정 이미지·이름·헤더(맵 추첨 완료)
+    // 확인하면 카드에서 연출: 첫 수정은 움직이는 그림(헤더 맵 추첨 중), 다음은 확정 이미지·이름·헤더(맵 추첨 완료)
+    await team.handleTeamButton(ask(ADMIN)); await team.handleTeamButton(ask(ADMIN));
+    assert(drawn === 2, `확인 창을 또 열어도 그려 둔 것을 써야 함(${drawn}번)`);
     const w1 = watch();
     const ok = okBtn();
     await team.handleTeamButton(ok);
     const picked = m.board.map;
     assert(picked && mapMod.MAP_POOLS.valorant.some(x => x.key === picked.key) && picked.game === 'valorant', '뽑은 결과가 board.map 에 저장돼야 함');
-    assert(w1.log.length === mapMod.SPIN_DELAYS_MS.length + 1, `카드는 ${mapMod.SPIN_DELAYS_MS.length + 1}번 고쳐져야 함(${w1.log.length})`);
-    assert(w1.log[0].includes('### 🔍 맵 추첨 중...') && w1.log[0].includes('map-1.png') && w1.log[4].includes('map-5.png'), '돌아가는 프레임은 map-1..5.png 이고 헤더가 맵 추첨 중이어야 함');
+    assert(w1.log.length === 2 && drawn === 2, `카드는 2번만 고치고(${w1.log.length}) 미리 그린 것을 써야 함(${drawn})`);
+    assert(w1.log[0].includes('### 🔍 맵 추첨 중...') && w1.log[0].includes('map-spin.gif') && !w1.log[0].includes(mapMod.mapName('valorant', picked.key)), '먼저 움직이는 그림을 올리고, 맵 이름은 아직 말하지 않아야 함');
     assert(w1.log.at(-1).includes('map-final.jpg') && w1.log.at(-1).includes('✔️ 맵 추첨 완료 - '), '마지막은 확정 이미지·헤더(맵 추첨 완료)');
     assert(ok.replyDeleted, '추첨을 누르면 확인 창은 바로 지워져야 함(따로 "돌리는 중" 안내 창을 두지 않음)');
     const lockedNow = findMapBtn(boardMsg().components);
@@ -666,7 +674,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     await team.refreshAllBoards(client);
     assert(!team.__mapUnlockTimers.has(id), '잠금이 이미 풀렸으면 타이머를 걸지 않아야 함');
 
-    // 연출 중에 또 누르면 안내만 + 연출 도중 카드가 다시 그려져도 현재 프레임이 유지됨
+    // 연출 중에 또 누르면 안내만 + 연출 도중 카드가 다시 그려져도 연출이 이어짐
     let hold = true; const waiters = [];
     team.__setMapSleep(() => (hold ? new Promise(r => waiters.push(r)) : Promise.resolve()));
     const first = team.handleTeamButton(okBtn());
@@ -680,7 +688,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     assert(replyJson(askDuring).includes('추첨하는 중') && !replyJson(askDuring).includes('team:map_ok:'), '연출 중 맵 추첨 버튼은 확인 창 없이 안내만');
     const midP = team.buildBoardPayload(m, id);
     const mid = JSON.stringify(midP.components);
-    assert(mid.includes('attachment://map-1.png') && !mid.includes('map-final.jpg') && mid.includes('### 🔍 맵 추첨 중...'), '연출 도중 카드를 다시 그려도 현재 프레임이 유지되고 헤더는 맵 추첨 중...');
+    assert(mid.includes('attachment://map-spin.gif') && midP.files?.length === 1 && !mid.includes('map-final.jpg') && mid.includes('### 🔍 맵 추첨 중...'), '연출 도중 카드를 다시 그려도 움직이는 그림이 그대로고 헤더는 맵 추첨 중...');
     const spinBtn = findMapBtn(midP.components);
     assert(spinBtn.disabled === true && spinBtn.label.includes('🔒'), '연출 중에는 버튼이 잠기고 🔒 라벨이어야 함');
     hold = false; waiters.forEach(r => r()); await first;
@@ -699,8 +707,28 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     unlock();
     const w2 = watch();
     await team.handleTeamButton(okBtn());
-    assert(w2.log.length === mapMod.SPIN_DELAYS_MS.length + 1, '실패 뒤에 다시 돌리면 처음부터 연출돼야 함');
+    assert(w2.log.length === 2 && w2.log[0].includes('map-spin.gif'), '실패 뒤에 다시 돌리면 처음부터 연출돼야 함');
     w2.restore();
+    unlock();
+
+    // 연출을 그리지 못하면 바로 결과를 보여 준다
+    reel.spin = () => { throw new Error('시험용 오류'); };
+    const w3 = watch();
+    await team.handleTeamButton(okBtn());
+    assert(w3.log.length === 1 && w3.log[0].includes('map-final.jpg') && w3.log[0].includes('✔️ 맵 추첨 완료 - '), '연출 그림이 없으면 연출 없이 결과만');
+    w3.restore();
+
+    // 그리는 데 오래 걸리면 "추첨 중" 글과 잠긴 버튼부터 보여 준다
+    unlock();
+    let finish; reel.spin = () => new Promise(r => { finish = () => r(Buffer.from('GIF89a')); });
+    const w4 = watch();
+    const slow = team.handleTeamButton(okBtn());
+    await new Promise(r => setTimeout(r, 600));
+    assert(w4.log.length === 1 && w4.log[0].includes('### 🔍 맵 추첨 중...') && !w4.log[0].includes('map-') && findMapBtn(boardMsg().components).disabled, '그리는 동안에는 글과 잠긴 버튼');
+    finish(); await slow;
+    assert(w4.log.length === 3 && w4.log[1].includes('map-spin.gif') && w4.log[2].includes('map-final.jpg'), '다 그리면 연출 → 확정');
+    w4.restore();
+    reel.spin = realSpin;
 
     // 팀을 다시 나눠도 맵은 그대로
     const keep = { ...m.board.map };

@@ -21,7 +21,7 @@ const near = (img, x, y, want) => {
 };
 
 (async () => {
-  for (const buf of [HALF, FULL]) {
+  for (const buf of [HALF, FULL, PROGRESSIVE]) { // 같은 그림을 세 가지로 적은 것
     const img = decodeJpg(buf);
     assert.deepStrictEqual([img.w, img.h, img.data.length], [40, 24, 40 * 24 * 4]);
     near(img, 4, 4, [220, 30, 40, 255]); near(img, 11, 20, [220, 30, 40, 255]);
@@ -29,7 +29,9 @@ const near = (img, x, y, want) => {
   }
   near(decodeJpg(GRAY), 8, 8, [120, 120, 120, 255]);
   // 읽을 줄 모르는 모양은 이상한 그림을 만들지 않고 오류를 낸다
-  assert.throws(() => decodeJpg(PROGRESSIVE), /JPG/);
+  const odd = Buffer.from(HALF);
+  odd[HALF.indexOf(Buffer.from([0xff, 0xc0])) + 1] = 0xc9; // 산술 부호화
+  assert.throws(() => decodeJpg(odd), /JPG/);
   assert.throws(() => decodeJpg(Buffer.from('not a jpg')), /JPG/);
 
   // 팔레트·흑백 PNG(디스코드 기본 프로필 그림이 팔레트다). lines: 필터 없는 줄들
@@ -66,7 +68,7 @@ const near = (img, x, y, want) => {
   assert.deepStrictEqual([jpg.w, jpg.h], [40, 40], '정사각형 칸에 담는다');
   const cut = decodePng(fs.readFileSync(await statics(encodePng(big, W, H)).urlIcon('val-art', 'jett', 'https://example.test/a.png', { size: 120 })));
   assert.deepStrictEqual([cut.w, cut.h], [120, 120]);
-  assert.strictEqual(await statics(PROGRESSIVE).urlIcon('lol-art', 'x', 'https://example.test/x.jpg', { size: 64 }), null);
+  assert.strictEqual(await statics(odd).urlIcon('lol-art', 'x', 'https://example.test/x.jpg', { size: 64 }), null);
   fs.rmSync(dir, { recursive: true });
   console.log('그림 읽기 테스트 통과');
 })();

@@ -3,7 +3,8 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const maps = require(path.join(__dirname, '..', 'handlers', '매치', '맵.js'));
-const { MAP_POOLS, hasMapPool, pickMap, mapName, mapImageFile, mapResultFile, SPIN_DELAYS_MS, spinFrames } = maps;
+const { MAP_POOLS, hasMapPool, pickMap, mapName, mapImageFile, mapResultFile, SPIN, SPIN_MS } = maps;
+const { readGif } = require('./움짤읽기.js');
 
 // 풀 크기·이름·이미지 파일
 assert.strictEqual(MAP_POOLS.valorant.length, 13, '발로란트는 13개');
@@ -39,21 +40,15 @@ assert.strictEqual(mapName('overwatch', 'esperanca'), '이스페란사');
 assert.strictEqual(mapName('overwatch', 'neon-junction'), '네온 교차로');
 assert.strictEqual(mapName('overwatch', 'nope'), '');
 
-// 연출 프레임
-assert.deepStrictEqual(SPIN_DELAYS_MS, [650, 800, 1000, 1250, 2500]);
-assert.strictEqual(SPIN_DELAYS_MS.reduce((a, b) => a + b, 0), 6200);
+// 연출에 흘려 보낼 카드 줄
 for (const game of ['valorant', 'overwatch']) {
   MAP_POOLS[game].forEach((x, idx) => {
     for (let t = 0; t < 3; t++) {
       let sd = idx * 7 + t + 1;
       const rnd = () => ((sd = (sd * 1103515245 + 12345) % 2147483648) / 2147483648);
-      const { strip, offsets } = maps.reelPlan(game, x.key, rnd);
-      assert.strictEqual(offsets.length, SPIN_DELAYS_MS.length, '프레임 수');
-      assert.strictEqual(strip[maps.REEL_STOP], x.key, '당첨 맵이 멈추는 자리에 있어야 함');
-      assert.strictEqual(offsets.at(-1), maps.REEL_STOP, '마지막 프레임은 당첨 맵이 가운데');
-      for (let i = 1; i < offsets.length; i++) assert.ok(offsets[i] > offsets[i - 1], '위치는 계속 앞으로');
-      const steps = offsets.map((o, i) => o - (offsets[i - 1] ?? 0));
-      for (let i = 1; i < steps.length; i++) assert.ok(steps[i] <= steps[i - 1] + 1e-9, '점점 느려져야 함');
+      const { strip, stop, shift } = maps.reelPlan(game, x.key, rnd);
+      assert.strictEqual(strip[stop], x.key, '당첨 맵이 멈추는 자리에 있어야 함');
+      assert.ok(strip.length > stop + 3 && Math.abs(shift) < 1, '멈춘 뒤에도 오른쪽 카드가 보이고, 멈추는 척은 카드 한 장 안쪽');
       for (let k = 1; k < strip.length; k++) assert.notStrictEqual(strip[k], strip[k - 1], '이웃 카드는 달라야 함');
       assert.ok(strip.every(k => MAP_POOLS[game].some(m => m.key === k)), '카드 key 가 풀 안에 있어야 함');
       assert.ok(strip.filter(k => k === x.key).length === 1, '당첨 맵은 줄에 한 번만');
@@ -61,15 +56,21 @@ for (const game of ['valorant', 'overwatch']) {
     assert.ok(fs.existsSync(path.join(__dirname, '..', 'assets', '맵', '카드', game, `${x.key}.png`)), `${game}/${x.key} 맵 카드 이미지가 없음`);
   });
 }
-// 프레임 그리기: 유효한 PNG(720x405)이고 위치마다 그림이 다르며 카드는 매번 다르게 섞인다
+// 연출 그림: 한 번만 도는 GIF 이고, 뽑을 때마다 카드가 다르게 섞이며, 이름이 박힌 결과 그림에서 멈춘다
 {
-  const reel = require('../handlers/매치/맵연출');
-  const a = maps.reelPlan('overwatch', 'busan'), b = maps.reelPlan('overwatch', 'busan');
-  const png = reel.frame('overwatch', a.strip, a.offsets[0]);
-  assert.deepStrictEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [720, 405], '프레임 크기');
-  assert.ok(!png.equals(reel.frame('overwatch', a.strip, a.offsets[3])), '위치가 다르면 그림도 달라야 함');
-  assert.ok(png.length < 2 * 1024 * 1024, '프레임이 2MB 를 넘음');
-  assert.ok(a.strip.join() !== b.strip.join(), '뽑을 때마다 카드 순서가 달라야 함(랜덤)');
+  const { decodeJpg } = require('../handlers/공통/jpg'), reel = require('../handlers/매치/맵연출');
+  assert.strictEqual(SPIN_MS, SPIN.roll + SPIN.lock + SPIN.show);
+  assert.ok(maps.reelPlan('overwatch', 'busan').strip.join() !== maps.reelPlan('overwatch', 'busan').strip.join(), '뽑을 때마다 카드 순서가 달라야 함(랜덤)');
+  for (const [game, key, shift] of [['overwatch', 'busan', 0], ['valorant', 'ascent', -0.62]]) {
+    const gif = reel.spin(game, { ...maps.reelPlan(game, key), shift }), { w, h, loops, frames } = readGif(gif);
+    assert.ok(!loops && gif.length < 4.5 * 1024 * 1024, `${game}: 한 번만 돌고 ${Math.round(gif.length / 1024)}KB`);
+    const length = frames.slice(0, -1).reduce((t, f) => t + f.ms, 0);
+    assert.ok(Math.abs(length - SPIN_MS) <= SPIN.step * 2, `${game}: 길이 ${length}ms`);
+    const want = decodeJpg(fs.readFileSync(mapResultFile(game, key))), last = frames.at(-1).rgb;
+    let off = 0;
+    for (let y = 4; y < h; y += 8) for (let x = 4; x < w; x += 8) { const a = (y * w + x) * 3, b = (Math.floor(y * want.h / h) * want.w + Math.floor(x * want.w / w)) * 4; off += Math.abs(last[a] - want.data[b]) + Math.abs(last[a + 1] - want.data[b + 1]) + Math.abs(last[a + 2] - want.data[b + 2]); }
+    assert.ok(off / (w * h / 64) / 3 < 14, `${game}: 마지막 장면은 결과 그림(평균 차이 ${(off / (w * h / 64) / 3).toFixed(1)})`);
+  }
 }
 // 이름이 박힌 결과 이미지(scripts/맵결과이미지.py 로 만든다): 모든 맵에 있고 400KB 이하
 for (const game of ['valorant', 'overwatch']) {

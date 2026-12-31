@@ -163,19 +163,21 @@ async function buildScreens() {
     const named = users(10);
     const histBoard = { data: base('lol'), participants: users(10), closed: true, board: { current: { how: 'balance', at: Date.now(), no: 3, teams: halves(users(10)) }, history: [2, 1].map(n => ({ at: Date.now() - n * 3600e3, no: n, how: n === 2 ? 'input' : 'balance', teams: halves(users(10)) })) } };
     add('내전 · 모집', '팀 설정 내전 내역(📜 버튼)', '카드는 짧게 두고 이전 팀표는 두 번째 줄의 📜 내전 내역 버튼으로 나만 보이는 창에 열어요', team.buildHistoryPayload(histBoard, '1'));
-    // 🗺️ 맵 추첨: 발로란트·오버워치 카드(결과·연출 중). 첨부는 jpg 라서 jpg 데이터 주소로 넣는다.
-    const jpg = p => ({ files: Object.fromEntries((p.files || []).map(f => [f.name, 'data:image/jpeg;base64,' + require('fs').readFileSync(f.attachment).toString('base64')])) });
+    // 🗺️ 맵 추첨: 발로란트·오버워치 카드(결과·연출 중). 첨부 그림(파일 또는 만든 그림)은 데이터 주소로 넣는다.
+    const pics = p => ({ files: Object.fromEntries((p.files || []).map(f => [f.name, `data:image/${f.name.endsWith('.gif') ? 'gif' : 'jpeg'};base64,` + (Buffer.isBuffer(f.attachment) ? f.attachment : fs.readFileSync(f.attachment)).toString('base64')])) });
     const mapBoard = (game, info, title, map) => ({ data: { ...base('lol'), game, gameInfo: info, title }, participants: named, closed: true, board: { current: { how: 'balance', at: Date.now(), no: 1, teams: halves(named) }, history: [], ...(map ? { map } : {}) } });
     const valBoard = mapBoard('valorant', GAMES.val, '발로란트 내전', { game: 'valorant', key: 'ascent', at: Date.now() - team.MAP_LOCK_MS - 60e3 });
     const owBoard = mapBoard('overwatch', owInfo, '오버워치 내전', { game: 'overwatch', key: 'grimsvotn', at: Date.now() });
     const valP = team.buildBoardPayload(valBoard, '1');
-    add('내전 · 모집', '팀 설정 카드(맵 추첨 결과 · 발로란트)', '윗줄 ✔️ 맵 추첨 완료 - **[맵 이름]** 아래에 이름이 알약 박스 위에 박힌 맵 이미지 · 뽑은 지 5분이 지나서 두 번째 줄의 🔍 맵 추첨가 눌려요', valP, jpg(valP));
+    add('내전 · 모집', '팀 설정 카드(맵 추첨 결과 · 발로란트)', '윗줄 ✔️ 맵 추첨 완료 - **[맵 이름]** 아래에 이름이 알약 박스 위에 박힌 맵 이미지 · 뽑은 지 5분이 지나서 두 번째 줄의 🔍 맵 추첨가 눌려요', valP, pics(valP));
     const owP = team.buildBoardPayload(owBoard, '1');
-    add('내전 · 모집', '팀 설정 카드(맵 추첨 결과 · 오버워치)', '오버워치는 호위·혼합·밀기·쟁탈·플래시포인트 전체 맵에서 같은 확률 · 방금 뽑아서 🔒 맵 추첨 버튼이 5분간 비활성화(회색)돼요', owP, jpg(owP));
-    team.__mapSpin.set('1', { key: 'busan', n: 3 });
+    add('내전 · 모집', '팀 설정 카드(맵 추첨 결과 · 오버워치)', '오버워치는 호위·혼합·밀기·쟁탈·플래시포인트 전체 맵에서 같은 확률 · 방금 뽑아서 🔒 맵 추첨 버튼이 5분간 비활성화(회색)돼요', owP, pics(owP));
+    // 움직이는 그림은 그리는 데 몇 초 걸려서, 그림으로 볼 때만 진짜로 그린다
+    const spinGif = require.main === module ? req('handlers/매치/맵연출.js').spin('overwatch', req('handlers/매치/맵.js').reelPlan('overwatch', 'busan')) : Buffer.from('GIF89a');
+    team.__mapSpin.set('1', { key: 'busan', gif: spinGif });
     const spinP = team.buildBoardPayload(mapBoard('overwatch', owInfo, '오버워치 내전', null), '1');
     team.__mapSpin.delete('1');
-    add('내전 · 모집', '팀 설정 카드(맵 뽑는 중)', '누르는 순간 헤더가 ### 🔍 맵 추첨 중... 이 되고 버튼이 잠겨요 · 이름 없는 맵 이미지가 5번 바뀌고 점점 느려져요(총 약 5초)', spinP, jpg(spinP));
+    add('내전 · 모집', '팀 설정 카드(맵 뽑는 중)', '누르는 순간 헤더가 ### 🔍 맵 추첨 중... 이 되고 버튼이 잠겨요 · 맵 카드가 슬롯처럼 흐르다 멈추는 움직이는 그림(약 6초) 다음에 결과가 나와요', spinP, pics(spinP));
     add('내전 · 모집', '팀 설정 카드(내역 버튼이 켜진 모습)', '내전 내역이 있으면 📜 내전 내역 (개수) 버튼이 두 번째 줄에 눌리게 보여요', team.buildBoardPayload(histBoard, '1'));
     add('내전 · 모집', '팀 설정 카드(롤 포지션)', '포지션을 저장한 사람이 있으면 5명 팀마다 탑~서포터를 맡기고 그 순서로 줄을 세움', team.buildBoardPayload({ data: base('lol'), participants: named, closed: true, board: { current: { how: 'balance', at: Date.now(), no: 2, teams: halves(named) }, history: [] } }, '1'));
     add('내전 · 모집', '팀 설정 카드(발로란트 역할)', '발로란트는 역할이 고정이 아니라 가능한 역할 2개(주·부)를 티어 앞에 나란히 보여 줌 · 안 정한 사람은 투명 아이콘으로 칸만 맞춤', team.buildBoardPayload({ data: { ...base('lol'), game: 'valorant', gameInfo: owInfo, title: '발로란트 내전' }, participants: named, closed: true, board: { current: { how: 'balance', at: Date.now(), no: 1, teams: halves(named) }, history: [] } }, '1'));

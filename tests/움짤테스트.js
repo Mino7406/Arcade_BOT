@@ -1,0 +1,38 @@
+// GIF 만들기 테스트: node tests/움짤테스트.js
+const assert = require('assert');
+const path = require('path');
+const { createGif, pickColors } = require(path.join(__dirname, '..', 'handlers', '공통', '움짤.js'));
+const { readGif } = require('./움짤읽기.js');
+
+let seed = 5;
+const rand = n => { seed = (seed * 48271) % 2147483647; return seed % n; };
+const scene = (w, h, paint) => { const b = Buffer.alloc(w * h * 3); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) b.set(paint(x, y), (y * w + x) * 3); return b; };
+const far = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i])); return m; };
+
+// 색이 적으면 한 칸도 틀리지 않는다. 사전이 여러 번 가득 차는 크기(잡음)와 한 색으로만 된 장면, 바뀐 곳이 조금뿐인 장면
+{
+  const inks = Array.from({ length: 200 }, (_, i) => [i % 8 * 32, (i >> 3) * 10, 255 - i]), W = 160, H = 120;
+  const noise = scene(W, H, () => inks[rand(200)]), flat = scene(W, H, () => inks[3]), dot = Buffer.from(flat);
+  dot.set(inks[90], (50 * W + 70) * 3); dot.set(inks[91], (52 * W + 75) * 3);
+  const g = createGif(W, H);
+  g.palette([noise, flat]);
+  for (const [s, ms] of [[noise, 40], [flat, 50], [dot, 60], [dot, 70], [noise, 40]]) g.add(s, ms);
+  const { w, h, loops, frames } = readGif(g.done());
+  assert.deepStrictEqual([w, h, loops, frames.length], [W, H, false, 4], '한 번만 재생하고, 똑같은 장면은 앞 장면을 늘린다');
+  [noise, flat, dot, noise].forEach((s, i) => assert.ok(far(frames[i].rgb, s) <= 4, `장면 ${i}`));
+  assert.deepStrictEqual(frames.map(f => f.ms), [40, 50, 130, 60000], '마지막 장면은 오래 붙잡는다');
+  assert.deepStrictEqual([frames[2].x, frames[2].y, frames[2].w, frames[2].h], [70, 50, 6, 3], '바뀐 곳만 담는다');
+}
+// 사진처럼 색이 많은 장면: 색을 골라 가까운 색으로 바꾸고, 중간에 색을 새로 골라도 이어진다. 갈음(lossy)하면 작아지되 크게 어긋나지 않는다
+{
+  const W = 200, H = 100, photo = k => scene(W, H, (x, y) => [(x + k) % 256, (y * 2 + rand(6)) % 256, (x * y / 90 + k) % 256]), dark = scene(W, H, (x, y) => [x / 8, y / 6, 20]);
+  const make = lossy => { seed = 9; const g = createGif(W, H, { lossy }); g.palette([photo(0), photo(60)]); for (let k = 0; k <= 60; k += 20) g.add(photo(k), 40); g.palette([dark]); g.add(dark, 40); return g.done(500); };
+  const plain = make(0), rough = make(2500), a = readGif(plain).frames, b = readGif(rough).frames;
+  assert.strictEqual(a.length, 5);
+  assert.ok(far(a[4].rgb, dark) <= 8 && far(b[4].rgb, dark) <= 30, '새로 고른 색으로 마지막 장면이 정확하다');
+  assert.ok(rough.length < plain.length * 0.85, `갈음하면 작아진다(${plain.length} → ${rough.length})`);
+  let sum = 0; for (let i = 0; i < a[1].rgb.length; i++) sum += Math.abs(a[1].rgb[i] - b[1].rgb[i]);
+  assert.ok(sum / a[1].rgb.length < 12, '갈음해도 평균 차이가 작다');
+}
+assert.ok(pickColors([scene(64, 64, (x, y) => [x * 4, y * 4, 0])]).length === 255 && pickColors([scene(4, 4, () => [1, 2, 3])]).length === 1);
+console.log('움짤 테스트 통과');
