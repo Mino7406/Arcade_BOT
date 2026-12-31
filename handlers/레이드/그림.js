@@ -1522,8 +1522,9 @@ const BAND_SAFE = { 모집: [[15, 60], [145, 240], [270, 480]], 전투: [[10, 80
 let rageGlitch = 0; // 분노 중인 오염 몬스터 전투 장면이면 턴 번호(>0) — corruptPost 를 heavy 로 부른다
 let skillCtx = null; // 이번 장면의 기술 연출 정보 { fx, mx, my, targets: [{x,y,w,h}] } (설계 좌표)
 const SKILL_FX = ['crash', 'overclock', 'deadeye', 'vuln', 'killnine', 'gateway'];
-async function render(scene, draw, monster = null) {
-  if (!load()) return null;
+// 장면 하나를 그림판(painter)에 그린다. 그렸으면 true.
+function paintScene(scene, draw, monster = null) {
+  if (!load()) return false;
   p = painter;
   activeRoles = rolesOfMonster(monster);
   const corrupt = isCorrupt(monster), alatTheme = isAlat(monster);
@@ -1537,14 +1538,15 @@ async function render(scene, draw, monster = null) {
     if (corrupt && skillCtx && SKILL_FX.includes(skillCtx.fx)) CORRUPT().skillGlitch(skillCtx, (skillCtx.fx.length * 977 + 13) >>> 0);
     if (corrupt) CORRUPT().corruptPost(scene, scene.length * 31 + 7 + (rageGlitch ? rageGlitch * 53 : 0), !!rageGlitch); // 분노는 턴마다 깨진 모양이 달라진다
     if (alatTheme && scene !== '모집' && !alatCalm) ALAT().alatPost(scene, alatThemeEl ?? 'none', !!alatThemeRage); // 속성이 없는 결과 화면은 무속성 테두리, 대기 로비(모집)는 테두리 효과 없음
-    return painter.png();
+    return true;
   } catch (err) {
     console.error(`레이드 ${scene} 그림 실패:`, err);
-    return null;
+    return false;
   } finally {
     if (corrupt || alatTheme) { Object.assign(C, savedC); RIBBON.pending.fill = savedRibbon; themeKey = ''; }
   }
 }
+async function render(...scene) { return paintScene(...scene) ? painter.png() : null; }
 
 // ── 장면별 그림 ────────────────────────────────────────────────
 // ── 알바트리온 전용 효과(블랙월처럼 화면 구성은 그대로 두고 효과만 얹는다): 포효 충격파 · 바람 · 후광 · 불씨 ──
@@ -1627,14 +1629,27 @@ function engraved(str, x, y, size, color, opt = {}) {
   text(str, x, y - 1, size, mixHex(color, '#ffffff', 0.35), opt);
   text(str, x, y + 1, size, color, opt);
 }
-function renderBattle(r) {
-  return render('전투', () => {
+// 움직이는 그림(턴연출.js)이 장면을 나눠 그릴 때만 쓰는 값. 평소 그림은 늘 빈 값이다.
+//  clean 고르는 중 표시(준비 리본·예고 상자)를 뺀다 · body: false 몬스터를 뺀다 · fx: false 기술 효과를 뺀다
+//  count 오른쪽에 보여 줄 피해 합계 · turn TURN 배지에 적을 턴 · tick 번개·불길의 모양(같은 값이면 같은 모양이라 장면끼리 겹쳐진다)
+let look = {};
+const holdTick = (n) => { if (look.tick !== undefined) energyTick = look.tick * 1000 + n; }; // 몸이나 효과를 빼고 그려도 나머지 모양이 달라지지 않게 층마다 맞춘다
+const renderBattle = (r) => render(...battleScene(r));
+// 전투 장면 하나를 RGB 버퍼로(PNG 로 묶지 않는다). 못 그리면 null
+function battleFrame(r, opts = {}) {
+  const keep = energyTick;
+  look = opts;
+  try { return paintScene(...battleScene(r)) ? Buffer.from(painter.buf) : null; } finally { look = {}; energyTick = keep; }
+}
+function battleScene(r) {
+  return ['전투', () => {
     const b = r.battle;
     const m = b.monster;
     const last = b.lastTurn;
     // 습격 착지 결과는 4단계(r.ambushStage): 0 충돌(연기가 헤더를 덮음, 아직 위장 몬스터 이름·HP) → 1 폭발이 잦아듦(헤더는 연기 속에서 흉성으로 바뀜) → 2 연기가 흩어짐 → 3 잔잔
     const ambushStage = r.showingResult && (last?.ambushLanded || last?.cometLanded) ? (r.ambushStage ?? 3) : -1;
     const smokeFrame = ambushStage === 0 && !!last?.ambushLanded; // 헤더가 아직 위장 몬스터 값인 단계(습격 착지만)
+    holdTick(0);
     background('battle', 120, 224);
     if (b.rage && isCorrupt(m)) rageGlitch = Math.max(1, b.turn | 0);
     // 속성은 턴 끝에 바뀌지만, 기술이 나간 결과 화면은 쓴 순간의 속성(prev)으로 그린다 — 전환은 다음 선택 화면에서 보여 준다
@@ -1644,11 +1659,12 @@ function renderBattle(r) {
     if (b.rage && !bodyGone) rageFx(m, W / 2, 196, 112, null, 'box'); // 분노: 바닥 불빛·불씨(몸이 없을 땐 둘 다 그리지 않는다)
 
     // 상단: TURN 배지 · 몬스터 이름(분노) · HP 바 (알바트리온은 전용 헤더)
-    if (isAlat(m)) ALAT().alatHeader(b, alatShownEl);
+    const shownTurn = look.turn ?? b.turn, withBody = look.body !== false;
+    if (isAlat(m)) ALAT().alatHeader({ ...b, turn: shownTurn }, alatShownEl);
     else {
     p.roundRect(30, 20, 118, 42, 10, '#2a2119');
     p.strokeRoundRect(30, 20, 118, 42, 10, 1.5, C.gold);
-    text(`TURN ${b.turn}`, 89, 41, 24, C.gold);
+    text(`TURN ${shownTurn}`, 89, 41, 24, C.gold);
     // 몬스터 이름은 정확히 가운데. 왼쪽 TURN 배지와 겹치지 않게 최대 폭을 둔다(분노 표시는 이름 오른쪽).
     const name = smokeFrame ? last.disguiseName : (b.rage ? m.rageName : m.name);
     const NAME_MAX = 420;
@@ -1671,7 +1687,8 @@ function renderBattle(r) {
     // 자세: 턴 결과 화면이면 방금 쓴 기술, 큰 한 방 직전 선택 화면이면 부푼 모습(charge), 아니면 평상시
     const usedMove = r.showingResult ? last?.monsterMoveKey : null;
     // 연출 종류(기술의 fx — 예전 저장 기록엔 없을 수 있어 기술 데이터에서 다시 구함)
-    const usedFx = usedMove ? (last.monsterFx || moveFx(usedMove, m.moves[usedMove])) : null;
+    const moveArt = usedMove ? (last.monsterFx || moveFx(usedMove, m.moves[usedMove])) : null;
+    const usedFx = look.fx === false ? null : moveArt;
     // 자세: 턴 결과면 방금 쓴 기술(불이 꺼진 턴은 어지러운 dizzy), 선택 화면이면 예고한 기술의 readyPose(연막이면 숨김),
     // 점화 카운트다운 중이면 lit, 아니면 평상시
     const poses = m.sprite?.poses ?? {};
@@ -1688,10 +1705,10 @@ function renderBattle(r) {
     const accentColor = m.sprite?.palette?.p || sporeColor; // 반점 색(독기·파편)
     // 박치기·짓누르기는 파티 쪽(아래)으로 몸을 내밀어 그린다
     const monsterY = 196 + (isAlat(m) ? 24 : 0) + ( // 알바트리온은 바닥띠 예고가 없어 몸이 위로 떠 보이므로 전체를 아래로 내린다
-usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx === 'icefall' ? 6 : 0);
+moveArt === 'attack' ? 10 : moveArt === 'smash' || moveArt === 'burst' || moveArt === 'icefall' ? 6 : 0);
     // 보호막(단단해지기 다음 턴): 외곽선을 금속빛으로 바꾸고 둘레에 반짝임 + HP 바 왼쪽에 방패 배지
     const shielded = isShielded(b);
-    if (shielded) {
+    if (shielded && withBody) {
       for (const [dx, dy] of [[-88, -40], [92, -30], [-96, 26], [100, 34], [0, -66]]) {
         p.line(W / 2 + dx - 7, monsterY + dy, W / 2 + dx + 7, monsterY + dy, 3, '#cfe8ff');
         p.line(W / 2 + dx, monsterY + dy - 7, W / 2 + dx, monsterY + dy + 7, 3, '#cfe8ff');
@@ -1701,7 +1718,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
     // 필살 혜성 낙하 준비 중(선택 화면): 몬스터는 하늘로 떠올라 보이지 않고, 칸 한가운데에 붉은 점만 떠 있다
     const skyDotNow = !r.showingResult && !isIntentHidden(b) && !!m.moves[b.intent]?.skyDot;
     const hideBody = dormantNow || skyDotNow; // 돌덩이·하늘로 솟은 점일 때는 몸 모양 분노 기운(붉은 덩어리)을 그리지 않는다
-    if (b.rage && !hideBody) { if (isAlat(m)) ALAT().alatRageAura(W / 2, monsterY); else rageFx(m, W / 2, monsterY, 112, pose, 'aura'); } // 알바트리온 분노는 전용 연출(윤곽선 대신 열기·불길·불씨)
+    if (b.rage && !hideBody && withBody) { if (isAlat(m)) ALAT().alatRageAura(W / 2, monsterY); else rageFx(m, W / 2, monsterY, 112, pose, 'aura'); } // 알바트리온 분노는 전용 연출(윤곽선 대신 열기·불길·불씨)
     const shaking = !usedMove && isWarnIntent(b); // 필살기·대폭발 예고 중(선택 화면)
     // 흉성(용뢰 테마): 착지한 턴의 결과 화면과 그다음 쉬는 턴(용뢰를 모으는 중)엔 용뢰가 빠진 돌덩이 모습
     if (!r.showingResult && b.intent === 'ambush') HEUNG().ambushSky(W / 2, monsterY); // 습격 예고: 하늘에서 내려오는 붉은 혜성
@@ -1723,7 +1740,8 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
     if (shiftNow) ALAT().alatShiftBack(W / 2, monsterY, shiftNow[0], shiftNow[1]);
     // 투명화(유령): 다음 턴 동안 몸을 흐리게(회색)
     let alatMouth = null, alatBody = null;
-    if (!skyDotNow) {
+    holdTick(100);
+    if (!skyDotNow && withBody) {
       const mv = b.alat ? ALAT().alatMotion(r.showingResult ? usedFx : null, b.intent === 'smash' && !r.showingResult, W / 2, monsterY, b.turn) : null; // 알바트리온: 기술마다 움직임(돌진·솟구침·젖힘·떨림)과 잔상
       const ex = { rage: b.rage, pose, outline: shielded ? '#cfe8ff' : null, gray: isPhased(b), dormant: dormantNow, element: alatShownEl };
       const bgSnap = b.alat && ALAT().ALAT_FX.includes(usedFx) ? Buffer.from(p.buf) : null; // 몸 픽셀을 알아내려고 몬스터를 그리기 전 화면을 기억해 둔다
@@ -1742,9 +1760,9 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
       }
     }
     if (r.showingResult && (last?.ambushLanded || last?.cometLanded)) HEUNG().ambushImpact(W / 2, monsterY, 'front');
-    if (shaking && !skyDotNow && !m.ui?.noShake && !isAlat(m)) shakeFx(m, W / 2, monsterY, 112, pose); // ui.noShake 몬스터(???)는 떨림 대신 준비 자세(readyPose)만
+    if (shaking && withBody && !skyDotNow && !m.ui?.noShake && !isAlat(m)) shakeFx(m, W / 2, monsterY, 112, pose); // ui.noShake 몬스터(???)는 떨림 대신 준비 자세(readyPose)만
     // 점화 카운트다운 중엔 어떤 자세·기술이든 도화선 끝에 불꽃 + 열기(sprite.fuseTip = [칸, 줄])
-    if (b.fuse && m.sprite?.fuseTip) {
+    if (b.fuse && withBody && m.sprite?.fuseTip) {
       const rowsNow = (pose && m.sprite.poses?.[pose]) || m.sprite.rows;
       const px = Math.floor((112 * (m.sprite.scale ?? 1)) / rowsNow.length);
       const [col, row] = m.sprite.fuseTip;
@@ -1753,7 +1771,8 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
       flame(tx + 1, ty - 4, 0.75, [['#4a1206', 1.25], ['#ff6a2c', 1], ['#ffe066', 0.6], ['#ffffff', 0.25]]);
       for (const [dx, dy] of [[-11, -10], [12, -14], [14, 4], [-10, 6]]) dot(tx + dx, ty + dy, 3, '#ffe066');
     }
-    if (b.rage && !m.ui?.noRageMark && !hideBody) rageFx(m, W / 2, monsterY, 112, pose, 'mark'); // ui.noRageMark 몬스터(???)는 붉은 핏줄 분노 마크를 그리지 않는다
+    if (b.rage && withBody && !m.ui?.noRageMark && !hideBody) rageFx(m, W / 2, monsterY, 112, pose, 'mark'); // ui.noRageMark 몬스터(???)는 붉은 핏줄 분노 마크를 그리지 않는다
+    holdTick(200);
     monsterFx(usedFx, W / 2, monsterY, fxColor, 'front', sporeColor, accentColor);
     if (escCharge0) ALAT().escCore(W / 2, monsterY, escEl(b.alat.element), 1); // 몸 한가운데에서 차오르는 핵
     if (shiftNow) ALAT().alatShiftFront(W / 2, monsterY, shiftNow[0], shiftNow[1]);
@@ -1776,7 +1795,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
     }
     const minionsShown = MINIONS().drawMinions(b, last, r.showingResult);
     // 몬스터 오른쪽: 이번 턴 받은 피해(빨강) · 재생 회복량(초록, 피해 아래). 결과 화면에서만.
-    const dealtNow = r.showingResult && !last?.ambushLanded ? last?.monsterDamage : 0; // 습격 착지 턴의 피해는 사라진 위장 몬스터에게 들어간 것이라 보여 주지 않는다
+    const dealtNow = look.count ?? (r.showingResult && !last?.ambushLanded ? last?.monsterDamage : 0); // 습격 착지 턴의 피해는 사라진 위장 몬스터에게 들어간 것이라 보여 주지 않는다
     // 점액 줄기(오른쪽 끝 약 W/2+190)와 오른쪽 위 '방어력 증가' 배지(y 186까지)를 피해 그 오른쪽 아래에,
     // 어두운 바탕을 깔아 연출 위에서도 읽히게 한다.
     const numbers = [];
@@ -1881,7 +1900,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
     // 다음 행동 예고 상자 — 왼쪽에 '다음 행동' 칩, 큰 공격(방어해야 할 때)은 빨간 상자 + 경고 삼각형.
     // 턴 결과 화면(3.5초)에서는 그리지 않는다 — 방금 쓴 기술(말풍선·연출)과 다음 예고(예: 필살기 경고)가 한 화면에 겹쳐
     // 두 기술을 같이 쓴 것처럼 보였다(사용자 지적). 다음 행동은 이어지는 선택 화면에서 보인다.
-    if (!r.showingResult && b.alat && isAlat(m)) {
+    if (look.clean) { /* 움직이는 그림에는 예고 상자를 넣지 않는다 */ } else if (!r.showingResult && b.alat && isAlat(m)) {
       ALAT().alatNextBox(b, telegraphText(b), isWarnIntent(b), b.intent === 'smash'); // 알바트리온 전용 상자(필살기는 억제 게이지 표시)
     } else if (!r.showingResult) {
       const move = m.moves[b.intent];
@@ -1919,7 +1938,8 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
         if (!role.hideName) text(role.name, x + w / 2, y + 172, 20, '#8a6a3a');
         return;
       }
-      const state = memberState(b, mem, r.showingResult);
+      let state = memberState(b, mem, r.showingResult);
+      if (look.clean && (state === 'ready' || state === 'pending')) state = 'result'; // 고르는 중 리본은 뺀다
       const down = state === 'down';
       // 리본: 결과 단계(턴 전환 3.5초)에는 띄우지 않는다 — 그림은 평소대로 두고 전환은 글자 제목이 알린다
       if (state !== 'result') {
@@ -1994,6 +2014,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
     }, (mem) => {
       const state = memberState(b, mem, r.showingResult);
       if (usedMove && !last?.escaton && last?.hits[mem.userId]) return { color: ALAT().ALAT_MOVE_COLOR[usedFx] || '#ff4a3a', width: 4 }; // 이번 턴에 맞은 카드(알바트리온 기술은 그 속성색)
+      if (look.clean && (state === 'ready' || state === 'pending')) return null;
       if (state === 'pending') return { color: isCorrupt(m) ? '#ff3a4a' : isAlat(m) ? '#f0a050' : '#ffb52e', width: 4 }; // 오염 테마는 붉은 테두리, 알바트리온은 보랏빛
       if (state === 'ready') return { color: '#3ecf6e', width: 2.5 };
       if (state === 'stunned') return { color: '#ffd23f', width: 2.5 };
@@ -2001,7 +2022,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
     });
     if (escSaved) { b.members.forEach((m, i) => { m.hp = escSaved.hp[i]; }); last.hits = escSaved.hits; }
     // 속성 상성 강조(선택 화면): 지금 속성을 억제하는 직업의 카드가 속성 색으로 맥동하고 '효과적!' 칩이 붙는다 — 이번 턴 누가 억제 게이지를 올리는지 한눈에 보이게
-    if (b.alat && !r.showingResult && !m.ui?.noCounterMark) {
+    if (b.alat && !r.showingResult && !look.clean && !m.ui?.noCounterMark) {
       const counterRole = monsterModule(b.monster.id, '기믹').COUNTER[b.alat.element], mem = counterRole && b.members.find(q => q.role === counterRole && q.hp > 0);
       if (mem) {
         const col = '#ff4fd0', x = 20 + activeRoles.indexOf(mem.role) * (CARD_W + CARD_GAP), cw = 124;
@@ -2027,7 +2048,7 @@ usedFx === 'attack' ? 10 : usedFx === 'smash' || usedFx === 'burst' || usedFx ==
     if (ambushStage >= 0) HEUNG().ambushFlash(ambushStage, W / 2, monsterY);
     if (r.showingResult && last?.escaton && b.alat) ALAT().escFlash(Math.min(3, r.escStage ?? 0), W / 2, monsterY, false, escEl(last.escaton.element), b.members.map(mm => [20 + activeRoles.indexOf(mm.role) * (CARD_W + CARD_GAP) + CARD_W / 2, CARD_Y + 70]));
     if (r.showingResult && last?.escaton && b.alat && (r.escStage ?? 0) >= 1) ALAT().escBanner(!!last.escaton.suppressed, escEl(last.escaton.element)); // 에스카톤 전용 스킬 띠(첫 장면은 타이틀 카드가 대신) // 에스카톤: 화면 전체 번쩍임과 다섯 속성 폭발(맨 위에 덮음) // 착지: 화면 전체 붉은 번쩍임과 폭발(맨 위에 덮음)
-  }, r.battle?.monster ?? r.monster);
+  }, r.battle?.monster ?? r.monster];
 }
 
 // ── 종료 화면 ──────────────────────────────────────────────────
@@ -2337,4 +2358,8 @@ const NO_MINIONS = { drawMinions: () => false };
 let minionsArt = null;
 function MINIONS() { if (minionsArt) return minionsArt; const make = findMonsterExport('연출', 'minions'); return make ? (minionsArt = make(MINIONS_SCOPE)) : NO_MINIONS; }
 
-module.exports = { renderRecruit, renderBattle, renderEnd, warmUp };
+module.exports = {
+  renderRecruit, renderBattle, renderEnd, warmUp,
+  battleFrame, // 움직이는 그림(턴연출.js)용 장면 한 장
+  kit: { W, H, SCALE: RENDER_SCALE, CARD: { y: CARD_Y, w: CARD_W, h: CARD_H, gap: CARD_GAP }, load, fonts: () => fonts, roleSprite, iconPx, banana: () => MINIONS().BANANA },
+};

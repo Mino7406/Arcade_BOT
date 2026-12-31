@@ -278,7 +278,8 @@ function heal(battle, member, amount) {
 // 'clear'(토벌) | 'wipe'(전멸) | null(계속).
 // battle.lastTurn에는 같은 내용을 그림용 데이터로 남긴다(카드 위 행동 말풍선·받은 피해 숫자 등):
 //   { turn, acts: { userId: { label, value, crit, heal, auto } }, hits: { userId: 피해 }, effects: { userId: 'slow'|'stun' },
-//     monsterDamage, monsterMove, monsterMoveKey, shielded(이번 턴 보호막으로 피해가 줄었는지) }
+//     monsterDamage, monsterMove, monsterMoveKey, shielded(이번 턴 보호막으로 피해가 줄었는지),
+//     steps: 파티원이 한 명 행동할 때마다의 모습, mid: 독·즉사까지 끝난 뒤(몬스터가 움직이기 직전) 파티원 HP — 움직이는 그림(턴연출.js)이 차례대로 보여 줄 때 쓴다 }
 // 위장 몬스터가 습격 전에 쓰러지려 하면 HP 1로 붙들고 곧바로 습격을 예고 없이 쓴다. 이미 가로챘으면(forced) 계속 붙든다. 가로챘으면 true.
 function interceptDisguiseDeath(battle, last, log) {
   const am = battle.ambush;
@@ -308,8 +309,9 @@ function landAmbush(battle, last, log) {
 
 function resolveTurn(battle, rng = Math.random) {
   const log = [];
-  const last = { turn: battle.turn, acts: {}, hits: {}, effects: {}, poison: {}, monsterDamage: 0, monsterMove: null, shielded: isShielded(battle) };
+  const last = { turn: battle.turn, acts: {}, hits: {}, effects: {}, poison: {}, monsterDamage: 0, monsterMove: null, shielded: isShielded(battle), steps: [] };
   battle.lastTurn = last;
+  const note = (m) => last.steps.push({ by: m.userId, act: last.acts[m.userId], hp: Math.max(0, battle.hp), members: battle.members.map(x => x.hp), minions: (battle.minions ?? []).map(x => x.hp), ...(battle.alat ? { gauge: battle.alat.gauge } : {}) });
   const ordered = (battle.roleOrder ?? ROLE_ORDER).map(r => battle.members.find(m => m.role === r)).filter(Boolean);
   const acting = ordered.filter(m => m.hp > 0);
   // 냉기(chill 블록이 있는 몬스터만): 행동하는 즉시 늘거나 줄고, 빙결은 아군 행동 뒤·몬스터 기술 뒤에 판정한다
@@ -366,6 +368,7 @@ function resolveTurn(battle, rng = Math.random) {
       m.guarding = false;
       last.acts[m.userId] = { label: m.stunStatus.name };
       log.push(`${role.emoji} **${m.name}** ${m.stunStatus.emoji}${m.stunStatus.name} 상태라 움직이지 못했다`);
+      note(m);
       continue;
     }
     const auto = !m.choice;
@@ -393,6 +396,7 @@ function resolveTurn(battle, rng = Math.random) {
       m.guarding = false;
       last.acts[m.userId] = { label: '헛손질', auto };
       log.push(`${role.emoji} **${m.name}** ${m.confuseStatus.emoji}${m.confuseStatus.name} 때문에 헛손질했다${tag}`);
+      note(m);
       continue;
     }
 
@@ -479,6 +483,7 @@ function resolveTurn(battle, rng = Math.random) {
     }
 
     if (battle.alat && (action === 'attack' || action === 'skill')) alatOf(battle.monster).addGauge(battle.alat, alatOf(battle.monster).gaugeGain(battle.alat, m.role, action)); // 상성 직업이 억제 게이지를 올린다
+    note(m);
     if (battle.hp <= 0 && interceptDisguiseDeath(battle, last, log)) continue; // 위장 몬스터가 먼저 쓰러져도 승리가 아니라 습격
     if (battle.hp <= 0) {
       battle.hp = 0;
@@ -526,6 +531,7 @@ function resolveTurn(battle, rng = Math.random) {
     else { log.push(`${m.doomStatus.emoji} **${m.name}** ${m.doomStatus.name} 판정을 넘겼다`); m.doomSurvivedTurn = battle.turn; }
     m.doomTurn = 0;
   }
+  last.mid = battle.members.map(x => x.hp);
   if (aliveMembers(battle).length === 0) {
     for (const m of battle.members) { m.choice = null; m.guarding = false; }
     log.push('☠️ 파티가 전멸했다…');
