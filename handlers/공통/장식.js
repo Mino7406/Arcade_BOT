@@ -1,4 +1,4 @@
-// 장식.js — 자랑용 그림(전적 대결 · 주간 결산)이 같이 쓰는 장식: 배경 그림, 빛과 그림자, 금속 테두리 카드, 동그란 사진, 메달, 왕관, 그림자 글자.
+// 장식.js — 전적 대결의 그림과 연출이 같이 쓰는 장식: 배경 그림, 빛과 그림자, 금속 테두리 카드, 동그란 사진, 왕관, 그림자 글자.
 // 크기는 전적 카드와 같은 1120×712(디스코드가 550×350 안으로 줄여 보여 준다). 좌표는 모두 설계 좌표다.
 const fs = require('fs');
 const path = require('path');
@@ -7,8 +7,8 @@ const { decodePng } = require('./png');
 
 const W = 1120, H = 712, SCALE = 0.8;
 const FONT_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
-const INK = { bg: '#0a0d14', text: '#ffffff', label: '#b4bdcf', dim: '#8892a6', gold: '#ffd873', up: '#86e6b0' };
-const METAL = { gold: '#e8b84a', silver: '#aeb9cc', bronze: '#c98352' };
+const INK = { bg: '#0a0d14', text: '#ffffff' };
+const METAL = { gold: '#e8b84a' };
 // 숫자에 입히는 위→아래 그러데이션
 const GOLD = ['#fff1c2', '#ffd76a', '#f0ab35'], WHITE = ['#ffffff', '#f3f6fc', '#c5cee0'];
 
@@ -106,11 +106,6 @@ function createDecor(p, fonts) {
   }
 
   // ── 빛 ──
-  // 네 갈래로 반짝이는 별
-  function sparkle(cx, cy, r, color) {
-    glow(cx - r * 0.2, cy - r * 0.2, r * 0.4, r * 0.4, r * 0.2, r * 1.3, color, 0.5);
-    p.poly(Array.from({ length: 8 }, (_, i) => { const a = i * Math.PI / 4, d = i % 2 ? r * 0.16 : r; return [cx + Math.sin(a) * d, cy - Math.cos(a) * d]; }).flat(), mix(color, '#ffffff', 0.55));
-  }
   // 양 끝이 사라지는 가로 띠. peak: 가장 진한 자리(0~1). h 를 2px 로 주면 줄이 된다
   function streak(x, y, w, h, color, alpha, peak = 0.5) {
     const out = [...rgb(color), 0], y0 = Math.round(y * p.s) / p.s, h0 = Math.max(1, Math.round(h * p.s)) / p.s; // 줄마다 굵기가 같게 픽셀에 맞춘다
@@ -132,10 +127,6 @@ function createDecor(p, fonts) {
     glow(cx - r, cy - r, 2 * r, 2 * r, r, 14, '#000000', 0.55, 3);
     grad([disc(cx, cy, r)], metal(color), (cx + cy) / 2 - r * 0.7, (cx + cy) / 2 + r * 0.7, true);
     grad([disc(cx, cy, r - ring)], [[0, face[0]], [1, face[1]]], cy - r, cy + r);
-  }
-  function medal(cx, cy, r, n, color) {
-    plate(cx, cy, r, color, [mix(color, '#ffffff', 0.25), mix(color, '#000000', 0.2)]);
-    text(n, cx, cy, { size: r * 1.15, color: '#20160a' });
   }
   // 동그란 사진. 사진이 없으면 이름 첫 글자
   function portrait(file, cx, cy, d, { letter, tint }) {
@@ -161,14 +152,7 @@ function createDecor(p, fonts) {
     glow(mid - 14, y - 12, 28, 18, 9, 26, '#ffcf5c', 0.5);
     crown(mid, y - 6, 27);
   }
-  // 어두운 유리 같은 판
-  function glass(x, y, w, h) {
-    glow(x, y, w, h, 22, 18, '#000000', 0.35, 6);
-    p.roundRect(x, y, w, h, 22, '#0b0e15', 0.62);
-    frame(x, y, w, h, 22, 1.5, [[0, '#ffffff', 0.28], [0.5, '#ffffff', 0.06], [1, '#ffffff', 0.18]]);
-  }
-
-  return { p, text, soft, width, fit, grad, glow, frame, picture, emblem, scene, sparkle, streak, crown, plate, medal, portrait, card, wear, glass };
+  return { p, text, soft, width, fit, grad, glow, frame, picture, emblem, scene, streak, crown, plate, portrait, card, wear };
 }
 
 // 그림판과 폰트를 쥔 도구 묶음. 한 벌만 만들어 여러 그림이 같이 쓴다
@@ -196,4 +180,4 @@ function decorRenderer(name, draw) {
   };
 }
 
-module.exports = { decorRenderer, decorTools, W, H, INK, METAL, GOLD, WHITE, mix, smooth };
+module.exports = { decorRenderer, decorTools, W, METAL, GOLD, WHITE, mix, smooth };

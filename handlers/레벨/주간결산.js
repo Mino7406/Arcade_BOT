@@ -1,13 +1,10 @@
-// 주간결산.js — 지난주 활동을 그림 한 장으로 만들어 월요일 낮(KST)에 놀이터에 올린다. 관리자는 /관리 → 주간 결산에서 이번 주를 미리 보고, 거기나 XP 관리에서 켜고 끈다.
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+// 주간결산.js — 지난주 활동을 카드 한 장으로 월요일 낮(KST)에 놀이터에 올린다. 관리자는 /관리 → 주간 결산에서 이번 주를 미리 보고, 거기나 XP 관리에서 켜고 끈다.
+const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, escapeMarkdown } = require('discord.js');
 const { LEVEL_UP_ANNOUNCE_CHANNEL_ID, isExcludedGuild } = require('../../config');
 const { card, payload } = require('../공통/카드');
+const { faceEmojis } = require('../공통/얼굴이모지');
 const { logSystem, logError } = require('../공통/로그');
 const { KST_OFFSET_MS } = require('../공통/시간');
-const { paint } = require('../공통/그림일꾼');
 const weekly = require('./주간기록');
 
 const { DAY_MS } = weekly;
@@ -18,88 +15,85 @@ const MIN_PEOPLE = 3;                     // 활동한 사람이 이보다 적�
 const MAX_TRIES = 3;
 const PHOTO_TIMEOUT_MS = 5000;
 
-const comma = n => Math.round(n).toLocaleString('en-US');
-const signed = n => `${n > 0 ? '+' : ''}${comma(n)}`;
-const hours = m => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`);
+const signed = n => `${n > 0 ? '+' : ''}${Math.round(n).toLocaleString('en-US')}`;
 const day = ms => { const d = new Date(ms + KST_OFFSET_MS); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`; };
-// 폰트에 없는 그림 글자는 네모로 나오므로 뺀다
-const NAME_MAX = 12; // 더 길면 줄인다(그대로 두면 칸에 맞추느라 글자가 너무 작아진다)
-const plainName = s => {
-  const name = [...String(s).replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{1F1E6}-\u{1F1FF}\u200d\ufe0f\u20e3]/gu, '').trim()];
-  return name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1).join('')}…` : name.join('') || '이름 없음';
-};
+// 긴 이름은 끝을 줄인다(한 줄이 휴대폰 폭을 넘지 않게). 한글은 1, 영문·숫자는 0.6칸으로 센다
+const NAME_WIDTH = 8, letters = new Intl.Segmenter('ko', { granularity: 'grapheme' });
+const widthOf = s => (/[\u1100-\uffff]/.test(s) ? 1 : 0.6);
+function shortName(s) {
+  const chars = [...letters.segment(String(s).trim())].map(x => x.segment);
+  if (chars.reduce((n, c) => n + widthOf(c), 0) <= NAME_WIDTH) return chars.join('') || '이름 없음';
+  let used = 1, end = 0; // 줄임표 한 칸
+  while ((used += widthOf(chars[end])) <= NAME_WIDTH) end++;
+  return `${chars.slice(0, end).join('').trimEnd()}…`;
+}
 
-// 부문 1위: [이름, 견주는 칸, 값 글자]
+// 부문 1위: [이모지, 이름, 견주는 칸, 값 글자]
 const AWARDS = [
-  ['통화방', 'voice', hours],
-  ['내전 · 모집', 'match', n => `${n}번 참여`],
-  ['미니게임', 'win', n => `${n}승`],
-  ['룰렛', 'roulette', n => `${signed(n)} XP`],
-  ['퀴즈', 'quiz', n => `${n}문제 정답`],
-  ['레이드', 'raid', n => `${n}번 토벌`],
+  ['🎙️', '통화왕', 'voice', m => (m >= 60 ? `${Math.floor(m / 60)}시간` : `${m}분`)],
+  ['⚔️', '내전왕', 'match', n => `${n}번`],
+  ['🎮', '게임왕', 'win', n => `${n}승`],
+  ['🎰', '룰렛왕', 'roulette', n => `${signed(n)} XP`],
+  ['❓', '퀴즈왕', 'quiz', n => `${n}문제`],
+  ['🐲', '토벌왕', 'raid', n => `${n}번`],
 ];
-const TOP = 3;
+const MEDALS = ['🥇', '🥈', '🥉'];
 
-// 한 주 기록 → 그림에 넣을 자료. names: Map<유저 ID, 이름>(없는 사람은 서버를 나간 것으로 보고 뺀다)
-// 사진(photo)은 비워 둔다. 그리기 직전에 draw 가 받아 채운다.
+// 한 주 기록 → 카드에 넣을 자료. names: Map<유저 ID, 이름>(없는 사람은 서버를 나간 것으로 보고 뺀다). 아무도 기록이 없는 부문은 빠진다.
 function buildWeeklyView({ week, since, users }, names, { end = weekly.weekStart(week) + 7 * DAY_MS - 1 } = {}) {
-  const rows = Object.entries(users).filter(([id]) => names.has(id)).map(([id, u]) => ({ id, name: plainName(names.get(id)), ...u }));
-  const top = rows.filter(r => r.xp > 0).sort((a, b) => b.xp - a.xp).slice(0, TOP);
+  const rows = Object.entries(users).filter(([id]) => names.has(id)).map(([id, u]) => ({ id, name: shortName(names.get(id)), ...u }));
+  const best = key => rows.filter(r => r[key] > 0).sort((a, b) => b[key] - a[key]);
   return {
     period: `${day(Math.max(since, weekly.weekStart(week)))} ~ ${day(end)}`,
     people: rows.length,
-    top: top.map(r => ({ id: r.id, name: r.name, photo: null, text: `${signed(r.xp)} XP`, up: r.levels > 0 ? `${r.levels}레벨 상승` : '' })),
-    awards: AWARDS.map(([label, key, text]) => {
-      const best = rows.filter(r => r[key] > 0).sort((a, b) => b[key] - a[key])[0];
-      return { label, id: best?.id ?? null, name: best?.name ?? null, photo: null, text: best ? text(best[key]) : '' };
-    }),
+    top: best('xp').slice(0, MEDALS.length).map(r => ({ id: r.id, name: r.name, text: `${signed(r.xp)} XP` })),
+    awards: AWARDS.flatMap(([icon, title, key, text]) => best(key).slice(0, 1).map(r => ({ icon, title, id: r.id, name: r.name, text: text(r[key]) }))),
   };
 }
 
-// ── 프로필 사진 ── 그림을 그리는 동안만 임시 폴더에 둔다. 못 받은 사람은 첫 글자로 나온다.
-const photoOpt = big => ({ extension: 'png', forceStatic: true, size: big ? 512 : 128 }); // 1·2·3위는 카드에 크게 들어간다
-async function download(url, file) {
+// ── 프로필 사진 ── 이름 앞에는 작은 이모지로, 1위는 오른쪽에 크게. 못 받은 사람은 사진 없이 나온다.
+async function download(url) {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS) });
-    if (!res.ok) return null;
-    await fs.promises.writeFile(file, Buffer.from(await res.arrayBuffer()));
-    return file;
+    return res.ok ? Buffer.from(await res.arrayBuffer()) : null;
   } catch {
     return null;
   }
 }
-// 사진을 채워 그림을 그린다(PNG Buffer | null)
-async function draw(guild, view) {
-  let dir = null;
+// → { faces: Map<유저 ID, 이모지 글자>, first: 1위 사진(PNG Buffer | null) }
+async function photosOf(guild, view) {
   try {
-    dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'arcade-weekly-')); // 폴더 이름이 매번 달라 지난번 사진이 캐시에서 나오지 않는다
-    const people = [...view.top, ...view.awards.filter(a => a.id)];
-    const members = people.length ? await guild.members.fetch({ user: [...new Set(people.map(p => p.id))] }).catch(() => null) : null;
-    const photos = new Map(await Promise.all([...(members ?? [])].map(async ([id, m]) => [id, m.displayAvatarURL ? await download(m.displayAvatarURL(photoOpt(view.top.some(t => t.id === id))), path.join(dir, `${id}.png`)) : null])));
-    for (const p of people) p.photo = photos.get(p.id) ?? null;
+    const ids = [...new Set([...view.top, ...view.awards].map(p => p.id))];
+    if (!ids.length) return {};
+    const members = await guild.members.fetch({ user: ids });
+    const url = (id, size) => members.get(id)?.displayAvatarURL({ extension: 'png', forceStatic: true, size });
+    const [first, ...people] = await Promise.all([
+      download(url(ids[0], 256)), // 순위가 앞이라 첫 사람이 1위다
+      ...ids.filter(id => members.has(id)).map(async id => ({ id, url: url(id, 128), png: await download(url(id, 128)) })),
+    ]);
+    return { first: view.top.length ? first : null, faces: await faceEmojis(guild.client, people) };
   } catch (err) {
-    console.error('주간 결산 사진 준비 실패(사진 없이 그림):', err);
-  }
-  try {
-    return await paint('weekly', view);
-  } finally {
-    if (dir) await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+    logError('주간 결산', '프로필 사진 준비 실패(사진 없이 나감)', err);
+    return {};
   }
 }
 
-// 그림을 못 만들었을 때 대신 올릴 글
-const textOf = v => [
-  v.top.map((r, i) => `**${i + 1}위** ${r.name} · ${r.text}`).join('\n') || '아직 기록이 없어요.',
-  v.awards.filter(a => a.name).map(a => `**${a.label}** ${a.name} · ${a.text}`).join('\n') || null,
-];
-function weeklyPayload(view, png, { header = '🏆 주간 결산', note, rows } = {}) {
+function weeklyPayload(view, { faces, first } = {}, { header = '🏆 주간 결산', note, rows } = {}) {
+  const who = (p, bold) => `${faces?.has(p.id) ? `${faces.get(p.id)} ` : ''}${bold ? `**${escapeMarkdown(p.name)}**` : escapeMarkdown(p.name)}`;
   return {
     ...payload(card({
       color: 'gold', header, sub: `${view.period} · ${view.people}명 참여`,
-      blocks: [note, ...(png ? [{ image: 'attachment://weekly.png', divider: true }] : textOf(view)), rows ? { rows } : null],
-      footer: rows ? undefined : '채팅 · 통화방 · 내전 · 모집 · 미니게임 · 퀴즈 · 레이드로 받은 XP를 모았어요',
+      blocks: [
+        note,
+        view.top.length
+          ? { text: view.top.map((p, i) => `${MEDALS[i]} ${who(p, true)}　${i ? p.text : `**${p.text}**`}`), thumb: first && 'attachment://first.png' }
+          : '아직 기록이 없어요. 채팅이나 게임으로 XP를 받으면 여기에 나와요.',
+        { text: view.awards.map(a => `${a.icon} **${a.title}**　${who(a)}　\`${a.text}\``) },
+        rows ? { rows } : null,
+      ],
+      footer: rows ? undefined : '매주 월요일, 지난주에 받은 XP로 정해요',
     }), { allowedMentions: { parse: [] } }),
-    files: png ? [new AttachmentBuilder(png, { name: 'weekly.png' })] : [],
+    files: first ? [new AttachmentBuilder(first, { name: 'first.png' })] : [],
   };
 }
 
@@ -128,7 +122,7 @@ async function postIfDue(client, now = Date.now()) {
     if (g.off || g.last?.week !== week || g.posted === week || (tries.get(week) ?? 0) >= MAX_TRIES) return false;
     const view = await viewOf(channel.guild, g.last);
     if (view.people < MIN_PEOPLE || !view.top.length) { g.posted = week; weekly.saveWeekly(); return false; }
-    await channel.send(weeklyPayload(view, await draw(channel.guild, view)));
+    await channel.send(weeklyPayload(view, await photosOf(channel.guild, view)));
     g.posted = week;
     weekly.saveWeekly(); // 바로 저장해 다시 켜져도 두 번 올리지 않게
     logSystem({ 유형: '주간 결산', 내용: `${view.period} 결산을 올림(${view.people}명)` });
@@ -151,9 +145,8 @@ function startWeeklyScheduler(client) {
 async function weeklyPanel(guild, now = Date.now()) {
   const g = weekly.guildWeek(guild.id, now);
   const view = await viewOf(guild, g, { end: now });
-  const png = await draw(guild, view);
   const button = (id, label, emoji, style) => new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(emoji).setStyle(style);
-  return weeklyPayload(view, png, {
+  return weeklyPayload(view, await photosOf(guild, view), {
     header: '🏆 주간 결산 미리보기',
     note: `${g.off ? '⏸️ **꺼져 있어요.** 기록은 계속 모아요.' : `▶️ **켜져 있어요.** 매주 월요일 낮 12시쯤 <#${LEVEL_UP_ANNOUNCE_CHANNEL_ID}>에 올려요.`}`,
     rows: [new ActionRowBuilder().addComponents(

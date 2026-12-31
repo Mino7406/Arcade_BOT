@@ -336,11 +336,10 @@ async function buildScreens() {
     const { weeklyPayload } = req('handlers/레벨/주간결산.js');
     const view = {
       period: '12월 28일 ~ 1월 3일', people: 43,
-      top: [['민호', '+1,840 XP', '2레벨 상승'], ['아케이드', '+1,510 XP', '1레벨 상승'], ['윤수', '+1,190 XP', '']].map(([name, text, up]) => ({ name, photo: null, text, up })),
-      awards: [['통화방', '아케이드', '21시간 40분'], ['내전 · 모집', '민호', '9번 참여'], ['미니게임', '별빛', '12승'], ['룰렛', '윤수', '+830 XP'], ['퀴즈', '호박고구마', '4문제 정답'], ['레이드', null, '']].map(([label, name, text]) => ({ label, name, photo: null, text })),
+      top: [['민호', '+1,840 XP'], ['아케이드', '+1,510 XP'], ['윤수', '+1,190 XP']].map(([name, text]) => ({ id: name, name, text })),
+      awards: [['🎙️', '통화왕', '아케이드', '21시간'], ['⚔️', '내전왕', '민호', '9번'], ['🎮', '게임왕', '별빛', '12승'], ['🎰', '룰렛왕', '윤수', '+830 XP'], ['❓', '퀴즈왕', '호박고구마', '4문제']].map(([icon, title, name, text]) => ({ icon, title, id: name, name, text })),
     };
-    const shot = weeklyPayload(view, req('handlers/레벨/주간그림.js').renderWeekly(view));
-    add('레벨 · 랭킹 · 퀴즈', '주간 결산', '매주 월요일 낮에 놀이터에 올라가요', shot, { files: png(shot.files) });
+    add('레벨 · 랭킹 · 퀴즈', '주간 결산', '매주 월요일 낮에 놀이터에 올라가요 · 실제로는 이름 앞과 순위 오른쪽에 프로필 사진이 붙어요', weeklyPayload(view));
   }
   add('관리 · 안내 패널', '/관리 → DB 관리', '저장 파일과 로그를 골라 JSON으로 받아요(소유자만)', req('handlers/관리/DB관리.js').buildDbPanel());
   add('관리 · 안내 패널', '/관리 → DB 관리 → 파일 올리기', '올린 파일을 바로 바꾸지 않고 먼저 확인해요', req('handlers/관리/DB관리.js').buildUploadPanel({

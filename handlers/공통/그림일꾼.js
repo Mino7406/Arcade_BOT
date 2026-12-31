@@ -1,4 +1,4 @@
-// 그림일꾼.js — 전적·레이드·주간 결산 그림과 맵 추첨·룰렛·레이드 턴·전적 대결 연출을 별도 스레드에서 그린다. 한 장에 0.1~0.3초(움직이는 그림은 몇 초)씩 걸리는 순수 계산이라,
+// 그림일꾼.js — 전적·레이드 그림과 맵 추첨·룰렛·레이드 턴·전적 대결 연출을 별도 스레드에서 그린다. 한 장에 0.1~0.3초(움직이는 그림은 몇 초)씩 걸리는 순수 계산이라,
 // 봇 스레드에서 그리면 그동안 다른 버튼·명령이 모두 멈춘다.
 //
 // 쓰는 법: const png = await paint('lol', view)
@@ -22,7 +22,6 @@ const PAINTERS = {
   maple: view => require('../전적/메이플그림').renderMaple(view),
   compare: view => require('../전적/비교그림').renderCompare(view),
   compareSpin: view => require('../전적/비교연출').spin(view),
-  weekly: view => require('../레벨/주간그림').renderWeekly(view),
   mapSpin: (game, plan) => require('../매치/맵연출').spin(game, plan),
   slotSpin: view => require('../게임/룰렛연출').spin(view),
   raidRecruit: raid('renderRecruit'),

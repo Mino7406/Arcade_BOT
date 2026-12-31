@@ -111,6 +111,7 @@ function toneOf(content) {
  * @param {Array<string|object|null>} [o.blocks]  본문 덩어리. 문자열 = 구분선 + 글,
  *                                   {text, noDivider:true} = 구분선 없이 이어 붙임, null = 건너뜀,
  *                                   {text, button} = 글 오른쪽에 버튼 하나가 붙는 줄(일시정지 같은 중요 버튼용),
+ *                                   {text, thumb} = 글 오른쪽에 그림(URL)이 붙는 줄. text 는 배열이면 한 줄씩 따로 놓는다(오른쪽에 버튼·그림이 있으면 3개까지),
  *                                   {rows} = 본문 중간에 들어가는 버튼 줄, {image} = 본문 중간에 들어가는 그림
  * @param {string} [o.image]         본문 아래 큰 그림 URL(attachment://파일명 가능)
  * @param {ButtonBuilder} [o.headerButton] 제목 줄 오른쪽에 붙는 버튼(공유하기 같은 부가 기능). thumb 과 같이 못 씀
@@ -172,13 +173,16 @@ function card(o = {}) {
       }
       continue;
     }
-    if (!spec.text) continue;
+    if (!spec.text || spec.text.length === 0) continue;
     if (!first && !spec.noDivider) container.addSeparatorComponents(divider());
     else if (!first && spec.noDivider) container.addSeparatorComponents(gap());
+    const texts = [].concat(spec.text).map(s => text(s));
     if (spec.button) {
-      container.addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(spec.text)).setButtonAccessory(spec.button));
+      container.addSectionComponents(new SectionBuilder().addTextDisplayComponents(...texts).setButtonAccessory(spec.button));
+    } else if (spec.thumb) {
+      container.addSectionComponents(new SectionBuilder().addTextDisplayComponents(...texts).setThumbnailAccessory(new ThumbnailBuilder().setURL(spec.thumb)));
     } else {
-      container.addTextDisplayComponents(text(spec.text));
+      container.addTextDisplayComponents(...texts);
     }
     first = false;
   }

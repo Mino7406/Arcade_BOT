@@ -70,22 +70,26 @@ function boxResize(data, w, h, outW, outH) {
   return out;
 }
 
+// size×size 아이콘의 동그라미 바깥을 투명하게 깎는다
+function circle(icon, size) {
+  const r = size / 2;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const d = Math.hypot(x + 0.5 - r, y + 0.5 - r);
+    icon[(y * size + x) * 4 + 3] *= Math.max(0, Math.min(1, r - d + 0.5));
+  }
+  return icon;
+}
+
 // 파일의 PNG 를 size×size 로 줄여 돌려준다. circle 이면 바깥을 투명하게 깎는다. 읽기 실패는 null.
-function loadIcon(file, size, { circle = false } = {}, maxBytes = CACHE_BYTES) {
-  const key = `${file}|${size}|${circle ? 1 : 0}`;
+function loadIcon(file, size, { circle: round = false } = {}, maxBytes = CACHE_BYTES) {
+  const key = `${file}|${size}|${round ? 1 : 0}`;
   const hit = cache.get(key);
   if (hit) { cache.delete(key); cache.set(key, hit); return hit; } // 방금 쓴 것으로 갱신
   let icon = null;
   try {
     const src = decodePng(fs.readFileSync(file));
     icon = boxResize(src.data, src.w, src.h, size, size);
-    if (circle) {
-      const r = size / 2;
-      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-        const d = Math.hypot(x + 0.5 - r, y + 0.5 - r);
-        icon[(y * size + x) * 4 + 3] *= Math.max(0, Math.min(1, r - d + 0.5));
-      }
-    }
+    if (round) circle(icon, size);
   } catch {
     icon = null;
   }
@@ -124,4 +128,4 @@ function drawIconFile(p, file, cx, cy, size, opts) {
 
 const iconCacheStats = () => ({ count: cache.size, bytes: cacheBytes });
 
-module.exports = { encodePng, boxResize, loadIcon, drawIcon, drawIconFile, iconCacheStats };
+module.exports = { encodePng, boxResize, circle, loadIcon, drawIcon, drawIconFile, iconCacheStats };

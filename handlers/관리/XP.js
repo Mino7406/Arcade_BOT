@@ -139,7 +139,7 @@ function buildManageView(notice, guildId) {
           .setStyle(st.newbieBoostEnabled ? ButtonStyle.Secondary : ButtonStyle.Primary),
       },
       {
-        text: `**주간 결산**　${weekly ? '🟢 ON' : '⚪ OFF'}\n-# 매주 월요일 낮 12시쯤 놀이터에 지난주 순위 그림을 올림 · 꺼도 기록은 계속 모음`,
+        text: `**주간 결산**　${weekly ? '🟢 ON' : '⚪ OFF'}\n-# 매주 월요일 낮 12시쯤 놀이터에 지난주 순위를 올림 · 꺼도 기록은 계속 모음`,
         button: new ButtonBuilder().setCustomId('xp:mng:weekly').setEmoji('🏆')
           .setLabel(weekly ? '끄기' : '켜기')
           .setStyle(weekly ? ButtonStyle.Secondary : ButtonStyle.Primary),
