@@ -5,13 +5,14 @@
 // 게임마다 다른 것(이름·색·탭·닉네임 형식)은 아래 GAMES 표에 모아 두고, 흐름은 한 벌만 둔다. 게임을 더할 때는 표에 한 칸을 더한다.
 //
 // customId 규칙(100자 이하):
-//   record:<lol|val|er|ow|maple>:<대상>   — 대상: me | u:<디스코드 유저 id> (none 은 멤버를 고르기 전의 회색 버튼)
+//   record:lol:<대상>   record:val:<대상>   record:er:<대상>   record:ow:<대상>   record:maple:<대상>   — 대상: me | u:<디스코드 유저 id> (none 은 멤버를 고르기 전의 회색 버튼)
 //   record:pick         — 다른 사람 전적의 멤버 선택 메뉴
+//   record:char:<닉네임> — 메이플 캐릭터가 여럿일 때 고르는 버튼
 //   record:link / record:link_modal — 계정 연결 모달 열기 / 제출
 //   record:find / record:find_modal — 닉네임으로 검색 모달 열기 / 제출
 //   record:vs… · record:duel… — 전적 대결(대결.js)
 //   record:home         — 처음 선택 카드로
-//   record:q:<lol|val|er|ow|maple>:<탭>:<조회 키> — 이미지의 탭. 조회 키는 롤 puuid, 발로란트·오버워치 이름#태그, 이터널 리턴·메이플 닉네임
+//   record:q:<lol|val|er|ow>:<탭>:<조회 키> — 이미지의 탭. 조회 키는 롤 puuid, 발로란트·오버워치 이름#태그, 이터널 리턴 닉네임
 const path = require('path');
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, UserSelectMenuBuilder, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, AttachmentBuilder, MessageFlags,
@@ -28,7 +29,7 @@ const { createErService, ER_TABS } = require('./이리');
 const { createErClient, ErError, erErrorMessage } = require('./이리API');
 const { createOwService, OW_TABS } = require('./오버');
 const { createOwClient, parseBattleTag, OwError, owErrorMessage } = require('./오버API');
-const { createMapleService, MAPLE_TABS } = require('./메이플');
+const { createMapleService } = require('./메이플');
 const { createMapleClient, MapleError, mapleErrorMessage } = require('./메이플API');
 const { fetchValorant } = require('./헨릭');
 const { recordEmoji, movingEmoji } = require('./이모지');
@@ -48,19 +49,17 @@ const { RECORD_SEARCH_CHANNEL_IDS, PLAYGROUND_CHANNEL_ID, ADMIN_IDS } = require(
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const QUEUE_TABS = [['all', '전체'], ['solo', '솔랭'], ['flex', '자랭'], ['normal', '일반'], ['aram', '칼바람'], ['arena', '아레나']];
-// 탭 버튼 줄 배치(한 줄 최대 5개): 롤은 랭크 / 모드 3+3, 발로란트는 4+3, 이터널 리턴은 모드 4 + 전용 화면 4, 오버워치는 한 줄, 메이플은 3+3
+// 탭 버튼 줄 배치(한 줄 최대 5개): 롤은 랭크 / 모드 3+3, 발로란트는 4+3, 이터널 리턴은 모드 4 + 전용 화면 4, 오버워치는 한 줄
 const QUEUE_ROWS = [['all', 'solo', 'flex'], ['normal', 'aram', 'arena']];
 const VAL_ROWS = [['all', 'comp', 'unrated', 'swift'], ['spike', 'tdm', 'dm']];
 const ER_ROWS = [['all', 'rank', 'normal', 'cobalt'], ['season', 'chars', 'duo', 'time']];
 const OW_ROWS = [['all', 'comp', 'quick', 'season']];
-const MAPLE_ROWS = [['home', 'gear', 'stat'], ['hexa', 'union', 'grow']];
 const VAL_TABS = [['all', '전체'], ['comp', '경쟁전'], ['unrated', '일반전'], ['swift', '신속 플레이'], ['spike', '스파이크 돌격'], ['tdm', '팀 데스매치'], ['dm', '데스매치']];
 // 탭 버튼 이모지: 발로란트는 게임 모드 로고(앱 이모지, 아직 준비 전이면 기본 이모지). 롤은 큐별 로고가 따로 없어 기본 이모지.
 const VAL_TAB_EMOJI = { all: () => EMOJI.valorant, comp: () => recordEmoji('val_rank') ?? '🏆', unrated: () => recordEmoji('val_standard') ?? '🎮', swift: () => recordEmoji('val_swift') ?? '⚡', spike: () => recordEmoji('val_spike') ?? '💣', tdm: () => recordEmoji('val_tdm') ?? '🔫', dm: () => recordEmoji('val_dm') ?? '🎯' };
 const QUEUE_TAB_EMOJI = { all: () => EMOJI.lol, solo: () => recordEmoji('lol_solo') ?? '👤', flex: () => recordEmoji('lol_flex') ?? '👥', arena: () => recordEmoji('lol_arena') ?? '⚔️', normal: () => recordEmoji('lol_rift') ?? '🎮', aram: () => recordEmoji('lol_aram') ?? '❄️' };
 const ER_TAB_EMOJI = { all: () => recordEmoji('er') ?? '🏝️', rank: () => '🏆', normal: () => '🎮', cobalt: () => '⚔️', season: () => '📈', chars: () => '🧪', duo: () => '🤝', time: () => '⏱️' };
 const OW_TAB_EMOJI = { all: () => EMOJI.overwatch, comp: () => '🏆', quick: () => '🎮', season: () => '📈' };
-const MAPLE_TAB_EMOJI = { home: () => '🍁', gear: () => '🗡️', stat: () => '💪', hexa: () => '🔮', union: () => '🧩', grow: () => '📈' };
 // 안내 메시지는 전부 카드(제목·부제·본문·버튼)로 보낸다. ephemeral 이면 나에게만 보이고, 모달 응답처럼 이미 대기 중인 메시지를 고칠 때는 false.
 const info = ({ color = 'warn', header, sub, lines = [], rows, footer }, ephemeral = true) => payload(card({ color, header, sub, blocks: lines, rows, footer }), { ephemeral });
 const notReadyCard = () => info({ color: 'muted', header: '🚧 준비 중이에요', sub: '전적 검색', lines: ['전적 검색은 지금 테스트 서버에서만 쓸 수 있어요.'] });
@@ -102,17 +101,18 @@ function parseErName(text) {
   const name = String(text ?? '').trim();
   return name && name.length <= ER_NAME_MAX && !name.includes('#') ? { name } : null;
 }
+// 메이플 캐릭터 닉네임: 빈칸과 기호가 없고 12자까지. 틀리면 null.
 const MAPLE_NAME_MAX = 12;
-// 메이플 캐릭터 이름: 빈칸과 기호가 없다(한글 6자, 영문·숫자 12자까지). 틀리면 null.
 function parseMapleName(text) {
   const name = String(text ?? '').trim();
-  return /^[\p{L}\p{N}]{1,12}$/u.test(name) ? { name } : null;
+  return /^[\p{L}\p{N}]+$/u.test(name) && name.length <= MAPLE_NAME_MAX ? { name } : null;
 }
 const riotIdText = a => `${a.name}#${a.tag}`;
 const riotInput = { nameLabel: 'Riot ID', placeholder: '이름#태그 (예: Mino#KR1)', max: 30, parse: parseRiotId, hint: '이름#태그 형식으로 적어 주세요. (예: Mino#KR1)', show: riotIdText };
 
 // 게임 표. id: 연결 정보·입력칸 이름, code: customId 에 쓰는 이름, tabs[0] 이 처음 보여 줄 탭.
 // tabKey: 탭 버튼에 담을 조회 키(결과 → 글자), fromKey: 그 글자로 다시 조회할 대상, linked: 확인된 계정에서 저장할 값.
+// rows 가 비었으면 탭이 없는 게임이다(잠글 버튼도 없어 자물쇠를 달지 않는다). noDuel 이면 전적 대결에 나오지 않는다.
 const GAMES = [
   { id: 'lol', code: 'lol', name: '롤', color: 0x3b82f6, style: ButtonStyle.Primary, emoji: () => EMOJI.lol, tabs: QUEUE_TABS, rows: QUEUE_ROWS, tabEmoji: QUEUE_TAB_EMOJI,
     ...riotInput, target: a => ({ name: a.name, tag: a.tag, puuid: a.puuid }), tabKey: res => res.puuid, fromKey: puuid => ({ puuid }), linked: a => ({ puuid: a.puuid, name: a.name, tag: a.tag }) },
@@ -124,10 +124,12 @@ const GAMES = [
   { id: 'er', code: 'er', name: '이터널 리턴', color: 0x2ea6e0, style: ButtonStyle.Secondary, emoji: () => recordEmoji('er') ?? { name: '🏝️' }, tabs: ER_TABS, rows: ER_ROWS, tabEmoji: ER_TAB_EMOJI,
     nameLabel: '닉네임', placeholder: '게임 안 닉네임 (#태그 없이)', max: ER_NAME_MAX, parse: parseErName, hint: '게임 안 닉네임만 #태그 없이 적어 주세요.', show: a => a.name,
     target: a => ({ name: a.name }), tabKey: res => res.id, fromKey: name => (name ? { name } : null), linked: a => ({ name: a.name }) },
-  { id: 'maple', code: 'maple', name: '메이플', color: 0xff8552, style: ButtonStyle.Secondary, emoji: () => ({ name: '🍁' }), tabs: MAPLE_TABS, rows: MAPLE_ROWS, tabEmoji: MAPLE_TAB_EMOJI,
-    nameLabel: '캐릭터 이름', placeholder: '게임 안 캐릭터 이름', max: MAPLE_NAME_MAX, parse: parseMapleName, hint: '게임 안 캐릭터 이름만 빈칸 없이 적어 주세요.', show: a => a.name,
+  { id: 'maple', code: 'maple', name: '메이플', color: 0xff8c00, style: ButtonStyle.Secondary, emoji: () => recordEmoji('maple') ?? { name: '🍁' }, tabs: [['all', '캐릭터']], rows: [], noDuel: true,
+    nameLabel: '캐릭터 닉네임', placeholder: '게임 안 캐릭터 닉네임', max: MAPLE_NAME_MAX, parse: parseMapleName, hint: '캐릭터 닉네임만 빈칸 없이 적어 주세요.', show: a => a.name,
     target: a => ({ name: a.name }), tabKey: res => res.id, fromKey: parseMapleName, linked: a => ({ name: a.name }) },
 ];
+const MAPLE = GAMES.find(g => g.id === 'maple');
+const GAME_NAMES = GAMES.map(g => g.name).join(' · ');
 const gameTag = game => { const e = game.emoji(); return e.id ? `<:${e.name}:${e.id}>` : e.name; }; // 게임 로고 이모지 글자
 const verifyErrorText = err => (err instanceof RiotError ? riotErrorMessage(err) : err instanceof ErError ? erErrorMessage(err) : err instanceof OwError ? owErrorMessage(err) : err instanceof MapleError ? mapleErrorMessage(err) : '확인하지 못했어요. 잠시 후 다시 해 주세요.');
 
@@ -148,7 +150,7 @@ function nameOnCard(i) {
 function resultPayload(res, game, row, requester, locked = true) {
   const rows = [].concat(row ?? []); // 탭 버튼 줄(여러 줄일 수 있다)
   if (!res.png) return payload(card({ color: game.color, blocks: [res.text], rows }));
-  return { ...payload(card({ color: game.color, top: requesterLine(requester), topButton: lockButton(locked), blocks: [{ image: 'attachment://record.png', divider: true }], footer: ZOOM_FOOTER, rows })), files: [new AttachmentBuilder(res.png, { name: 'record.png' })] };
+  return { ...payload(card({ color: game.color, top: requesterLine(requester), topButton: rows.length ? lockButton(locked) : undefined, blocks: [{ image: 'attachment://record.png', divider: true }], footer: ZOOM_FOOTER, rows })), files: [new AttachmentBuilder(res.png, { name: 'record.png' })] };
 }
 
 function createRecordHandlers({
@@ -158,7 +160,6 @@ function createRecordHandlers({
 }) {
   const services = { lol, valorant, er, ow, maple };
   const verifiers = { lol: verifyLol, valorant: verifyValorant, er: verifyEr, ow: verifyOw, maple: verifyMaple }; // 입력한 계정 → 확인된 계정(없으면 오류)
-  const games = GAMES.filter(g => services[g.id]); // 키가 없어 서비스를 만들지 않은 게임은 버튼·입력칸에 나오지 않는다
   const searchHere = i => canUseHere(i.guildId, i.channelId), compareHere = i => canCompareHere(i.guildId, i.channelId);
   const eitherHere = i => searchHere(i) || compareHere(i); // 계정 연결은 검색하는 곳과 대결하는 곳 어디서나 한다
   // 쓸 수 없는 곳이면 안내 카드, 쓸 수 있으면 null(서버 한정 → 채널 제한 순서)
@@ -185,22 +186,25 @@ function createRecordHandlers({
   // 닉네임만 저장하는 게임은 닉네임을 바꾸면 연결이 끊긴다. "다시 확인해 주세요"만으로는 알 수 없어 할 일을 알려 준다.
   const renamedMessage = own => (own ? '연결해 둔 닉네임을 찾을 수 없어요.\n닉네임을 바꿨다면 **계정 연결**로 다시 연결해 주세요.' : '이 멤버가 연결해 둔 닉네임을 찾을 수 없어요.\n닉네임을 바꿨을 수 있어요.');
   const compareFlow = createCompareFlow({
-    games, services, getLinked, memberNames, rules, compare, compareSpin, wait, announce, now, canSearchHere: searchHere,
+    games: GAMES.filter(g => !g.noDuel), services, getLinked, memberNames, rules, compare, compareSpin, wait, announce, now, canSearchHere: searchHere,
     parts: { gameTag, requesterLine, requesterOf, firstTab, renamedMessage, zoomFooter: ZOOM_FOOTER },
   });
 
   // 선택 카드 한 장: 구분선으로 "내 전적 / 다른 사람 전적"을 나눈다. pickedId 가 있으면 그 멤버용 버튼이 켜진다.
   function selectCard(i, pickedId, ephemeral, note) {
     const rowOf = (...items) => new ActionRowBuilder().addComponents(...items);
-    const mine = rowOf(...games.map(g => button(`record:${g.code}:me`, g.name, g.style).setEmoji(g.emoji())));
-    const link = rowOf(button('record:link', '계정 연결').setEmoji('🔗'), ...(compareHere(i) ? [button('record:vs', '전적 대결').setEmoji('⚔️')] : []));
+    // 게임 버튼 다섯 개는 한 줄에 다 안 들어가 넷에서 끊는다. 다섯째(메이플) 옆에 그 구역의 나머지 버튼을 붙인다
+    const gameRows = (key, off, ...more) => {
+      const all = GAMES.map(g => button(`record:${g.code}:${key}`, g.name, g.style).setEmoji(g.emoji()).setDisabled(off));
+      return [rowOf(...all.slice(0, 4)), rowOf(...all.slice(4), ...more)];
+    };
+    const mine = gameRows('me', false, button('record:link', '계정 연결').setEmoji('🔗'), ...(compareHere(i) ? [button('record:vs', '전적 대결').setEmoji('⚔️')] : []));
     const pick = new UserSelectMenuBuilder().setCustomId('record:pick').setPlaceholder('👤 멤버를 골라 주세요').setMinValues(1).setMaxValues(1);
     if (pickedId) pick.setDefaultUsers(pickedId);
-    const others = rowOf(...games.map(g => button(`record:${g.code}:${pickedId ? `u:${pickedId}` : 'none'}`, g.name, g.style).setEmoji(g.emoji()).setDisabled(!pickedId)));
-    const find = rowOf(button('record:find', '닉네임으로 검색').setEmoji('🔍'));
+    const others = gameRows(pickedId ? `u:${pickedId}` : 'none', !pickedId, button('record:find', '닉네임으로 검색').setEmoji('🔍'));
     return payload(card({
-      color: note ? 'warn' : 'info', header: '🔍 전적 검색', sub: games.map(g => g.name).join(' · '),
-      blocks: [note ? `### ⚠️ 조회하지 못했어요\n${note}` : null, '### 🙋 내 전적', { rows: [mine, link] }, '### 👥 다른 사람 전적', { rows: [rowOf(pick), others, find] }],
+      color: note ? 'warn' : 'info', header: '🔍 전적 검색', sub: GAME_NAMES,
+      blocks: [note ? `### ⚠️ 조회하지 못했어요\n${note}` : null, '### 🙋 내 전적', { rows: mine }, '### 👥 다른 사람 전적', { rows: [rowOf(pick), ...others] }],
       footer: compareHere(i) ? undefined : `⚔️ 전적 대결은 <#${PLAYGROUND_CHANNEL_ID}>에서 할 수 있어요`,
     }), { ephemeral });
   }
@@ -225,8 +229,7 @@ function createRecordHandlers({
     const ownerId = key.startsWith('u:') ? key.slice(2) : userId;
     const acc = getLinked(ownerId)?.[game.id];
     const own = key === 'me';
-    if (!acc) return { target: null, own, ownerId };
-    return { target: game.target(acc), own };
+    return { target: acc ? game.target(acc) : null, own, ownerId };
   }
 
   // 누른 선택 카드를 바로 이 카드로 바꿔서(버튼이 없어 중복으로 누를 수 없다) 조회하는 동안 기다리게 한다.
@@ -245,6 +248,25 @@ function createRecordHandlers({
     }
   }
 
+  // 한 사람의 메이플 캐릭터가 여럿일 때: 누구인지 그림으로 보여 주고 버튼으로 고른다(윤수봇과 같은 흐름)
+  async function characterCard(people, owner) {
+    const png = await maple.list(people, owner), rows = [];
+    for (let at = 0; at < people.length; at += 5) rows.push(new ActionRowBuilder().addComponents(people.slice(at, at + 5).map((p, i) => button(`record:char:${p.name}`, `${at + i + 1}. ${p.name}`, ButtonStyle.Primary))));
+    rows.push(new ActionRowBuilder().addComponents(button('record:home', '뒤로').setEmoji('⬅️')));
+    return {
+      ...payload(card({ color: MAPLE.color, header: `${gameTag(MAPLE)} ${escapeMarkdown(owner)} 메이플`, sub: '어떤 캐릭터를 볼까요?', blocks: [png && { image: 'attachment://characters.png' }], rows })),
+      ...(png && { files: [new AttachmentBuilder(png, { name: 'characters.png' })] }),
+    };
+  }
+
+  // "검색 중" 카드에서 전적을 조회해 채널에 올린다. 실패하면 선택 카드로 돌아와 다시 고를 수 있게 한다. missing: 닉네임이 없을 때의 안내
+  async function show(interaction, game, target, missing) {
+    const res = await services[game.id].lookup(target, firstTab(game));
+    const problem = res.kind === 'not_found' && missing ? missing : await upload(interaction, res, game, tabsFor(game, res));
+    if (problem) return interaction.editReply(selectCard(interaction, null, false, problem));
+    return interaction.deleteReply().catch(() => {}); // 이미지가 올라갔으니 선택 카드는 지운다
+  }
+
   async function handleRecordButton(interaction) {
     const parts = interaction.customId.split(':');
     const action = parts[1], vs = action === 'vs' || action === 'duel';
@@ -255,11 +277,15 @@ function createRecordHandlers({
     if (action === 'link' || action === 'find') {
       const [title, skip] = action === 'link' ? ['게임 계정 연결', '연결 안 함'] : ['닉네임으로 전적 검색', '조회 안 함'];
       return interaction.showModal(new ModalBuilder().setCustomId(`record:${action}_modal`).setTitle(title)
-        .addLabelComponents(games.map(g => new LabelBuilder().setLabel(`${g.name} ${g.nameLabel} (비워두면 ${skip})`).setTextInputComponent(
+        .addLabelComponents(GAMES.map(g => new LabelBuilder().setLabel(`${g.name} ${g.nameLabel} (비워두면 ${skip})`).setTextInputComponent(
           new TextInputBuilder().setCustomId(g.id).setStyle(TextInputStyle.Short).setPlaceholder(g.placeholder).setRequired(false).setMaxLength(g.max)))));
     }
 
     if (action === 'home') return interaction.update(selectCard(interaction, null, false));
+    if (action === 'char') {
+      await interaction.update(searchingCard(MAPLE));
+      return show(interaction, MAPLE, { name: parts[2] });
+    }
 
     // 🔒 잠금 버튼: 요청자와 관리자만 켜고 끌 수 있다(주인을 모르는 옛 메시지는 관리자만). 같은 카드의 버튼 모양만 바꾼다.
     if (action === 'lock') {
@@ -282,7 +308,7 @@ function createRecordHandlers({
         return interaction.reply(info({ header: '🙅 요청자만 조작할 수 있어요', sub: '전적 검색', lines: [`이 전적은 <@${owner}>님이 요청했어요.`, '내 전적은 `/전적`으로 직접 조회해 보세요.'] }));
       }
       // 이미지의 탭 버튼: 누르는 즉시 눌린 탭을 표시하고, 새 이미지가 준비되면 같은 메시지를 교체한다
-      const game = games.find(g => g.code === parts[2]);
+      const game = GAMES.find(g => g.code === parts[2]);
       const tab = parts[3], key = parts.slice(4).join(':'); // 닉네임에 : 가 들어 있을 수 있다
       const target = game?.fromKey(key);
       const failed = message => info({ color: 'err', header: '❌ 전적을 불러오지 못했어요', sub: `${game?.name ?? ''} 전적`.trim(), lines: [message] });
@@ -296,7 +322,7 @@ function createRecordHandlers({
       return interaction.editReply(resultPayload(res, game, tabRow(game, game.tabKey(res) ?? key, tab), requester, locked)); // 첨부를 비우고 새 그림으로 바꾼다
     }
 
-    const game = games.find(g => g.code === action);
+    const game = GAMES.find(g => g.code === action);
     if (game) {
       const { name } = game;
       const { target, own, ownerId } = resolveTarget(parts.slice(2).join(':'), interaction.user.id, game);
@@ -306,15 +332,14 @@ function createRecordHandlers({
           : info({ header: '🙅 연결된 계정이 없어요', sub: `${name} 전적`, lines: [`<@${ownerId}>님은 아직 **${name}** 계정을 연결하지 않았어요.`, '닉네임을 알고 있다면 직접 찾아볼 수 있어요.'], rows: [new ActionRowBuilder().addComponents(button('record:find', '닉네임으로 검색').setEmoji('🔍'))] }));
       }
       await interaction.update(searchingCard(game));
-      const res = await services[game.id].lookup(target, firstTab(game));
-      const problem = res.kind === 'not_found' ? renamedMessage(own) : await upload(interaction, res, game, tabsFor(game, res));
-      if (problem) return interaction.editReply(selectCard(interaction, null, false, problem)); // 선택 카드로 돌아와 다시 고를 수 있게
-      return interaction.deleteReply().catch(() => {}); // 이미지가 올라갔으니 선택 카드는 지운다
+      const people = await services[game.id].people?.(target.name) ?? [];
+      if (people.length > 1) return interaction.editReply(await characterCard(people, (await memberNames(interaction.guild, [ownerId])).get(ownerId) ?? '내'));
+      return show(interaction, game, target, renamedMessage(own));
     }
   }
 
   // 모달에 적은 것 중 채운 칸만: [{ game, id }] (형식이 틀리면 id 가 null)
-  const readInputs = interaction => games.map(game => ({ game, text: interaction.fields.getTextInputValue(game.id).trim() })).filter(x => x.text).map(({ game, text }) => ({ game, id: game.parse(text) }));
+  const readInputs = interaction => GAMES.map(game => ({ game, text: interaction.fields.getTextInputValue(game.id).trim() })).filter(x => x.text).map(({ game, text }) => ({ game, id: game.parse(text) }));
   const hintLines = inputs => inputs.filter(x => !x.id).map(x => problemLine(x.game.name, x.game.hint));
 
   // 닉네임으로 검색 모달 제출: 채운 게임의 전적을 이름으로 조회해 채널에 올린다(연결 불필요).
@@ -389,9 +414,8 @@ function getLive() {
   const er = createErService({ client: erApi, statics, fetchJson, render: view => painter.paint('er', view) });
   // 오버워치는 약속된 한도가 없는 주소라 넉넉히 띄워 부른다(1초 4회).
   const ow = createOwService({ client: createOwClient({ limiter: createLimiter({ perSecond: 4, perWindow: 120 }) }), statics, fetchJson, render: view => painter.paint('ow', view) });
-  // 메이플은 넥슨 키가 있을 때만 쓴다. 개발용 키의 한도가 1초 5회라 거기에 맞춘다.
-  const nexonKey = process.env.NEXON_API_KEY;
-  const maple = nexonKey ? createMapleService({ client: createMapleClient({ key: nexonKey, limiter: createLimiter({ perSecond: 5, perWindow: 600 }) }), statics, render: view => painter.paint('maple', view) }) : null;
+  // 메이플: 넥슨 개발용 키는 1초 5회까지다. 키가 없으면 공식 랭킹에 나온 것만 보여 준다.
+  const maple = createMapleService({ client: createMapleClient({ key: process.env.NEXON_API_KEY ?? '', limiter: createLimiter({ perSecond: 5, perWindow: 600 }) }), statics, render: view => painter.paint('maple', view) });
   const rules = createDuelRules({ xp: levels, linkProblem: accounts.linkProblem });
   live = {
     store, owners, rules, lol, valorant, er, ow, maple,
@@ -399,10 +423,10 @@ function getLive() {
       owners, rules, announce: levels.announceLevelUp,
       canUse: accounts.canUseRecordSearch, canUseHere: accounts.canUseRecordChannel, canCompareHere: accounts.canCompareHere, getLinked: accounts.getLinked, setLinked: accounts.setLinked, save: accounts.saveRecordAccounts,
       lol, valorant, er, ow, maple,
-      verifyMaple: maple?.verify,
       verifyLol: lol.verify,
       verifyEr: er.verify,
       verifyOw: ow.verify,
+      verifyMaple: maple.verify,
       verifyValorant: async (name, tag) => { await fetchValorant({ name, tag, key: henrikKey }); return { name, tag }; },
     }),
   };
@@ -429,7 +453,7 @@ function warmUpRecordSearch() {
   const next = () => {
     const step = steps.shift();
     if (!step) {
-      Promise.allSettled([getLive().lol.warm(), getLive().valorant.warm(), getLive().er.warm(), getLive().ow.warm(), getLive().maple?.warm()]).then(() => console.warn(`🎨 전적 그림·정적 데이터 미리 데우기 완료 — ${Date.now() - startedAt}ms`));
+      Promise.allSettled([getLive().lol.warm(), getLive().valorant.warm(), getLive().er.warm(), getLive().ow.warm(), getLive().maple.warm()]).then(() => console.warn(`🎨 전적 그림·정적 데이터 미리 데우기 완료 — ${Date.now() - startedAt}ms`));
       return;
     }
     try { step(); } catch (err) { console.error('전적 그림 미리 데우기 실패(첫 조회가 조금 느릴 수 있음):', err); }

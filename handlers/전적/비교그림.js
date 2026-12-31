@@ -29,14 +29,14 @@ const cardX = i => (i ? W - EDGE - CARD_W : EDGE);
 
 // ── 조각 ── 움직이는 그림(비교연출.js)이 같은 조각을 하나씩 보여 준다
 function drawCard(d, s, i, first) {
-  const { text, soft, fit } = d, x = cardX(i), mid = x + CARD_W / 2, base = CARD_Y + CARD_H, name = base - (s.emblem ? 142 : 104), { fade, focus, ...art } = s.hero.opt; // 엠블럼이 없는 게임은 이름을 그만큼 내려 쓴다
+  const { text, soft, fit } = d, x = cardX(i), mid = x + CARD_W / 2, base = CARD_Y + CARD_H, { fade, focus, ...art } = s.hero.opt;
   d.card(x, CARD_Y, CARD_W, CARD_H, {
     file: s.file, tint: s.tint, color: s.metal, first, letter: [...s.name][0],
     art: { ...art, focus: FOCUS[focus] ?? focus, veil: fade && (t => 1 - smooth((t - fade[0]) / (fade[1] - fade[0]))) },
   });
-  soft(fit(s.name, CARD_W - 40, 30), mid, name, { size: 48, color: WHITE, maxWidth: CARD_W - 40 });
-  d.streak(mid - 110, name + 31, 220, 2, mix(first ? METAL.gold : s.metal, '#ffffff', 0.3), 0.8);
-  text(s.tier, mid, name + 56, { size: 30, color: mix(s.metal, '#ffffff', 0.35), maxWidth: CARD_W - 40 });
+  soft(fit(s.name, CARD_W - 40, 30), mid, base - 142, { size: 48, color: WHITE, maxWidth: CARD_W - 40 });
+  d.streak(mid - 110, base - 111, 220, 2, mix(first ? METAL.gold : s.metal, '#ffffff', 0.3), 0.8);
+  text(s.tier, mid, base - 86, { size: 30, color: mix(s.metal, '#ffffff', 0.35), maxWidth: CARD_W - 40 });
   if (!s.emblem) return;
   if (s.circle) d.portrait(s.emblem, mid, base - 10, 78, {});
   else { d.plate(mid, base - 8, 40, first ? METAL.gold : s.metal, ['#262e40', '#0b0e15']); d.emblem(s.emblem, mid, base - 8, 84); }

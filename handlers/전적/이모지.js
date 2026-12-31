@@ -1,4 +1,4 @@
-// 이모지.js — 전적 버튼·탭에 붙는 앱 이모지(발로란트·롤 모드 로고, 이터널 리턴 로고).
+// 이모지.js — 전적 버튼·탭에 붙는 앱 이모지(발로란트·롤 모드 로고, 이터널 리턴·메이플 로고).
 // 그림은 assets/이모지/rec_*.png (valorant-api.com 의 게임 모드·티어 아이콘을 128px 로 줄인 것).
 // 봇이 켜질 때 ensureRecordEmojis 로 없는 것만 앱 이모지로 등록하고, 준비되기 전이나 실패하면 호출부가 기본 이모지를 쓴다.
 // 이터널 리턴 로고만은 등록된 번호를 적어 두어, 준비되기 전이나 목록을 못 읽었을 때도 그 로고가 나온다.
@@ -12,8 +12,9 @@ const DIR = path.join(__dirname, '..', '..', 'assets', '이모지');
 // lol_arena 아레나
 // lol_solo 솔랭(랭크 엠블럼 하나) · lol_flex 자랭(엠블럼 둘이 겹침)
 // er 이터널 리턴 로고(윤수봇 앱 이모지와 같은 그림)
+// maple 메이플(주황버섯)
 // loading 찾는 중에 움직이는 모래시계(GIF) · dots 글자 끝에서 통통 튀는 점 세 개(GIF)
-const EMOJI_FILES = ['er', 'val_rank', 'val_standard', 'val_swift', 'val_spike', 'lol_rift', 'lol_aram', 'val_tdm', 'val_dm', 'lol_arena', 'lol_solo', 'lol_flex', 'loading', 'dots'];
+const EMOJI_FILES = ['er', 'maple', 'val_rank', 'val_standard', 'val_swift', 'val_spike', 'lol_rift', 'lol_aram', 'val_tdm', 'val_dm', 'lol_arena', 'lol_solo', 'lol_flex', 'loading', 'dots'];
 const GIFS = ['loading', 'dots'];
 const emojiFile = key => path.join(DIR, `rec_${key}.${GIFS.includes(key) ? 'gif' : 'png'}`);
 

@@ -54,9 +54,9 @@ function loadFont(filePath) {
 const hasGlyph = (font, ch) => font.charToGlyphIndex(ch) > 0;
 
 // 이모지는 폰트에 없어 네모로 나오므로 빼고, 폰트에 없는 글자는 대체 폰트(font.fallback — 예: 그리스 문자용 DejaVu Sans)에
-// 있으면 그대로 두고, 거기에도 없으면 '?'로 바꾼다.
-function cleanText(font, s) {
-  const stripped = String(s).replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/ {2,}/g, ' ').trim();
+// 있으면 그대로 두고, 거기에도 없으면 '?'로 바꾼다. symbols: 이모지로 치는 글자라도 폰트에 있으면(★ 등) 남긴다.
+function cleanText(font, s, symbols) {
+  const stripped = String(s).replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, ch => (symbols && hasGlyph(font, ch) ? ch : '')).replace(/ {2,}/g, ' ').trim();
   let out = '';
   for (const ch of stripped) out += (ch === ' ' || hasGlyph(font, ch) || (font.fallback && hasGlyph(font.fallback, ch))) ? ch : '?';
   return out;
@@ -354,13 +354,13 @@ class Painter {
   }
 
   // ── 글자 ─────────────────────────────────────────────────────
-  textWidth(font, s, size) {
-    return advanceOf(font, cleanText(font, s), size);
+  textWidth(font, s, size, symbols) {
+    return advanceOf(font, cleanText(font, s, symbols), size);
   }
 
   // y는 글자 줄의 세로 가운데. maxWidth를 넘으면 글자 크기를 줄여 맞춘다. color 가 색 목록이면 위에서 아래로 이어지는 그러데이션.
-  text(font, s, x, y, { size = 16, color = '#ffffff', align = 'center', maxWidth, alpha = 1 } = {}) {
-    const str = cleanText(font, s);
+  text(font, s, x, y, { size = 16, color = '#ffffff', align = 'center', maxWidth, alpha = 1, symbols } = {}) {
+    const str = cleanText(font, s, symbols);
     if (!str) return;
     let w = advanceOf(font, str, size);
     if (maxWidth && w > maxWidth) { size = size * (maxWidth / w); w = maxWidth; }

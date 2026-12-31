@@ -481,6 +481,28 @@ async function buildScreens() {
       add('전적 검색', '오버워치 전적 이미지', '역할별 티어 · 이번 시즌 통계 · 많이 한 영웅 · 아래 버튼으로 전체/경쟁전/빠른 대전/시즌을 바꿔요', sentOw[0], { files: png(sentOw[0].files) });
     }
 
+    // 메이플: 캐릭터 카드, 캐릭터가 여럿일 때 고르기, 키가 없을 때의 작은 카드. 그림은 테스트용 가짜 도트
+    {
+      const { createMapleService } = req('handlers/전적/메이플.js'), { createMapleClient } = req('handlers/전적/메이플API.js');
+      const M = require('./전적/메이플자료.js'), dir = require('path').join(__dirname, '전적', 'out', 'maple'), names = new Map();
+      const picture = async (kind, id, url) => (/LOOK/.test(url) ? M.sprite(dir) : M.tile(dir, names.get(url) ?? names.set(url, names.size).get(url)));
+      const fetchFn = async address => {
+        const u = new URL(address), part = u.pathname.replace('/maplestory/v1/', '');
+        if (u.host === 'maplestory.nexon.com') return new Response(M.page(M.row('단풍잎수집가')));
+        return Response.json(part === 'id' ? { ocid: u.searchParams.get('character_name') } : part === 'character/basic' ? { ...M.RESPONSES[part], character_name: u.searchParams.get('ocid') } : M.RESPONSES[part]);
+      };
+      const mapleOf = key => createMapleService({ client: createMapleClient({ key, fetchFn, limiter: { schedule: f => f(), penalize() {} } }), statics: { urlIcon: picture, prune() {} } });
+      const sentMaple = [], picks = [];
+      const press = (maple, customId) => createRecordHandlers({ owners: { get: () => undefined, set() {} }, canUse: () => true, canUseHere: () => true, setLinked() {}, save() {}, memberNames: async () => new Map([['1', '민호']]), getLinked: () => ({ maple: { name: '단풍잎수집가' } }), maple })
+        .handleRecordButton({ ...shotBase, user: { id: '1' }, customId, channel: { send: async p => sentMaple.push(p) }, editReply: async p => picks.push(p) });
+      await press(mapleOf('K'), 'record:maple:me');
+      await press(mapleOf('K'), 'record:char:단풍잎수집가');
+      await press(mapleOf(''), 'record:maple:me');
+      add('전적 검색', '메이플 — 캐릭터 고르기 (나에게만 보임)', '연결한 캐릭터와 같은 유니온의 챔피언 캐릭터가 있으면 번호로 골라요', picks[0], { files: png(picks[0].files) });
+      add('전적 검색', '메이플 캐릭터 이미지', '장비창은 게임과 같은 자리 · 테두리 잠재능력, 점 에디셔널, ★ 스타포스', sentMaple[0], { files: png(sentMaple[0].files) });
+      add('전적 검색', '메이플 — 넥슨 키가 없거나 점검 중일 때', '공식 랭킹에 나온 것만으로 작은 카드를 보여 줘요', sentMaple[1], { files: png(sentMaple[1].files) });
+    }
+
     // ── 전적 검색의 나머지 모든 안내·경고 카드(작은 것까지) — 실제 핸들러에 가짜 상호작용을 넣어 그대로 만든다 ──
     {
       const { RiotError, riotErrorMessage } = req('handlers/전적/리오트.js');

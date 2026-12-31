@@ -1,6 +1,6 @@
 // 배경이미지.js — 전적 대결·주간 결산 그림의 배경을 미리 만들어 assets/배경/*.png 로 저장한다(봇은 이 PNG 를 그대로 깔기만 한다).
 // 전적 대결은 그 게임의 장면을 잘라 살짝 흐리고 어둡게 손질한 것, 주간 결산(주간.png)은 여기서 직접 그린 시상식 무대다.
-// 실행: node scripts/배경이미지.js [lol|valorant|ow|er|maple|주간 ...]   (인터넷에서 받는 원본이 있다)
+// 실행: node scripts/배경이미지.js [lol|valorant|ow|er|주간 ...]   (인터넷에서 받는 원본이 있다)
 const fs = require('fs');
 const path = require('path');
 const { decodePng } = require('../handlers/공통/png');
@@ -22,10 +22,6 @@ const SCENES = {
   er: { // 브리핑 룸 (스팀 상점의 공식 화면)
     src: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1049590/e4eece820f000e25e858371382e732ba48e8e1d0/ss_e4eece820f000e25e858371382e732ba48e8e1d0.1920x1080.jpg',
     zoom: 0.75, focus: [0.5, 0.46], at: [0.5, 0.3], sigma: 1.6, veil: 0.45,
-  },
-  maple: { // 밤의 산 코메르츠 (스팀 상점의 공식 화면)
-    src: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/216150/1aaa130b50578f59413608175703aee319a0f2d2/ss_1aaa130b50578f59413608175703aee319a0f2d2.1920x1080.jpg',
-    zoom: 0.86, focus: [0.545, 0.5], at: [0.5, 0.52], light: 0.82, sigma: 1.6, soft: 4.5, veil: 0.7,
   },
 };
 

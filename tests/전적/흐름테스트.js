@@ -8,6 +8,7 @@ const { ensureRecordEmojis } = require(path.join(root, 'handlers', '전적', '�
 const { RiotError } = require(path.join(root, 'handlers', '전적', '리오트.js'));
 const { ErError } = require(path.join(root, 'handlers', '전적', '이리API.js'));
 const { OwError, owErrorMessage } = require(path.join(root, 'handlers', '전적', '오버API.js'));
+const { MapleError, mapleErrorMessage } = require(path.join(root, 'handlers', '전적', '메이플API.js'));
 const { TEST_GUILD_IDS, PLAYGROUND_CHANNEL_ID } = require(path.join(root, 'config.js'));
 const command = require(path.join(root, 'commands', '전적', '전적.js'));
 
@@ -24,8 +25,8 @@ const idsOf = p => {
   return ids;
 };
 
-function setup({ lolLookup, linked = {}, lolResult, valResult, erResult, owResult, verifyLol, verifyVal, verifyEr, verifyOw } = {}) {
-  const lookups = { lol: [], val: [], valTabs: [], er: [], ow: [] };
+function setup({ lolLookup, linked = {}, lolResult, valResult, erResult, owResult, mapleResult, people, noList, verifyLol, verifyVal, verifyEr, verifyOw, verifyMaple } = {}) {
+  const lookups = { lol: [], val: [], valTabs: [], er: [], ow: [], maple: [], lists: [] };
   const saved = { links: [], saves: 0 };
   const ownerMap = new Map();
   const handlers = createRecordHandlers({
@@ -40,10 +41,16 @@ function setup({ lolLookup, linked = {}, lolResult, valResult, erResult, owResul
     valorant: { lookup: async (t, tab) => { lookups.val.push(t); lookups.valTabs.push(tab); return valResult ?? { ok: true, png: Buffer.from('png'), text: 't', label: 'V#KR1', id: `${t.name}#${t.tag}` }; } },
     er: { lookup: async (t, tab) => { lookups.er.push([t, tab]); return erResult ?? { ok: true, png: Buffer.from('png'), text: 't', label: t.name, id: t.name, tab }; } },
     ow: { lookup: async (t, tab) => { lookups.ow.push([t, tab]); return owResult ?? { ok: true, png: Buffer.from('png'), text: 't', label: `${t.name}#${t.tag}`, id: `${t.name}#${t.tag}`, tab }; } },
+    maple: {
+      lookup: async t => { lookups.maple.push(t); return mapleResult ?? { ok: true, png: Buffer.from('png'), text: 't', label: t.name, id: t.name }; },
+      people: async name => people ?? [{ name }], list: async (who, owner) => { lookups.lists.push([who.map(p => p.name), owner]); return noList ? null : Buffer.from('list'); },
+    },
+    memberNames: async (guild, ids) => new Map(ids.map(id => [id, `별명_${id}`])),
     verifyLol: verifyLol ?? (async (name, tag) => ({ puuid: 'PUUID-' + name, name, tag })),
     verifyValorant: verifyVal ?? (async (name, tag) => ({ name, tag, region: 'kr' })),
     verifyEr: verifyEr ?? (async name => ({ name: name.toUpperCase() })),
     verifyOw: verifyOw ?? (async (name, tag) => ({ name: name.toUpperCase(), tag })),
+    verifyMaple: verifyMaple ?? (async name => ({ name: name.toUpperCase() })),
   });
   return { handlers, lookups, saved, owners: ownerMap };
 }
@@ -112,14 +119,14 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   for (const ch of ['MAIN', 'TTS', 'TEMPVC']) {
     i = fakeInteraction({ guildId: 'PUB', channelId: ch });
     await handlers.startRecordCommand(i);
-    assert.deepStrictEqual(idsOf(first(i, 'reply')[1]).slice(0, 5), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:link'], `${ch} 에서는 선택 카드`);
+    assert.deepStrictEqual(idsOf(first(i, 'reply')[1]).slice(0, 6), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:maple:me', 'record:link'], `${ch} 에서는 선택 카드`);
   }
 
   // (b) 선택 카드: 내 전적 / 다른 사람 전적 구역, 나에게만 보임
   const startCard = async () => { const x = fakeInteraction(); await handlers.startRecordCommand(x); return first(x, 'reply')[1]; };
   p = await startCard();
   assert.ok(isEph(p), '선택창은 나에게만');
-  assert.deepStrictEqual(idsOf(p), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:link', 'record:vs', 'record:pick', 'record:lol:none', 'record:val:none', 'record:ow:none', 'record:er:none', 'record:find']);
+  assert.deepStrictEqual(idsOf(p), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:maple:me', 'record:link', 'record:vs', 'record:pick', 'record:lol:none', 'record:val:none', 'record:ow:none', 'record:er:none', 'record:maple:none', 'record:find']);
   const text = textOf(p);
   assert.ok(text.includes('🔍 전적 검색'), '카드 제목');
   assert.ok(text.includes('내 전적') && text.includes('다른 사람 전적'), '두 구역 제목');
@@ -127,10 +134,10 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   const collect = x => { comps.push(x); (x?.components ?? []).forEach(collect); };
   p.components.map(json).forEach(collect);
   const by = id => comps.find(c => c.custom_id === id);
-  // 게임 버튼 네 개가 한 줄, 계정 연결과 닉네임으로 검색은 각각 그 아랫줄. 색: 롤 파랑·발로란트 빨강·오버워치 초록·이터널 리턴 하양(회색)
+  // 게임 버튼 네 개가 한 줄, 그 아랫줄은 메이플과 계정 연결(또는 닉네임으로 검색). 색: 롤 파랑·발로란트 빨강·오버워치 초록·이터널 리턴과 메이플 회색
   const buttonRows = comps.filter(c => c.type === 1 && c.components[0].type === 2).map(c => c.components);
-  assert.deepStrictEqual(buttonRows.map(r => r.length), [4, 2, 4, 1]);
-  assert.deepStrictEqual([buttonRows[1][0].custom_id, buttonRows[3][0].custom_id], ['record:link', 'record:find']);
+  assert.deepStrictEqual(buttonRows.map(r => r.length), [4, 3, 4, 2]);
+  assert.deepStrictEqual([buttonRows[1], buttonRows[3]].map(r => r.slice(0, 2).map(b => b.custom_id)), [['record:maple:me', 'record:link'], ['record:maple:none', 'record:find']]);
   for (const row of [buttonRows[0], buttonRows[2]]) assert.deepStrictEqual(row.map(b => b.style), [1, 4, 3, 2]);
   assert.strictEqual(by('record:lol:me').emoji.id, '1510933684750913626', '롤 로고 이모지');
   assert.strictEqual(by('record:val:me').emoji.id, '1510933698349109268', '발로란트 로고 이모지');
@@ -145,7 +152,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   i = fakeInteraction({ customId: 'record:pick', values: ['U9'] });
   await handlers.handleRecordSelect(i);
   const [, upd] = first(i, 'update');
-  assert.deepStrictEqual(idsOf(upd), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:link', 'record:vs', 'record:pick', 'record:lol:u:U9', 'record:val:u:U9', 'record:ow:u:U9', 'record:er:u:U9', 'record:find']);
+  assert.deepStrictEqual(idsOf(upd), ['record:lol:me', 'record:val:me', 'record:ow:me', 'record:er:me', 'record:maple:me', 'record:link', 'record:vs', 'record:pick', 'record:lol:u:U9', 'record:val:u:U9', 'record:ow:u:U9', 'record:er:u:U9', 'record:maple:u:U9', 'record:find']);
   const comps2 = []; (function walk(x) { comps2.push(x); (x?.components ?? []).forEach(walk); })({ components: upd.components.map(json) });
   assert.ok(!comps2.find(c => c.custom_id === 'record:lol:u:U9').disabled, '고른 뒤엔 켜짐');
   assert.deepStrictEqual(comps2.find(c => c.custom_id === 'record:pick').default_values, [{ id: 'U9', type: 'user' }], '고른 멤버가 메뉴에 표시됨');
@@ -281,15 +288,15 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.strictEqual(lookups.lol.at(-1)[1], 'solo');
   assert.strictEqual(lookups.lol.at(-1)[0].puuid, 'PUUID-1');
 
-  // [닉네임으로 검색] → 모달(입력칸 4개, 모두 선택)
+  // [닉네임으로 검색] → 모달(입력칸 5개 = 디스코드 한도, 모두 선택)
   i = fakeInteraction({ customId: 'record:find' });
   await handlers.handleRecordButton(i);
   const fmodal = first(i, 'showModal')[1].toJSON();
   assert.strictEqual(fmodal.custom_id, 'record:find_modal');
-  const fields = fmodal.components; // 칸 4개만(로고 줄 없음)
-  assert.deepStrictEqual(fields.map(f => f.component.custom_id), ['lol', 'valorant', 'ow', 'er']);
+  const fields = fmodal.components; // 칸 5개만(로고 줄 없음)
+  assert.deepStrictEqual(fields.map(f => f.component.custom_id), ['lol', 'valorant', 'ow', 'er', 'maple']);
   assert.ok(fields.every(f => f.type === 18 && f.component.required === false && !f.component.label));
-  assert.deepStrictEqual(fields.map(f => f.label.split(' (')[0]), ['롤 Riot ID', '발로란트 Riot ID', '오버워치 배틀태그', '이터널 리턴 닉네임']);
+  assert.deepStrictEqual(fields.map(f => f.label.split(' (')[0]), ['롤 Riot ID', '발로란트 Riot ID', '오버워치 배틀태그', '이터널 리턴 닉네임', '메이플 캐릭터 닉네임']);
   assert.ok(fields.every(f => f.label.length <= 45), '디스코드 한도 45자');
   // 제출: 채운 게임만 puuid 없이 이름으로 조회해 채널에 올린다
   ({ handlers, lookups } = setup({ linked }));
@@ -422,7 +429,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.strictEqual(modal.custom_id, 'record:link_modal');
   const inputs = modal.components.map(f => f.component);
   assert.ok(inputs.every(x => x.required === false));
-  assert.deepStrictEqual(inputs.map(x => x.custom_id), ['lol', 'valorant', 'ow', 'er']);
+  assert.deepStrictEqual(inputs.map(x => x.custom_id), ['lol', 'valorant', 'ow', 'er', 'maple']);
 
   // 모달 제출: 롤만 유효 → 저장
   let ctx = setup();
@@ -549,6 +556,62 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.deepStrictEqual(ctx.lookups.er, [[{ name: '윤수' }, 'all']]);
   assert.ok(textOf(first(i, 'editReply')[1]).includes('이터널 리턴 윤수'));
   assert.ok(command.data.toJSON().description.includes('이터널 리턴'));
+
+  // ── 메이플: 캐릭터 닉네임으로 연결·조회·검색. 탭이 없고 그래서 자물쇠도 없다 ──
+  const mapleLinked = { U1: { maple: { name: '단풍잎수집가' } }, U9: { maple: { name: '부캐하나' } } };
+  ctx = setup({ linked: mapleLinked });
+  i = fakeInteraction({ customId: 'record:maple:me' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.deepStrictEqual(ctx.lookups.maple, [{ name: '단풍잎수집가' }], '캐릭터가 하나면 바로');
+  assert.ok(first(i, 'deleteReply') && !ctx.lookups.lists.length);
+  const mapleSent = first(i, 'send')[1];
+  assert.deepStrictEqual(idsOf(mapleSent), []);
+  assert.ok(!textOf(mapleSent).includes('record:lock') && textOf(mapleSent).includes('요청자 : 닉네임1'));
+  // 캐릭터가 여럿이면 그림과 번호 버튼으로 고른다(나에게만 보이는 카드에서)
+  const people = ['단풍잎수집가', '둘', '셋', '넷', '다섯', '여섯'].map(name => ({ name, level: 260, job: '비숍' }));
+  ctx = setup({ linked: mapleLinked, people });
+  i = fakeInteraction({ customId: 'record:maple:u:U9' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.ok(!first(i, 'send') && !ctx.lookups.maple.length, '고르기 전에는 올리지 않는다');
+  const pick = first(i, 'editReply')[1];
+  assert.deepStrictEqual(ctx.lookups.lists, [[people.map(p => p.name), '별명_U9']]);
+  assert.deepStrictEqual(idsOf(pick), [...people.map(p => `record:char:${p.name}`), 'record:home']);
+  assert.ok(textOf(pick).includes('"1. 단풍잎수집가"') && textOf(pick).includes('"6. 여섯"') && textOf(pick).includes('attachment://characters.png') && pick.files.length === 1);
+  i = fakeInteraction({ customId: 'record:char:여섯' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.ok(textOf(first(i, 'update')[1]).includes('검색 중') && !first(i, 'update')[1].attachments.length, '고르기 그림은 사라진다');
+  assert.deepStrictEqual(ctx.lookups.maple, [{ name: '여섯' }]);
+  assert.ok(first(i, 'send') && first(i, 'deleteReply'));
+  // 고르기 그림을 못 그려도 버튼에 이름이 있어 고를 수 있다
+  ctx = setup({ linked: mapleLinked, people, noList: true });
+  i = fakeInteraction({ customId: 'record:maple:me' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.ok(idsOf(first(i, 'editReply')[1]).length === 7 && !first(i, 'editReply')[1].files && !textOf(first(i, 'editReply')[1]).includes('attachment://'));
+  // 닉네임을 바꿔 못 찾으면 다시 연결하라고 하고 선택 카드로 돌아온다
+  ctx = setup({ linked: mapleLinked, mapleResult: { ok: false, kind: 'not_found', message: '없음' } });
+  i = fakeInteraction({ customId: 'record:maple:me' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('다시 연결해 주세요') && idsOf(first(i, 'editReply')[1]).includes('record:maple:me'));
+  // 연결: 게임에 적힌 대로 저장. 없는 캐릭터·빈칸이나 기호가 든 닉네임은 저장하지 않는다
+  ctx = setup();
+  i = fakeInteraction({ customId: 'record:link_modal', fieldValues: { maple: ' mino ' } });
+  await ctx.handlers.handleRecordModal(i);
+  assert.deepStrictEqual(ctx.saved.links, [['U1', { maple: { name: 'MINO' } }]]);
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('<:rec2_maple:ID_rec2_maple> **메이플** · MINO'), '보내 준 버섯 이모지');
+  ctx = setup({ verifyMaple: async () => { throw new MapleError('not_found', 400); } });
+  i = fakeInteraction({ customId: 'record:link_modal', fieldValues: { maple: 'ghost' } });
+  await ctx.handlers.handleRecordModal(i);
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('그 캐릭터를 찾을 수 없어요') && !ctx.saved.links.length);
+  for (const bad of ['Mino#KR1', '두 단어', 'abcdefghijklm']) {
+    i = fakeInteraction({ customId: 'record:find_modal', fieldValues: { maple: bad } });
+    await ctx.handlers.handleRecordModal(i);
+    assert.ok(textOf(first(i, 'editReply')[1]).includes('빈칸 없이') && !ctx.lookups.maple.length, bad);
+  }
+  i = fakeInteraction({ customId: 'record:find_modal', fieldValues: { maple: '단풍잎수집가' } });
+  await ctx.handlers.handleRecordModal(i);
+  assert.ok(first(i, 'send') && !ctx.lookups.lists.length, '닉네임으로 검색은 적은 캐릭터를 바로 보여 준다');
+  assert.ok(command.data.toJSON().description.includes('메이플') && command.data.toJSON().description.length <= 100);
+
   // 실제 연결: 이터널 리턴 이름표(dak.gg)를 받는 요청에는 시간 제한이 있다(상대가 응답하지 않아도 "검색 중"에 머물지 않게)
   const { fetch: realFetch } = global, { error, warn } = console, signals = [];
   global.fetch = async (url, opt) => { if (String(url).includes('dakgg')) signals.push(opt?.signal); throw new Error('접속 안 함'); };
@@ -560,7 +623,7 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   const lineWidth = l => [...l.replace(/\*\*|`/g, '')].reduce((n, c) => n + (/[ㄱ-힣]/.test(c) ? 1 : 0.5), 0);
   const { riotErrorMessage } = require(path.join(root, 'handlers', '전적', '리오트.js'));
   const { erErrorMessage } = require(path.join(root, 'handlers', '전적', '이리API.js'));
-  const notices = ['not_found', 'denied', 'rate', 'unavailable', 'no_key', 'no_roster', 'hidden'].flatMap(kind => [riotErrorMessage, erErrorMessage, owErrorMessage].map(f => f({ kind })));
+  const notices = ['not_found', 'denied', 'rate', 'unavailable', 'no_key', 'no_roster', 'hidden', 'no_data', 'closed', 'preparing'].flatMap(kind => [riotErrorMessage, erErrorMessage, owErrorMessage, mapleErrorMessage].map(f => f({ kind })));
   const source = ['index.js', '대결.js', '대결규칙.js'].map(f => require('fs').readFileSync(path.join(root, 'handlers', '전적', f), 'utf8')).join('\n');
   for (const m of source.matchAll(/'([^'\n]*[가-힣][^'\n]*요\.)'/g)) notices.push(m[1].replace(/\\n/g, '\n'));
   assert.ok(notices.length > 30);
