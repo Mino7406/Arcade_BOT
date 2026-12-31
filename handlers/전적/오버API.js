@@ -200,4 +200,4 @@ function createOwClient({ fetchFn = fetch, limiter }) {
   };
 }
 
-module.exports = { createOwClient, parseBattleTag, OwError, owErrorMessage };
+module.exports = { createOwClient, parseBattleTag, OwError, owErrorMessage, HEADERS };

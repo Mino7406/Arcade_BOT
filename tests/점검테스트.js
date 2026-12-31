@@ -2,6 +2,7 @@
 // 외부 접속은 전부 가짜로 바꾼다. env 의 값(토큰·키)은 어떤 경우에도 화면에 나오면 안 된다.
 const fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), assert = require('assert');
 const { check } = require('../scripts/점검');
+const { createOwClient } = require('../handlers/전적/오버API');
 const { GUILD_ID } = require('../config');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checktest-'));
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -72,6 +73,20 @@ const tests = {
     assert.ok(r.warns.some(w => /ECONNRESET/.test(w)), r.text);
     r = await run(GOOD, { sources: [{ name: '오버워치', kind: 'patch', load: async () => { throw new Error('HTTP 403 (https://overwatch.nexon.com/news)'); } }, { name: '배틀그라운드', kind: 'patch', load: async () => [] }, { name: '발로란트', kind: 'maintenance', allowEmpty: true, load: async ({ seeded }) => (seeded ? null : []) }] });
     assert.ok(!r.fails.length && r.warns.some(w => /오버워치 패치노트.*403/.test(w)) && r.warns.some(w => /배틀그라운드/.test(w)) && !r.warns.some(w => /발로란트/.test(w)), r.text);
+  },
+  async '응답은 왔지만 막힌 전적 사이트를 정상이라고 하지 않는다'() {
+    const r = await run(GOOD, { fetch: web({ 'overfast-api': 403, 'er.dakgg.io': 503 }) });
+    assert.ok(!r.fails.length && r.warns.some(w => /오버워치 전적\(스팀\).*403/.test(w)) && r.warns.some(w => /이터널 리턴 전적 그림.*503/.test(w)), r.text);
+    assert.doesNotMatch(r.text, /ok (오버워치 전적\(스팀\)|이터널 리턴 전적 그림)/);
+  },
+  // 넥슨은 User-Agent 에 따라 막거나 통과시킨다: 점검이 봇과 다른 요청을 보내면 결과가 실제와 달라진다
+  async '넥슨 전적은 봇이 보내는 것과 같은 요청으로 확인한다'() {
+    const record = (list, reply) => async (url, opt) => { if (String(url).includes('overwatch-api.nexon.com')) list.push({ path: new URL(url).pathname, headers: opt.headers }); return reply(url); };
+    const bot = [], checked = [];
+    await createOwClient({ limiter: { schedule: fn => fn() }, fetchFn: record(bot, async () => new Response('{"status":"success","data":[]}')) }).findNexon({ name: 'test', tag: '1234' });
+    await run(GOOD, { fetch: record(checked, web()) });
+    assert.strictEqual(bot.length, 1);
+    assert.deepStrictEqual(checked, bot);
   },
 };
 

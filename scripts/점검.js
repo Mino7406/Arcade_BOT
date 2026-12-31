@@ -7,6 +7,7 @@ const path = require('path');
 const zlib = require('zlib');
 const { GUILD_ID } = require('../config');
 const { LABELS, knownName, checkFile } = require('../handlers/공통/DB파일');
+const { HEADERS: OW_HEADERS } = require('../handlers/전적/오버API');
 
 const LOG_FILE = /^\d{4}-\d{2}-\d{2}(_\d+)?\.json$/;
 const isGzip = (data) => data[0] === 0x1f && data[1] === 0x8b;
@@ -21,14 +22,14 @@ const KEYS = {
   KRDICT_API_KEY: { what: '끝말잇기 · 퀴즈(기초사전)', url: k => `https://krdict.korean.go.kr/api/search?key=${k}&q=${encodeURIComponent('사과')}`, bad: b => !b.includes('<total>') },
   STDICT_API_KEY: { what: '끝말잇기(표준국어대사전)', url: k => `https://stdict.korean.go.kr/api/search.do?key=${k}&q=${encodeURIComponent('사과')}&req_type=xml`, bad: b => !b.includes('<total>') },
 };
-// 키 없이 읽는 곳
-const SITES = {
-  'https://ddragon.leagueoflegends.com/api/versions.json': '롤 전적 그림',
-  'https://valorant-api.com/v1/version': '발로란트 전적 그림',
-  'https://overwatch-api.nexon.com': '오버워치 전적(넥슨)',
-  'https://overfast-api.tekrop.fr/heroes?locale=ko-kr': '오버워치 전적(스팀)',
-  'https://er.dakgg.io/api/v1/data/tiers?hl=ko': '이터널 리턴 전적 그림',
-};
+// 키 없이 읽는 곳. 넥슨은 User-Agent 에 따라 403 을 주므로 봇이 쓰는 헤더와 주소 그대로 부른다
+const SITES = [
+  { what: '롤 전적 그림', url: 'https://ddragon.leagueoflegends.com/api/versions.json' },
+  { what: '발로란트 전적 그림', url: 'https://valorant-api.com/v1/version' },
+  { what: '오버워치 전적(넥슨)', url: 'https://overwatch-api.nexon.com/Profile/search?q=test', headers: OW_HEADERS },
+  { what: '오버워치 전적(스팀)', url: 'https://overfast-api.tekrop.fr/heroes?locale=ko-kr', headers: OW_HEADERS },
+  { what: '이터널 리턴 전적 그림', url: 'https://er.dakgg.io/api/v1/data/tiers?hl=ko' },
+];
 
 // ── DB: 내려받은 그대로 올려도 되게 이름·압축을 정리하고 내용을 확인한다 ──
 function checkDb(dbDir, isNew, add) {
@@ -106,8 +107,11 @@ async function check({ dir, fetch, sources, isNew = false }) {
         add(no ? 'warn' : 'ok', no ? `${key} 확인 실패(${no}) — 안 될 수 있는 기능: ${what}` : `${what} 키 정상`);
       } catch (err) { add('warn', `${key} 확인 실패(${reason(err)}) — 안 될 수 있는 기능: ${what}`); }
     }),
-    ...Object.entries(SITES).map(async ([url, what]) => {
-      try { await get(url); add('ok', `${what} 접속 정상`); } catch (err) { add('warn', `${what} 접속 실패(${reason(err)})`); }
+    ...SITES.map(async ({ what, url, headers }) => {
+      try {
+        const res = await get(url, headers);
+        add(res.ok ? 'ok' : 'warn', res.ok ? `${what} 접속 정상` : `${what} 접속 실패(HTTP ${res.status})`);
+      } catch (err) { add('warn', `${what} 접속 실패(${reason(err)})`); }
     }),
     ...sources.map(async (s) => {
       const name = `소식 ${s.statusName ?? s.name} ${{ patch: '패치노트', maintenance: '점검 공지', coupon: '쿠폰', tip: '제보' }[s.kind] ?? ''}`.trim();
