@@ -14,19 +14,19 @@ const ART = {
     front(p, c) {
       const ramp = RAMP.sword, px = c.x + c.dir * 84, py = c.y + 50, flip = a => (c.dir < 0 ? a : Math.PI - a), a0 = -2.35, a1 = 0.5;
       const hold = (angle, opt) => weapon(p, 'sword', px + Math.cos(angle) * 62, py + Math.sin(angle) * 62, { turn: angle + Math.PI / 4, px: 7, ...opt });
-      if (c.u < 80) return wisp(p, c.x0, c.y0, px, py - 20, clamp01((c.u + STEP) / 100), ramp, c.dir * 20);
-      if (c.age < -SWING) { const k = clamp01((c.u - 80) / (c.lead - SWING - 80)); return hold(flip(a0 - 0.35 * easeOut(k, 2)), { flash: k < 0.4 ? 0.9 : 0 }); }
+      if (c.u < 105) return wisp(p, c.x0, c.y0, px, py - 20, smooth((c.u + 20) / 125), ramp, c.dir * 20);
+      if (c.age < -SWING) { const k = clamp01((c.u - 105) / (c.lead - SWING - 105)); return hold(flip(a0 - 0.35 * easeOut(k, 2)), { flash: k < 0.4 ? 0.9 : 0 }); }
       const go = smooth(0.12 + 0.88 * clamp01((c.age + SWING) / (SWING + 90))), head = a0 + (a1 - a0) * go, tail = a0 + (a1 - a0) * 0.92 * smooth((c.age - 40) / 240);
       if (c.age < 300) crescent(p, px, py, flip(tail), flip(head), ramp, { rx: 158, ry: 140, thick: 0.42, fade: clamp01((c.age - 90) / 210), seed: c.seed });
       hold(flip(head), { melt: clamp01((c.age - 120) / 160) });
       impact(p, c, ramp, { dir: flip(0.2), spread: 2.4, turn: 0.7 }); // 맞는 순간부터
     },
   },
-  // 몬스터 둘레를 두 바퀴 돌며 베고, 마지막에 크게 가른다
+  // 몬스터 둘레를 한 바퀴 반 돌며 베고, 마지막에 크게 가른다
   'sword+': {
     draw(p, c, half) {
-      if (c.u < 60 || c.age >= 200) return;
-      const ramp = RAMP.sword, cy = MY + 14, rx = 216, ry = 84, gone = TAU * 2 * clamp01((c.u - 60) / (c.lead - 60)) ** 1.25;
+      if (c.u < 110 || c.age >= 200) return;
+      const ramp = RAMP.sword, cy = MY + 14, rx = 216, ry = 84, gone = TAU * 1.5 * clamp01((c.u - 110) / (c.lead - 110)) ** 1.25;
       const at = (c.dir < 0 ? 2.5 : 0.64) + c.dir * gone, tail = at - c.dir * Math.min(gone, 4.2), near = Math.sin(at) >= 0 ? 1 : -1; // 앞쪽(아래)부터 돌기 시작한다
       crescent(p, MX, cy, tail, at, ramp, { rx, ry, thick: 0.34, half, fade: c.age < 0 ? 0 : clamp01((c.age + STEP) / 200), seed: c.seed });
       if (near === half && c.age < 0) { const X = Math.cos(at) * rx * 0.8, Y = Math.sin(at) * ry * 0.8, turn = Math.atan2(Y, X); weapon(p, 'sword', MX + X, cy + Y, { turn: turn + Math.PI / 4, px: 6.5, flash: 0.25 }); }
@@ -34,12 +34,12 @@ const ART = {
     back(p, c) { this.draw(p, c, -1); },
     front(p, c) {
       const ramp = RAMP.sword;
-      if (c.u < 60) return wisp(p, c.x0, c.y0, MX + c.dir * 170, MY + 60, clamp01((c.u + STEP) / 90), ramp, c.dir * 20);
+      if (c.u < 110) return wisp(p, c.x0, c.y0, MX + c.dir * 170, MY + 60, smooth((c.u + 20) / 130), ramp, c.dir * 20);
       this.draw(p, c, 1);
       if (c.age < 0 || c.miss) return;
-      for (const [wait, turn] of [[0, -0.5], [60, 0.55]]) { // 크게 가르는 두 줄
-        const a = c.age - wait, L = 250 * easeOut((a + STEP) / 90, 2);
-        if (a >= 0 && a < 260) for (const side of [-1, 1]) ray(p, MX - side * Math.cos(turn) * L * 0.12, MY - side * Math.sin(turn) * L * 0.12, MX + side * Math.cos(turn) * L, MY + side * Math.sin(turn) * L, ramp, { w0: 17, w1: 3, power: 1.5, fade: clamp01((a - 60) / 170), seed: c.seed });
+      for (const [wait, turn] of [[0, -0.5], [90, 0.55]]) { // 크게 가르는 두 줄
+        const a = c.age - wait, L = 250 * easeOut((a + 25) / 130, 2);
+        if (a >= 0 && a < 330) for (const side of [-1, 1]) ray(p, MX - side * Math.cos(turn) * L * 0.12, MY - side * Math.sin(turn) * L * 0.12, MX + side * Math.cos(turn) * L, MY + side * Math.sin(turn) * L, ramp, { w0: 17, w1: 3, power: 1.5, fade: clamp01((a - 110) / 220), seed: c.seed });
       }
       impact(p, c, ramp, { R: 124, n: 28, drop: 90, turn: 0 });
     },
@@ -225,7 +225,7 @@ const ART = {
 const GROUND = { 'sword+': 230, 'archer+': 210, tank: 170, 'tank+': 230, healer: 130, fire: 130, 'fire+': 240, water: 150, thunder: 120, 'thunder+': 220, ice: 110 };
 ART['tank+'] = ART.tank; ART['healer+'] = ART.healer; ART['water+'] = ART.water; ART['ice+'] = ART.ice; // 반격처럼 큰 한 방(스킬은 지키거나 회복하는 것이라 따로 그린다)
 
-const LEAD = { hit: 200, big: 400 }, LAST = 460; // 차례가 시작되고 맞기까지, 맞은 뒤 효과가 남는 시간
+const LAST = 460;                            // 맞은 뒤 효과가 남는 시간
 function strike(p, beat, t, [x, y], layer = 'front') {
   const { role, col, at, land, big, step, kind } = beat, age = t - land, name = role + (big ? '+' : ''), art = ART[name] ?? ART.sword, wave = GROUND[name], q = age / 300;
   if (t < at || age >= LAST) return;
@@ -233,7 +233,7 @@ function strike(p, beat, t, [x, y], layer = 'front') {
   art[layer]?.(p, { x, y, x0: cardMid(col), y0: CARD.y + 60, dir: cardMid(col) < MX ? -1 : 1, u: t - at, lead: land - at, age, seed: step + 1, miss: kind === 'miss' });
 }
 // 큰 기술이 본 타격 전에 툭툭 치는 때(맞는 순간부터 거꾸로 ms)
-const TAPS = { sword: [240, 120], fire: [160, 80], thunder: [160, 80] };
+const TAPS = { sword: [278, 64], fire: [160, 80], thunder: [160, 80] };
 const tapsOf = beat => (beat.big && beat.kind === 'hit' ? (TAPS[beat.role] ?? []).map(ms => beat.land - ms) : []);
 
 // ── 회복 ──────────────────────────────────────────────────────
@@ -289,4 +289,4 @@ function shield(p, col, age, look, seed) {
 // 방어한 카드가 맞는 순간: 막이 다시 켜지며 부딪친 자리에서 물결친다
 const block = (p, col, age) => barrier(p, [cardX(col) + 3, CARD.y + 3, cardX(col) + CARD.w - 3, CARD.y + CARD.h - 3], [cardMid(col), CARD.y + 40], age, RAMP.guard, { life: 460, power: 1.15 });
 
-module.exports = { LEAD, strike, tapsOf, heal, shield, block };
+module.exports = { strike, tapsOf, heal, shield, block };

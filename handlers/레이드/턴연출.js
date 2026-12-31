@@ -20,11 +20,11 @@ const { ELEMENT } = skill;
 
 const LEAD = 160;                            // 첫 장면(고르던 화면 그대로)을 보여 주는 시간
 // 파티원 한 명의 차례: [준비하는 시간, 다음 사람까지의 시간]. 맞은 뒤의 여운은 다음 사람의 준비와 겹친다
-const BEAT = { hit: [200, 330], big: [380, 500], miss: [200, 300], heal: [160, 340], guard: [80, 200], cast: [160, 340], idle: [40, 160] };
+const BEAT = { hit: [230, 360], big: [440, 660], miss: [230, 340], heal: [160, 340], guard: [80, 200], cast: [160, 340], care: [160, 460], idle: [40, 160] }; // big 때리는 스킬 · care 지키거나 회복하는 스킬
 const POISON = 380;                          // 독·즉사 피해가 뜨는 시간
 const SETTLE = 560, RAGE = 760, DEATH = 1200;
 // 이 파일과 효과가 재는 시간이 실제로 흐르는 빠르기. 때리고 맞는 모습을 눈으로 따라갈 수 있게 천천히 돌린다(1 보다 작으면 느리다)
-const PACE = { party: 0.7, monster: 0.74 };
+const PACE = { party: 0.62, skill: 0.52, monster: 0.74 };
 
 // 몸을 쓰는 방식 → 기술을 쓰기까지의 시간. 큰 기술은 WARN 만큼 더 뜸을 들인다
 //  tackle 맞는 사람의 카드까지 날아가 부딪친다 · leap 화면 밖으로 뛰어올랐다가 내려찍는다 · blink 사라졌다가 맞는 사람 앞에 나타나 벤다
@@ -50,8 +50,8 @@ function plan(r) {
     const me = prev.members.findIndex(m => m.userId === now.by), { role } = prev.members[me], act = now.act ?? {};
     const minion = now.minions.findIndex((hp, k) => hp < was.minions[k]), dealt = minion >= 0 ? was.minions[minion] - now.minions[minion] : Math.max(0, was.hp - now.hp);
     const kind = act.heal ? 'heal' : dealt ? 'hit' : act.label === '방어' ? 'guard' : act.value === 0 || ['빗나감', '헛손질'].includes(act.label) ? 'miss' : act.skill ? 'cast' : 'idle';
-    const [lead, next] = BEAT[kind === 'hit' && act.skill ? 'big' : kind];
-    beats.push({ at: t, land: t + lead, kind, big: !!act.skill, crit: !!act.crit, step: i + 1, who: me, col: order.indexOf(role), role, minion, value: dealt, was, now });
+    const [lead, next] = BEAT[!act.skill ? kind : kind === 'hit' ? 'big' : kind === 'heal' || kind === 'cast' ? 'care' : kind];
+    beats.push({ at: t, next: t + next, land: t + lead, kind, big: !!act.skill, crit: !!act.crit, step: i + 1, who: me, col: order.indexOf(role), role, minion, value: dealt, was, now });
     t += next;
     was = now;
   });
@@ -81,7 +81,7 @@ function plan(r) {
   out.end = t;
   // 장면 안의 시각 → 실제로 보이는 시각. [여기까지, 빠르기]마다 고르게 흐른다
   let from = 0, real = 0;
-  const spans = [[LEAD, 1], [out.party, PACE.party], [out.scene ? out.wind : calmed, PACE.monster], [t, 1]].map(([to, pace]) => { const span = { from, to, pace, real }; real += (to - from) / pace; from = to; return span; });
+  const spans = [[LEAD, 1], ...beats.map(x => [x.next, x.big && x.kind === 'hit' ? PACE.skill : PACE.party]), [out.scene ? out.wind : calmed, PACE.monster], [t, 1]].map(([to, pace]) => { const span = { from, to, pace, real }; real += (to - from) / pace; from = to; return span; });
   out.real = at => { const v = spans.findLast(x => at >= x.from) ?? spans[0]; return v.real + (at - v.from) / v.pace; };
   out.at = ms => { const v = spans.findLast(x => ms >= x.real) ?? spans[0]; return v.from + (ms - v.real) * v.pace; };
   out.ms = Math.round(real);

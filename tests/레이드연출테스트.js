@@ -33,7 +33,7 @@ for (const monster of ALL_MONSTERS) for (const key of Object.keys(monster.moves)
   assert.ok(T.wind >= T.party && T.strike > T.wind && T.hit >= T.strike && T.end > T.hit, `${name}: 파티 다음에 몬스터가 모았다가 터뜨린다`);
   assert.strictEqual(turnMs(r), T.ms);
   for (const t of [0, T.beats[0].land, T.party, T.strike, T.end]) assert.ok(Math.abs(T.at(T.real(t)) - t) < 0.01, `${name}: 보이는 시각과 장면 안의 시각이 맞는다`);
-  for (const x of T.beats.filter(x => x.kind === 'hit')) assert.ok(T.real(x.land) - T.real(x.at) >= 270, `${name}: 공격이 눈으로 따라갈 만큼 천천히 지나간다`);
+  for (const x of T.beats.filter(x => x.kind === 'hit')) assert.ok(T.real(x.land) - T.real(x.at) >= (x.big ? 800 : 350), `${name}: 공격과 스킬이 눈으로 따라갈 만큼 천천히 지나간다`);
   assert.ok(ART[T.art] || T.scene, `${name}: 그 기술만의 효과가 있다(${T.art})`); // 혜성·에스카톤은 전용 장면
   moves++;
 }
