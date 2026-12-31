@@ -7,6 +7,7 @@ const { Painter } = require('../레이드/그림판');
 const { decodePng } = require('../공통/이모지그림');
 const { decodeJpg } = require('../공통/jpg');
 const { createGif } = require('../공통/움짤');
+const { WHITE, clamp01, smooth, easeOut, mix, dice, wash, frameLight, rays } = require('../공통/연출');
 const { mapResultFile, SPIN } = require('./맵');
 
 const ASSET = path.join(__dirname, '..', '..', 'assets', '맵');
@@ -16,11 +17,6 @@ const CX = W / 2, CY = 164;                   // 가운데 칸의 중심
 const TOP = 50;                               // 이 위는 제목 자리(번지지 않는다)
 const GROW = 0.16;                            // 가운데 칸에 온 카드는 이만큼 커진다
 const ACCENT = { valorant: [253, 69, 86], overwatch: [250, 156, 30] };
-const WHITE = [255, 255, 255];
-
-const clamp01 = v => Math.max(0, Math.min(1, v));
-const smooth = t => { const v = clamp01(t); return v * v * (3 - 2 * v); };
-const easeOut = (t, p = 3) => 1 - (1 - clamp01(t)) ** p;
 
 const cache = new Map(); // 파일 → { w, h, data } (맵 카드가 정해져 있어 다 들고 있어도 십수 MB)
 function load(file) {
@@ -46,11 +42,6 @@ function place(p, img, cx, cy, w, h, { bright = 1, radius = 0 } = {}) {
     }
   }
 }
-// 화면 전체를 한 색 쪽으로 섞는다
-function wash(p, color, a) {
-  if (a <= 0) return;
-  for (let i = 0; i < p.buf.length; i += 3) for (let c = 0; c < 3; c++) p.buf[i + c] += (color[c] - p.buf[i + c]) * a;
-}
 // 가로 모션 블러(상자 평균). 빠르게 지나가는 장면을 부드럽게 보이게 한다
 function motionBlur(p, y0, y1, r) {
   if (r < 1) return;
@@ -68,28 +59,9 @@ function motionBlur(p, y0, y1, r) {
     }
   }
 }
-// 가운데 칸 테두리와 바깥으로 번지는 빛
-function frameLight(p, w, h, color, { line = 3, reach = 12, power = 0.45 } = {}) {
-  const hw = w / 2, hh = h / 2, r = 11;
-  for (let y = Math.max(0, Math.floor(CY - hh - reach)); y < Math.min(H, CY + hh + reach); y++) for (let x = Math.max(0, Math.floor(CX - hw - reach)); x < Math.min(W, CX + hw + reach); x++) {
-    const qx = Math.abs(x + 0.5 - CX) - hw + r, qy = Math.abs(y + 0.5 - CY) - hh + r, d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
-    const a = d >= reach || d <= -line - 1 ? 0 : d > 0 ? power * (1 - d / reach) ** 2 + (1 - clamp01(d)) * (1 - power) : clamp01(d + line + 1);
-    if (a > 0) p.blend((y * W + x) * 3, color, a);
-  }
-}
-// 카드 뒤에서 퍼지는 빛줄기. 칸마다의 각도와 거리는 늘 같아 한 번만 잰다
-let polar = null;
-function rays(p, color, power, turn) {
-  polar ??= Float32Array.from({ length: W * H * 2 }, (_, i) => { const n = i >> 1, dx = n % W - CX, dy = Math.floor(n / W) - CY; return i & 1 ? clamp01(1.15 - Math.hypot(dx, dy) / 320) : Math.atan2(dy, dx) * 12; });
-  for (let n = 0; n < W * H; n++) {
-    const beam = 0.5 + 0.5 * Math.sin(polar[n * 2] + turn), a = power * beam * beam * polar[n * 2 + 1];
-    if (a > 0.01) p.blend(n * 3, color, a);
-  }
-}
 // 터져 나가는 불티. t: 0~1
 function sparks(p, color, t) {
-  let seed = 11;
-  const rand = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  const rand = dice(10);
   for (let i = 0; i < 34; i++) {
     const a = rand() * Math.PI * 2, far = 90 + rand() * 210, size = 1 + rand() * 2.4, go = easeOut(t, 2.4), x = CX + Math.cos(a) * (70 + far * go), y = CY + Math.sin(a) * (60 + far * 0.75 * go) + 40 * t * t;
     p.circle(x, y, size * (1 - t * 0.7), i % 3 ? color : '#ffffff', 1 - t);
@@ -115,7 +87,7 @@ function spin(game, { strip, stop, shift = 0 }) {
   p.clear('#0c0f16');
   place(p, back, W / 2, H / 2 - 8, W, H + 16);
   const empty = Buffer.from(p.buf), ground = () => empty.copy(p.buf);
-  const box = pop => [CW * (1 + GROW + pop) + 4, CH * (1 + GROW + pop) + 4];
+  const box = pop => ({ cx: CX, cy: CY, w: CW * (1 + GROW + pop) + 4, h: CH * (1 + GROW + pop) + 4 });
   const glide = SPIN.roll - SPIN.settle, where = t => (stop + shift) * easeOut(clamp01(t / glide) ** 1.2, 3) - shift * smooth((t - glide) / SPIN.settle); // 빠르게 흐르다 마지막 한 장은 천천히
   const gif = createGif(W, H, { lossy: SPIN.lossy });
 
@@ -125,16 +97,16 @@ function spin(game, { strip, stop, shift = 0 }) {
     const at = where(t), step = at - where(Math.max(0, t - dt));
     reel(p, game, strip, at, step);
     const beat = Math.abs(Math.cos(at * Math.PI)); // 카드가 가운데를 지날 때마다 테두리가 살짝 밝아진다
-    frameLight(p, ...box(0), accent, { power: 0.3 + 0.3 * beat });
+    frameLight(p, box(0), accent, { power: 0.3 + 0.3 * beat });
     return p.buf;
   };
   // 2) 당첨 맵에서 잠긴다: 옆 카드가 어두워지고 빛줄기와 불티가 터진다
   const locking = t => {
     const u = t / SPIN.lock, pop = 0.1 * Math.sin(Math.min(1, u * 1.6) * Math.PI) + 0.05 * smooth(u);
     ground();
-    rays(p, accent, 0.5 * smooth(u * 5) * (1 - 0.5 * u), u * 2.2);
+    rays(p, CX, CY, accent, 0.5 * smooth(u * 5) * (1 - 0.5 * u), u * 2.2);
     reel(p, game, strip, stop, 0, { side: 0.35, pop });
-    frameLight(p, ...box(pop), WHITE.map((v, c) => v + (accent[c] - v) * smooth(u * 2)), { line: 4, reach: 26, power: 0.8 });
+    frameLight(p, box(pop), mix(WHITE, accent, smooth(u * 2)), { line: 4, reach: 26, power: 0.8 });
     sparks(p, hex, clamp01(u * 1.1));
     wash(p, WHITE, 0.65 * (1 - smooth(u * 4)));
     return p.buf;

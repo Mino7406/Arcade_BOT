@@ -5,6 +5,7 @@
 //  - Painter(버퍼 약 0.4MB)는 하나만 만들어 계속 쓴다. 그리기 + PNG 변환이 한 함수 안에서 끝나는(동기) 구조라
 //    여러 명이 동시에 돌려도 서로 섞이지 않는다.
 //  - 그림 한 장은 서버 기준 몇 ms. 결과물(PNG)은 보내고 나면 바로 버린다(캐시는 대기 화면 한 장뿐).
+//  - 릴이 도는 모습은 룰렛연출.js 가 여기 있는 부품으로 움직이는 그림을 만든다.
 //  - 글자는 레이드 그림과 같은 폰트를 쓰므로 폰트 메모리가 늘지 않는다(loadFont 캐시).
 //
 // 모양 규칙: 기계는 좌우·상하 대칭(위 판 / 릴 판 / 아래 판), 심볼은 모두 "진한 테두리 → 바탕 → 음영 → 빛 반사" 순서로
@@ -34,6 +35,7 @@ let font = null;
 let painter = null;
 let bg = null; // 배경 버퍼(RGB)
 let hackBg = null; // 해킹 툴로 번복할 때 쓰는 해킹된 기계 배경 버퍼(RGB)
+let wallBg = null; // 블랙월에 잠식된 기계 배경 버퍼(RGB)
 const emblems = new Map(); // 해골·역린 같은 그림 파일별 { 원본, 크기별 RGBA 캐시 }
 let idle = null; // 대기 화면 PNG 캐시
 
@@ -268,40 +270,57 @@ function getBg() {
 }
 
 // ── 변하는 부분 ────────────────────────────────────────────────
-function drawSpinningWindow(p, x, phase, reel, base = getBg(), only = null) {
-  // 도는 릴: 릴 띠(심볼 여러 개가 세로로 이어진 것)를 그리고 세로로 길게 번지게(모션 블러) 해서 빠르게 돌아가는 느낌을 낸다.
-  const sc = p.s;
-  const gap = 104; // 심볼 사이 간격(설계 좌표)
-  const shift = ((phase * 37 + reel * 53) % gap) - gap / 2;
-  for (let k = -2; k <= 2; k++) {
-    const key = only || SYMBOLS[(((phase * 2 + reel * 3 + k) % SYMBOLS.length) + SYMBOLS.length) % SYMBOLS.length]; // only: 블랙월은 7️⃣만 돈다
-    const [ox, oy] = SYMBOL_OFFSET[key] || [0, 0];
-    drawSymbol(p, key, x + WIN_W / 2 + ox, WIN_CY + oy + shift + k * gap);
+// 흐르는 릴: 심볼을 세로로 이어 붙인 띠를 만들어 두고, 칸에는 띠의 한 자리를 오려 보여 준다. 빠르게 돌수록 세로로 길게 번진다.
+// 띠는 위에서부터 더해 온 값으로 적어 두어, 얼마나 길게 번지든 한 칸의 평균을 뺄셈 한 번으로 구한다.
+const PANES = WIN_X.map(x => { const left = Math.round(x * SCALE), top = Math.round(WIN_Y * SCALE); return { left, top, w: Math.round((x + WIN_W) * SCALE) - left, h: Math.round((WIN_Y + WIN_H) * SCALE) - top }; }); // 칸 안쪽(실제 픽셀)
+const FACE_H = 94; // 띠에서 심볼 하나가 차지하는 높이(픽셀). 멈췄을 때 이웃 심볼이 칸에 걸치지 않을 만큼
+const PANE_COLOR = { plain: '#fff6dc', hack: '#efe6ff', wall: '#1a0a0d' };
+const faces = new Map(); // 바탕색|심볼 → 띠 한 칸
+function face(key, color) {
+  const id = `${color}|${key}`;
+  if (!faces.has(id)) {
+    const p = new Painter(PANES[0].w / SCALE, FACE_H / SCALE, SCALE), [ox, oy] = SYMBOL_OFFSET[key];
+    p.clear(color);
+    drawSymbol(p, key, PANES[0].w / 2 / SCALE + ox, (WIN_CY * SCALE - PANES[0].top - 2) / SCALE + oy); // 멈춘 그림과 한 픽셀도 어긋나지 않는 자리(띠에서는 두 칸 위)
+    faces.set(id, p.buf);
   }
-  // 칸 밖으로 삐져나온 부분은 고정 배경으로 되돌린다(칸 위·아래 + 칸 좌우 틀).
-  const W2 = p.w;
-  const x0 = Math.round(x * sc), x1 = Math.round((x + WIN_W) * sc);
-  const y0 = Math.round(WIN_Y * sc), y1 = Math.round((WIN_Y + WIN_H) * sc);
-  for (let yy = 0; yy < p.h; yy++) {
-    for (let xx = x0 - Math.round(4 * sc); xx < x1 + Math.round(4 * sc); xx++) {
-      if (xx >= x0 && xx < x1 && yy >= y0 && yy < y1) continue;
-      const i = (yy * W2 + xx) * 3;
-      p.buf[i] = base[i]; p.buf[i + 1] = base[i + 1]; p.buf[i + 2] = base[i + 2];
+  return faces.get(id);
+}
+function makeTape(order, color) {
+  const row = PANES[0].w * 3, h = order.length * FACE_H, sum = new Int32Array((h + 1) * row);
+  order.forEach((key, k) => { const src = face(key, color); for (let i = 0, o = k * FACE_H * row; i < src.length; i++, o++) sum[o + row] = sum[o] + src[i]; });
+  return { order, h, sum };
+}
+// 칸의 위아래 그늘(둥근 릴처럼 보이게). 칸 밖(둥근 모서리·테두리)은 배경 그대로 둔다
+const SHADE = Float32Array.from({ length: PANES[0].h }, (_, r) => 1 - 0.32 * Math.exp(-r / 8) - 0.32 * Math.exp(-(PANES[0].h - 1 - r) / 8));
+const rims = new WeakMap(); // 배경 버퍼 → 칸 네모 안에 있지만 테두리·모서리인 픽셀
+function rimOf(base) {
+  if (!rims.has(base)) {
+    rims.set(base, PANES.map(({ left, top, w, h }) => {
+      const mid = ((top + (h >> 1)) * Math.round(W * SCALE) + left + (w >> 1)) * 3, out = new Set();
+      for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const i = ((top + r) * Math.round(W * SCALE) + left + c) * 3; if (Math.abs(base[i] - base[mid]) + Math.abs(base[i + 1] - base[mid + 1]) + Math.abs(base[i + 2] - base[mid + 2]) > 6) out.add(i); }
+      return out;
+    }));
+  }
+  return rims.get(base);
+}
+function shadePane(p, i, base) {
+  const { left, top, w, h } = PANES[i], rim = rimOf(base)[i];
+  for (let r = 0; r < h; r++) for (let c = 0, o = ((top + r) * p.w + left) * 3; c < w; c++, o += 3) if (!rim.has(o)) { p.buf[o] *= SHADE[r]; p.buf[o + 1] *= SHADE[r]; p.buf[o + 2] *= SHADE[r]; }
+}
+// i 번째 칸에 띠의 at 번째 심볼이 가운데 오게 그린다(소수면 그 사이). blur: 번지는 길이(픽셀)
+function drawReel(p, i, tape, at, blur, base) {
+  const { left, top, w, h } = PANES[i], row = w * 3, { sum } = tape, long = Math.max(1, blur), buf = p.buf, rim = rimOf(base)[i];
+  const edge = y => { const turn = Math.floor(y / tape.h), v = y - turn * tape.h, k = Math.floor(v); return [turn, k * row, v - k]; };
+  const all = tape.h * row; // 한 바퀴를 다 더한 값이 있는 줄
+  for (let r = 0; r < h; r++) {
+    const mid = at * FACE_H + r - 1.5, [t0, a, fa] = edge(mid - long / 2), [t1, b, fb] = edge(mid + long / 2), k = SHADE[r] / long, turn = t1 - t0;
+    for (let c = 0, o = ((top + r) * p.w + left) * 3; c < row; c++, o++) {
+      const lo = sum[a + c], hi = sum[b + c];
+      buf[o] = (hi + (sum[b + row + c] - hi) * fb - lo - (sum[a + row + c] - lo) * fa + turn * sum[all + c]) * k + 0.5;
     }
   }
-  // 칸 안쪽을 세로로 번지게: 열마다 앞뒤 R 픽셀 평균(윗·아랫 가장자리는 칸 안 픽셀만 사용).
-  const R = Math.round(26 * sc), h = y1 - y0;
-  const col = new Float32Array(h * 3);
-  for (let xx = x0; xx < x1; xx++) {
-    for (let r = 0; r < h; r++) { const i = ((y0 + r) * W2 + xx) * 3; col[r * 3] = p.buf[i]; col[r * 3 + 1] = p.buf[i + 1]; col[r * 3 + 2] = p.buf[i + 2]; }
-    for (let r = 0; r < h; r++) {
-      const a = Math.max(0, r - R), b = Math.min(h - 1, r + R), n = b - a + 1;
-      let sr = 0, sg = 0, sb = 0;
-      for (let q = a; q <= b; q++) { sr += col[q * 3]; sg += col[q * 3 + 1]; sb += col[q * 3 + 2]; }
-      const i = ((y0 + r) * W2 + xx) * 3;
-      p.buf[i] = sr / n; p.buf[i + 1] = sg / n; p.buf[i + 2] = sb / n;
-    }
-  }
+  for (const o of rim) { buf[o] = base[o]; buf[o + 1] = base[o + 1]; buf[o + 2] = base[o + 2]; }
 }
 
 // ── 해킹 모드(해킹 툴로 결과를 번복할 때) ─────────────────────────────
@@ -477,30 +496,17 @@ function drawBulbs(p, phase) {
  * @param {number} [o.phase]            돌아가는 연출 프레임 번호(0~)
  * @param {boolean} [o.hacked]         해킹 툴로 번복 중 — 해킹된 기계(보라·시안 + 해골 + 글리치)로 그린다
  */
-function paintSlot({ reels = [null, null, null], bet, right = '', rightColor = '#ffe9a8', badge = '', badgeColor = '#ffd23f', winIdx = [], jackpot = false, phase = 0, hacked = false, wall = false, rerollIdx = null, rerolled = null } = {}) {
+function paintSlot({ reels = [null, null, null], bet, right = '', rightColor = '#ffe9a8', badge = '', badgeColor = '#ffd23f', winIdx = [], jackpot = false, phase = 0, hacked = false, wall = false, rerolled = null } = {}) {
   const p = getPainter();
-  const base = hacked && !wall ? getHackBg() : getBg();
+  const base = wall ? getWallBg() : hacked ? getHackBg() : getBg();
   base.copy(p.buf);
-  const f = getFont();
-  if (wall) drawWallBg(p); else if (hacked) drawHackDecor(p, phase); else drawBulbs(p, phase);
-  const spinBase = wall ? Buffer.from(p.buf) : base; // 블랙월은 도는 칸 둘레도 블랙월 바탕으로 되돌린다
+  if (!wall) { if (hacked) drawHackDecor(p, phase); else drawBulbs(p, phase); }
 
   for (let i = 0; i < 3; i++) {
-    const x = WIN_X[i];
-    if (reels[i] === null) { drawSpinningWindow(p, x, phase, i, spinBase, wall ? '7️⃣' : null); continue; }
+    if (reels[i] === null) { drawReel(p, i, makeTape(wall ? ['7️⃣'] : SYMBOLS, PANE_COLOR[wall ? 'wall' : hacked ? 'hack' : 'plain']), phase * 0.7 + i * 1.3, 44, base); continue; } // 블랙월은 7️⃣만 돈다
     const [ox, oy] = SYMBOL_OFFSET[reels[i]] || [0, 0];
-    drawSymbol(p, reels[i], x + WIN_W / 2 + ox, WIN_CY + oy);
-  }
-
-  // 역린 사용: 다시 돌릴 칸만 보랏빛 테두리가 맥동하고(phase 마다 두께가 달라짐) 나머지 칸은 어둡게 눌러 둔다.
-  if (rerollIdx != null) {
-    for (let i = 0; i < 3; i++) if (i !== rerollIdx) dimWindow(p, WIN_X[i], 0.45);
-    const rcx = WIN_X[rerollIdx] + WIN_W / 2; 
-    dragonSparks(p, 41 + phase, 22, rcx, WIN_CY, 100, true); // 도는 동안은 은은하게 — 칸 둘레에서 반짝이는 불씨만 // 칸 둘레로 용의 불씨가 흩날린다
-    const pulse = phase % 2 === 0 ? 0 : 3, x = WIN_X[rerollIdx];
-    p.strokeRoundRect(x - 9 - pulse, WIN_Y - 9 - pulse, WIN_W + 18 + pulse * 2, WIN_H + 18 + pulse * 2, 19, 5, '#4a0c44');
-    p.strokeRoundRect(x - 6, WIN_Y - 6, WIN_W + 12, WIN_H + 12, 16, 4, '#e8449e');
-    p.strokeRoundRect(x - 2, WIN_Y - 2, WIN_W + 4, WIN_H + 4, 12, 3, '#ffc4e4');
+    drawSymbol(p, reels[i], WIN_X[i] + WIN_W / 2 + ox, WIN_CY + oy);
+    shadePane(p, i, base);
   }
 
   // 당첨 릴 강조: 당첨 안 된 칸은 어둡게 눌러 대비를 키우고, 당첨 칸엔 굵고 밝은 테두리 + 바깥 빛 번짐.
@@ -527,8 +533,21 @@ function paintSlot({ reels = [null, null, null], bet, right = '', rightColor = '
     dragonSparks(p, 71, 38, rcx, WIN_CY, 165);
   }
 
-  // 아래 판
-  const py = BOTTOM_PLATE_Y + PLATE_H / 2 - 1;
+  if (jackpot && !hacked && !wall) topText(p, 'JACKPOT !', { size: 26, color: ['#fffbe0', '#ffd23f'] });
+  plateText(p, { bet, right, rightColor, badge, badgeColor });
+  if (hacked && !wall) applyGlitch(p, phase);
+  if (wall) { wallPlate(p, phase, 0); wallOverlay(p, phase + 3); applyGlitch(p, phase + 11, 0.3); } // 글리치는 조금만
+  return p;
+}
+
+// 위 판의 글자를 바꿔 쓴다
+function topText(p, text, { size = 19, color = '#f5c542', plate = '#150a14' } = {}) {
+  p.roundRect(96, TOP_PLATE_Y + 2, 408, PLATE_H - 4, 8, plate);
+  p.text(getFont(), text, 300, TOP_PLATE_Y + PLATE_H / 2, { size, color });
+}
+// 아래 판의 글자: 왼쪽에 베팅, 오른쪽에 금액(또는 진행 중 안내)과 배율 배지
+function plateText(p, { bet, right = '', rightColor = '#ffe9a8', badge = '', badgeColor = '#ffd23f' }) {
+  const f = getFont(), py = BOTTOM_PLATE_Y + PLATE_H / 2 - 1;
   if (bet != null) p.text(f, `베팅 : ${bet} XP`, 108, py, { size: 20, color: '#ffe9a8', align: 'left' });
   let rightX = 492;
   if (right) {
@@ -540,10 +559,6 @@ function paintSlot({ reels = [null, null, null], bet, right = '', rightColor = '
     p.roundRect(rightX - w, BOTTOM_PLATE_Y + 5, w, PLATE_H - 10, 12, badgeColor);
     p.text(f, badge, rightX - w / 2, py, { size: 20, color: '#3a1a00' });
   }
-
-  if (hacked && !wall) applyGlitch(p, phase);
-  if (wall) { wallPlate(p, phase, 0); wallOverlay(p, phase + 3); applyGlitch(p, phase + 11, 0.3); } // 글리치는 조금만
-  return p;
 }
 
 // 침식 합성: 평범한 룰렛(A)을 칸(8px) 단위로 블랙월(B, 지금 p.buf)로 바꾼다. 가장자리에서 가운데로 번지고(번지는 앞쪽 칸은 붉게 물듦), erosion 이 1이면 전부 블랙월.
@@ -589,18 +604,8 @@ function mixErosion(p, A, erosion, seed) {
   }
 }
 
-// 룰렛 그림 한 장(PNG). wall 이고 erosion(0~1 미만)이 있으면 평범한 룰렛이 블랙월로 침식당하는 중간 모습.
-function renderSlot(o = {}) {
-  if (o.wall && o.erosion === 0) return paintSlot({ ...o, wall: false, hacked: false }).png(); // 잠식 0단계: 멀쩡한 평범한 룰렛
-  if (o.wall && o.erosion != null && o.erosion < 1) {
-    const normal = paintSlot({ ...o, wall: false, hacked: false });
-    const A = Buffer.from(normal.buf);
-    const p = paintSlot({ ...o, wall: true });
-    mixErosion(p, A, o.erosion, (o.phase ?? 0) + 5);
-    return p.png();
-  }
-  return paintSlot(o).png();
-}
+// 룰렛 그림 한 장(PNG)
+const renderSlot = (o = {}) => paintSlot(o).png();
 
 // 블랙월 게이트웨이 룰렛의 위 판: 'ARCADE ROULETTE' 대신 깨진 'BLACKWALL GATEWAY'
 function wallPlate(p, seed = 0, level = 0) {
@@ -622,6 +627,14 @@ function drawWallBg(p) {
     p.roundRect(WIN_X[i], WIN_Y, WIN_W, WIN_H, 10, '#1a0a0d');
     p.strokeRoundRect(WIN_X[i], WIN_Y, WIN_W, WIN_H, 10, 1.5, '#ff3a4a');
   }
+}
+function getWallBg() {
+  if (!wallBg) {
+    const p = getPainter();
+    drawWallBg(p);
+    wallBg = Buffer.from(p.buf);
+  }
+  return wallBg;
 }
 // 오염: 네 모서리 블록(붉은·어두운·빠진 칸·회로 막대) + 테두리를 따라 흐르는 붉은 줄기 + 드문 붉은 점. seed 로 모양이 정해진다.
 function wallOverlay(p, seed = 0) {
@@ -663,15 +676,7 @@ function tintBlackwall(p, seed = 0) {
   }
 }
 
-// ── 해킹 침입 연출(해킹 툴을 쓰면 다시 돌리기 전에 짧게) ─────────────────────
-// 1·2단계: 평범한 룰렛 기계가 점점 해킹된 기계 색으로 물들고, 위 판의 'ARCADE ROULETTE' 글자가 점점 더 깨진다(3단계에서 SYSTEM HACKED).
-// 세 단계 모두 직전 꽝 결과(점점 어둡게) 위 정중앙에 해킹 툴 해골이 점점 크게 뜬다. 3단계는 완전히 해킹된 기계.
-const INTRO_STEPS = [
-  { mix: 0.15, brand: 'ARC4DE  RO#LET7E', brandColor: '#f5c542', broken: 1, skull: 70, dim: 0.7, power: 0.9 },
-  { mix: 0.6, brand: 'A#C4D3  R0U#L37E', brandColor: '#e8b86a', broken: 2, skull: 112, dim: 0.45, power: 1.6 },
-  { final: true, skull: 140, dim: 0.25, power: 1.0 },
-];
-
+// ── 깨진 글자(해킹 침입 연출·블랙월) ─────────────────────
 // 글자 일부를 기호로 바꿔 깨뜨린다(단계가 높을수록 많이). 같은 seed 면 늘 같은 모양.
 function corruptText(str, level, seed) {
   const rand = seeded(seed), glyphs = '#@%&$?/0';
@@ -711,67 +716,8 @@ function drawBrokenPlate(p, f, plateY, items, level, seed) {
     p.rect(90 + rand() * 420, plateY + 6 + rand() * (PLATE_H - 14), w, h, noise[Math.floor(rand() * noise.length)]);
   }
 }
-const INTRO_STEP_COUNT = INTRO_STEPS.length;
-
-// 두 배경 버퍼를 t 만큼 섞어 painter 버퍼에 넣는다(0 = 평범한 기계, 1 = 해킹된 기계)
-function mixInto(p, a, b, t) {
-  const buf = p.buf;
-  for (let i = 0; i < buf.length; i++) buf[i] = a[i] + (b[i] - a[i]) * t;
-}
-const lerpHex = (h1, h2, t) => {
-  const c = (h, k) => parseInt(h.slice(1 + k * 2, 3 + k * 2), 16);
-  return '#' + [0, 1, 2].map(k => Math.round(c(h1, k) + (c(h2, k) - c(h1, k)) * t).toString(16).padStart(2, '0')).join('');
-};
-
-/**
- * 해킹 침입 연출 그림 한 장(PNG).
- * @param {object} o
- * @param {Array<string>} o.reels  직전 결과 릴(꽝)
- * @param {number} [o.bet]
- * @param {number} o.step          0 ~ INTRO_STEP_COUNT-1
- */
-function renderHackIntro({ reels, bet, step = 0 }) {
-  const st = INTRO_STEPS[Math.max(0, Math.min(INTRO_STEP_COUNT - 1, step))];
-  const p = getPainter();
-  const f = getFont();
-  const final = !!st.final;
-  if (final) {
-    getHackBg().copy(p.buf);
-    drawHackDecor(p, step);
-  } else {
-    mixInto(p, getBg(), getHackBg(), st.mix);
-    // 위 판 글자를 깨진 글자로 다시 쓴다(판 안쪽만 덮어 테두리는 그대로)
-    p.roundRect(53, TOP_PLATE_Y + 3, 494, PLATE_H - 6, 10, lerpHex('#150a14', '#07031a', st.mix));
-    drawBrokenPlate(p, f, TOP_PLATE_Y, [{ text: st.brand, x: 300, align: 'center', size: 19, color: st.brandColor }], st.broken, 31 + step * 7);
-    drawBulbs(p, step);
-  }
-  for (let i = 0; i < 3; i++) {
-    if (reels?.[i]) {
-      const [ox, oy] = SYMBOL_OFFSET[reels[i]] || [0, 0];
-      drawSymbol(p, reels[i], WIN_X[i] + WIN_W / 2 + ox, WIN_CY + oy);
-    }
-    if (st.dim < 1) dimWindow(p, WIN_X[i], st.dim);
-  }
-  // 아래 판: 직전 꽝 결과(베팅·손실)가 단계마다 점점 깨진다(글자가 기호로 바뀌는 건 2단계부터)
-  const lvl = step + 1;
-  const bottom = [{ text: corruptText(`-${bet ?? 0} XP`, step, 71 + step), x: 492, align: 'right', size: 22, color: '#ff9a9a' }];
-  if (bet != null) bottom.unshift({ text: corruptText(`베팅 : ${bet} XP`, step, 53 + step), x: 108, align: 'left', size: 20, color: '#ffe9a8' });
-  drawBrokenPlate(p, f, BOTTOM_PLATE_Y, bottom, lvl, 97 + step * 11);
-  drawSkull(p, 300, WIN_CY, st.skull); // 정중앙 해골이 단계마다 커진다(글리치에 같이 흔들린다)
-  applyGlitch(p, 11 + step * 5, st.power);
-  return p.png();
-}
-
-// ── 역린 발동 연출: 알바트리온 용 속성 도트 연출(레이드 '용의 숨결'과 같은 결) ───────────────────────────
+// ── 역린: 알바트리온 용 속성 도트(레이드 '용의 숨결'과 같은 결) ───────────────────────────
 // 레이드 연출과 같은 문법으로 그린다: 4px 도트 격자 · 순서 디더링(Bayer)으로 색 경계 · 부드러운 잡음(fbm) · 용 속성 램프(검보라 → 자홍 → 분홍 → 흰색).
-// 고른 칸에 용의 기운이 모여 터지며, 원래 칸의 그림이 불타는 종이처럼 잡음 무늬를 따라 타들어 가 사라지고 그 자리에서 새 릴이 돌기 시작한다.
-// 빛줄기와 불씨는 칸 밖(이웃한 릴·위아래 판)으로 번진다.
-//  ① 응축 : 칸이 어두워지고 한가운데 용의 기운이 작게 맺힌다 · 도트 고리가 돈다
-//  ② 격발 : 기운이 커지며 방사 빛줄기가 뻗고 칸의 그림이 가장자리부터 타들어 간다
-//  ③ 폭발 : 빛줄기가 기계 전체로 번지고 충격 고리가 퍼지며 대부분 타 없어져 새 릴이 드러난다
-//  ④ 여운 : 불씨와 가루가 흩날리고 칸은 용의 빛 테두리로 남는다 — 이어서 그 칸만 돈다
-const REROLL_INTRO_COUNT = 4;
-const REROLL_TEXT = ['역린 발동 중...', '역린 발동 중...', '역린 발동 중...', '역린 발동 중...']; // 그림 안 문구도 모두 같게
 const DRG = ['#12041a', '#2a0c52', '#5a1a96', '#9a2ab4', '#d84aa8', '#f0a8e8', '#ffffff']; // 레이드 용 속성 램프에서 어두운 쪽을 보랏빛으로 비튼 것(검보라 → 보라 → 자홍 → 연분홍 → 흰색)
 const DRG_LINE = '#0a0210';
 const CELL = 4; // 도트 한 칸(설계 좌표). 레이드 연출의 AG 와 같은 크기
@@ -800,18 +746,6 @@ const cell = (p, ci, cj, hex) => p.rect(ci * CELL, cj * CELL, CELL, CELL, hex);
 
 const inSkip = (skip, px, py) => !!skip && (Array.isArray(skip) ? skip : [skip]).some(r => px > r.x0 && px < r.x1 && py > r.y0 && py < r.y1);
 const winRect = (i, pad = 3) => ({ x0: WIN_X[i] - pad, x1: WIN_X[i] + WIN_W + pad, y0: WIN_Y - pad, y1: WIN_Y + WIN_H + pad });
-// 칸 테두리 바깥으로 번지는 용의 열기: 칸에서 멀어질수록 램프가 식는다(디더링). 칸 둘레가 달아오른 듯 보인다.
-function dragonHalo(p, rect, reach, strength = 1) {
-  for (let cj = Math.floor((rect.y0 - reach) / CELL); cj < Math.ceil((rect.y1 + reach) / CELL); cj++) for (let ci = Math.floor((rect.x0 - reach) / CELL); ci < Math.ceil((rect.x1 + reach) / CELL); ci++) {
-    const px = ci * CELL + CELL / 2, py = cj * CELL + CELL / 2;
-    if (px < 26 || px > 574 || py < 14 || py > 242) continue;
-    const dx = Math.max(rect.x0 - px, 0, px - rect.x1), dy = Math.max(rect.y0 - py, 0, py - rect.y1), dist = Math.hypot(dx, dy);
-    if (dist <= 0.1 || dist > reach) continue; // 칸 안쪽은 건드리지 않는다
-    const v = (1 - dist / reach) * strength;
-    if (v < 0.22) continue;
-    cell(p, ci, cj, hexA(dramp(0.5 + v * 0.5, ci, cj), 0.25 + v * 0.65));
-  }
-}
 // 용의 기운 한 덩어리: 중심에 맺힌 빛(core) + 방사 빛줄기(ray) + 잡음을 4px 도트 격자에 용 램프(디더링)로 칠한다. skip 은 칠하지 않을 사각형(결과 화면에서 심볼을 가리지 않게).
 function dragonField(p, { cx, cy, R, coreR, power = 1, rays = 13, rot = 0, seed = 11, skip = null, alphaK = 1, pal = DRG }) {
   const X0 = 26, X1 = 574, Y0 = 14, Y1 = 242;
@@ -853,75 +787,6 @@ function dragonSparks(p, seed, count, cx, cy, spread, big = false) {
   }
 }
 
-/**
- * 역린 발동 연출 그림 한 장(PNG).
- * @param {object} o
- * @param {Array<string>} o.reels  지금 결과 릴(심볼 3개)
- * @param {number} o.index         다시 돌릴 릴(0~2)
- * @param {number} [o.bet]
- * @param {number} o.step          0 ~ REROLL_INTRO_COUNT-1
- */
-function renderRerollIntro({ reels, bet, index = 0, step = 0, hacked = false }) {
-  const st = Math.max(0, Math.min(REROLL_INTRO_COUNT - 1, step));
-  const p = getPainter(), f = getFont();
-  const base = hacked ? getHackBg() : getBg(); // 해킹 툴을 먼저 썼으면 해킹된 기계 위에서 역린이 발동한다
-  base.copy(p.buf);
-  if (hacked) drawHackDecor(p, st); else drawBulbs(p, st);
-  const x = WIN_X[index], cx = x + WIN_W / 2, cy = WIN_Y + WIN_H / 2;
-  for (let i = 0; i < 3; i++) {
-    if (reels?.[i]) { const [ox, oy] = SYMBOL_OFFSET[reels[i]] || [0, 0]; drawSymbol(p, reels[i], WIN_X[i] + WIN_W / 2 + ox, WIN_CY + oy); }
-    if (i !== index) dimWindow(p, WIN_X[i], 0.5);
-  }
-  const old = Buffer.from(p.buf); // 타들어 가기 전 모습
-  drawSpinningWindow(p, x, 3, index, base, null);
-  const fresh = Buffer.from(p.buf); // 그 자리에서 돌고 있는 새 릴
-  old.copy(p.buf);
-
-  // 칸 안: 잡음 무늬를 따라 타들어 간다(진행도 prog 보다 잡음이 작은 곳부터 새 릴로 바뀜, 경계는 불타는 가장자리)
-  const prog = [0, 0.3, 0.78, 1.05][st], dark = [0.55, 0.62, 1, 1][st];
-  const c0 = Math.floor(x / CELL), c1 = Math.ceil((x + WIN_W) / CELL), r0 = Math.floor(WIN_Y / CELL), r1 = Math.ceil((WIN_Y + WIN_H) / CELL);
-  const burn = [];
-  for (let cj = r0; cj < r1; cj++) for (let ci = c0; ci < c1; ci++) {
-    const px = ci * CELL + CELL / 2, py = cj * CELL + CELL / 2;
-    if (px < x || px > x + WIN_W || py < WIN_Y || py > WIN_Y + WIN_H) continue;
-    // 가장자리일수록 먼저 타들어 간다(잡음 + 중심에서의 거리)
-    const d = Math.hypot((px - cx) / (WIN_W / 2), (py - cy) / (WIN_H / 2)), n = fbm(px / 9, py / 9, 5) * 0.75 + (1 - Math.min(1, d)) * 0.25;
-    if (n < prog - 0.07) copyCell(p, fresh, ci, cj);
-    else if (n < prog - 0.02) burn.push([ci, cj, 0.98]);
-    else if (n < prog + 0.035) burn.push([ci, cj, 0.62 + (prog + 0.035 - n) * 6]);
-    else if (dark < 1) darkenCell(p, ci, cj, dark);
-  }
-  for (const [ci, cj, v] of burn) cell(p, ci, cj, dramp(v, ci, cj));
-
-  // 용의 기운: 한가운데 맺힌 빛 + 방사 빛줄기 + 잡음. 칸 밖으로도 번지되 기계 몸체 안쪽에서만.
-  dragonField(p, { cx, cy, R: [78, 130, 250, 190][st], coreR: [30, 44, 66, 40][st], power: [0.25, 0.8, 1, 0.45][st], rot: st * 0.35, seed: 11 + st });
-  // 충격 고리(도트로 이어진 고리) — 단계가 갈수록 멀리 퍼진다
-  dragonRing(p, cx, cy, [38, 74, 150, 224][st], st === 2 ? 1.4 : 0.9, st === 3 ? 0.4 : 0.78, st === 3 ? 0.55 : 0.9);
-  const X0 = 26, X1 = 574, Y0 = 14, Y1 = 242;
-  // 불씨·가루: 분홍·흰 도트가 흩날린다(단계가 갈수록 멀리, 마지막엔 드문드문)
-  const spread = [60, 100, 230, 250][st], count = [14, 24, 110, 70][st], rnd = seeded(47 + st * 5);
-  for (let k = 0; k < count; k++) {
-    const a = rnd() * Math.PI * 2, dd = (0.2 + rnd() * 0.8) * spread, gx = Math.floor((cx + Math.cos(a) * dd) / CELL), gy = Math.floor((cy + Math.sin(a) * dd * 0.8 - (st >= 2 ? rnd() * 26 : 0)) / CELL);
-    const gxp = gx * CELL, gyp = gy * CELL;
-    if (gxp < X0 || gxp > X1 || gyp < Y0 || gyp > Y1) continue;
-    const bright = rnd() < 0.3, col = bright ? '#ffffff' : rnd() < 0.5 ? '#e0b0ff' : '#c04ae0';
-    cell(p, gx, gy, col);
-    if (bright && st >= 1) { cell(p, gx + 1, gy, '#e8b8ff'); cell(p, gx - 1, gy, '#e8b8ff'); cell(p, gx, gy + 1, '#e8b8ff'); cell(p, gx, gy - 1, '#e8b8ff'); } // 십자 반짝임
-  }
-  // 칸 테두리: 용의 빛(도트 램프)으로 — 단계가 갈수록 밝고 두껍다
-  const rim = [['#12041a', '#2a0c52', '#5a1a96'], ['#2a0c52', '#7a2ac0', '#c04ae0'], ['#5a1a96', '#c04ae0', '#e8c0ff'], ['#2a0c52', '#7a2ac0', '#d8b0ff']][st];
-  p.strokeRoundRect(x - 8, WIN_Y - 8, WIN_W + 16, WIN_H + 16, 18, 4, rim[0]);
-  p.strokeRoundRect(x - 5, WIN_Y - 5, WIN_W + 10, WIN_H + 10, 15, 3, rim[1]);
-  p.strokeRoundRect(x - 2, WIN_Y - 2, WIN_W + 4, WIN_H + 4, 12, 2, rim[2]);
-  p.strokeRoundRect(x - 10, WIN_Y - 10, WIN_W + 20, WIN_H + 20, 20, 1.5, DRG_LINE); // 어두운 외곽선(도트 그림 느낌)
-  const py = BOTTOM_PLATE_Y + PLATE_H / 2 - 1;
-  if (st >= 2) p.roundRect(53, BOTTOM_PLATE_Y + 3, 494, PLATE_H - 6, 10, '#150a14', 0.7); // 빛줄기가 판 위로 번져도 글자가 읽히게
-  if (bet != null) p.text(f, `베팅 : ${bet} XP`, 108, py, { size: 20, color: '#ffe9a8', align: 'left' });
-  p.text(f, REROLL_TEXT[st], 492, py, { size: 22, color: ['#c8a0f0', '#e0b8ff', '#ffffff', '#e0b8ff'][st], align: 'right' });
-  if (hacked) applyGlitch(p, st + 7);
-  return p.png();
-}
-
 // 대기(로비) 화면: 한 번만 그려 보관한다 — 로비를 열 때마다 새로 그리지 않는다.
 function idleImage() {
   if (!idle) idle = renderSlot({ reels: ['7️⃣', '7️⃣', '7️⃣'], right: '베팅을 골라 주세요', rightColor: '#c9b8a0' });
@@ -956,4 +821,12 @@ function symbolBounds(key) {
   return { ...box, dx: (box.left + box.right) / 2 - cx, dy: (box.top + box.bottom) / 2 - cy };
 }
 
-module.exports = { renderSlot, renderHackIntro, renderRerollIntro, REROLL_INTRO_COUNT, INTRO_STEP_COUNT, idleImage, warmUp, symbolBounds, drawSymbol, SYMBOLS };
+module.exports = {
+  renderSlot, paintSlot, idleImage, warmUp, symbolBounds, drawSymbol, SYMBOLS,
+  // 룰렛연출.js 가 쓰는 부품
+  parts: {
+    SCALE, WIN_X, WIN_Y, WIN_W, WIN_H, WIN_CY, TOP_PLATE_Y, BOTTOM_PLATE_Y, PLATE_H, PANES, PANE_COLOR, FACE_H, HACK, DRG, DRG_LINE, CELL,
+    getFont, getPainter, getBg, getHackBg, getWallBg, makeTape, drawReel, shadePane, dimWindow, drawBulbs, drawHackDecor, topText, plateText,
+    getSkull, applyGlitch, corruptText, drawBrokenPlate, wallPlate, wallOverlay, mixErosion, dramp, fbm, cell, copyCell, darkenCell, dragonField, dragonRing, dragonSparks, seeded,
+  },
+};

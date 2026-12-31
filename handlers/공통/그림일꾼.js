@@ -1,4 +1,4 @@
-// 그림일꾼.js — 전적·레이드·주간 결산 그림과 맵 추첨 연출을 별도 스레드에서 그린다. 한 장에 0.1~0.3초(움직이는 그림은 몇 초)씩 걸리는 순수 계산이라,
+// 그림일꾼.js — 전적·레이드·주간 결산 그림과 맵 추첨·룰렛 연출을 별도 스레드에서 그린다. 한 장에 0.1~0.3초(움직이는 그림은 몇 초)씩 걸리는 순수 계산이라,
 // 봇 스레드에서 그리면 그동안 다른 버튼·명령이 모두 멈춘다.
 //
 // 쓰는 법: const png = await paint('lol', view)
@@ -22,12 +22,14 @@ const PAINTERS = {
   compare: view => require('../전적/비교그림').renderCompare(view),
   weekly: view => require('../레벨/주간그림').renderWeekly(view),
   mapSpin: (game, plan) => require('../매치/맵연출').spin(game, plan),
+  slotSpin: view => require('../게임/룰렛연출').spin(view),
   raidRecruit: raid('renderRecruit'),
   raidBattle: raid('renderBattle'),
   raidEnd: raid('renderEnd'),
 };
 const isRaid = kind => kind.startsWith('raid');
-const MOVING = new Set(['mapSpin']);
+const MOVING = new Set(['mapSpin', 'slotSpin']);
+const MOVING_WAIT = 4;             // 한 일꾼에 이만큼 밀려 있으면 움직이는 그림은 받지 않는다(기다리다 연출이 너무 늦어진다)
 
 // ── 레이드 자료 ── 그림이 읽는 값만 추린다(메시지·타이머는 넘길 수 없다). 몬스터는 함수가 들어 있을 수 있어 id 만 보낸다.
 const RAID_KEYS = ['party', 'battle', 'battleStartedAt', 'endedAt', 'showingResult', 'escStage', 'ambushStage'];
@@ -118,6 +120,7 @@ function send(slot, kind, args) {
 // 그림 한 장(PNG Buffer). 폰트를 못 읽는 등 그릴 수 없으면 null.
 async function paint(kind, ...args) {
   const slot = !pool ? null : isRaid(kind) ? pool[0] : pool.filter(s => s.worker).sort((a, b) => a.jobs.size - b.jobs.size || b.index - a.index)[0];
+  if (slot?.worker && MOVING.has(kind) && slot.jobs.size >= MOVING_WAIT) throw new Error('그림이 많이 밀려 있음');
   if (slot?.worker) {
     try {
       return await send(slot, kind, isRaid(kind) ? [packRaid(args[0]), ...args.slice(1)] : args);

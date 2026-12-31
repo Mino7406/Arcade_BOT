@@ -5,7 +5,9 @@
 const fs = require('fs');
 const path = require('path');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } = require('discord.js');
-const { renderSlot, renderHackIntro, renderRerollIntro, REROLL_INTRO_COUNT, INTRO_STEP_COUNT, idleImage } = require('./룰렛그림');
+const { renderSlot, idleImage } = require('./룰렛그림');
+const { playMs } = require('./룰렛연출');
+const { paint } = require('../공통/그림일꾼');
 const { applyXp, getXp, levelFromXp, isLevelsLoaded, isExcludedGuild, announceLevelUp, isMinigameXpFrozen, isRaidXpFrozen } = require('../레벨/레벨링');
 const { isTestGuild } = require('../../config');
 const { kstDateString, timeUntilKstMidnight } = require('../공통/시간');
@@ -100,24 +102,12 @@ function resolvePayout(reels) {
   return { multiplier: 0, kind: 'none', symbol: null };
 }
 
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
+let sleep = ms => new Promise(resolve => setTimeout(resolve, ms)); // 테스트에서 기다림을 줄일 수 있게
 
-// 릴 3개 중 어느 인덱스끼리 심볼이 같은지(당첨 조합) 반환 — 결과 버튼을 초록으로 강조하는 데 사용.
-const SPIN_STEP_MS = 1300; // 릴이 하나씩 멈추는 간격(처음 그림 → 첫 릴 → 둘째 릴 → 결과, 총 약 4초)
-
-// 실제 슬롯머신처럼 릴이 하나씩 순서대로 멈추는 연출. finalReels 는 이미 정해진 결과이고,
-// 첫 그림(전부 돌아감)은 호출하는 쪽에서 보내고, 여기서는 "첫 릴 멈춤 → 둘째 릴 멈춤"까지 고쳐 준다.
-// 마지막 결과 그림은 호출하는 쪽이 이어서 고친다. 수정은 총 3번(예전엔 6번)이라 디스코드 수정 제한에도 여유가 있다.
-async function animateSpin(message, lobby, bet, finalReels, hacks = 0, wall = false) {
-  const stages = [[finalReels[0], null, null], [finalReels[0], finalReels[1], null]];
-  for (let i = 0; i < stages.length; i++) {
-    await sleep(SPIN_STEP_MS);
-    await message.edit(buildSpinningPayload(lobby, bet, stages[i], i + 1, hacks, wall)).catch(() => {});
-  }
-  await sleep(SPIN_STEP_MS);
-}
+// 릴이 도는 모습은 움직이는 그림 한 장(룰렛연출.js)이다. 카드에 올린 뒤 그 길이에 받는 시간을 더한 만큼 기다렸다가 결과로 고친다.
+// 그림이 결과 장면에서 멈춰 있어서 조금 늦게 고쳐도 티가 나지 않는다.
+const LOAD_MS = 1200;
+const STILL_MS = 1500; // 움직이는 그림을 못 그렸을 때 멈춘 그림을 보여 주는 시간
 
 function getLobbies(client) {
   if (!client.rouletteLobbies) client.rouletteLobbies = new Map();
@@ -198,56 +188,28 @@ function buildLobbyPayload(lobby, extra = {}) {
   return payload(buildLobbyCard(lobby), { keepAttachments: !first, ...rest, ...(withImage ? { files: [slotFile(idleImage())] } : {}) });
 }
 
-// 릴이 도는 중: reels 에서 null 인 릴은 아직 돌고 있다(stage 가 오를수록 하나씩 멈춘다).
-function buildSpinningPayload(lobby, bet, reels, phase = 0, hacks = 0, wall = false) {
-  const png = renderSlot({ reels, bet, phase, right: '돌리는 중...', rightColor: '#c9b8a0', hacked: hacks > 0 || wall, wall }); // 블랙월: 돌기 전에 이미 완전히 잠식된 상태
-  if (wall) return payload(card({
-    color: WALL_COLOR,
-    header: `${gatewayEmoji()} 룰렛머신`,
-    sub: [`<@${lobby.userId}>`, `${gatewayEmoji()} ${GATEWAY_NAME} 사용`],
-    blocks: [{ image: SLOT_URL, divider: true }],
-    footer: `${gatewayEmoji()} 블랙월 너머에서 결과를 가져오는 중...`,
-  }), { files: [slotFile(png)] });
+// 릴이 도는 중인 카드. gif: 움직이는 그림 한 장. 그리지 못했으면 없이 부르고, 그때는 도는 모습의 멈춘 그림을 보여 준다.
+function buildSpinningPayload(lobby, bet, { hacks = 0, wall = false, reroll = null, intro = false, reels = [null, null, null] } = {}, gif = null) {
+  const look = wall ? { color: WALL_COLOR, icon: gatewayEmoji(), sub: `${gatewayEmoji()} ${GATEWAY_NAME} 사용`, footer: `${gatewayEmoji()} 블랙월 너머에서 결과를 가져오는 중...` }
+    : reroll != null ? { color: REROLL_COLOR, icon: rerollEmoji(), sub: `${rerollEmoji()} ${REROLL_NAME} 사용`, footer: `${rerollEmoji()} 역린 발동 중...` }
+    : hacks > 0 ? { color: HACK_COLOR, icon: hackToolEmoji(), footer: `${hackToolEmoji()} ${hackToolWith('으로')} ${intro ? '시스템에 침입해 ' : ''}결과를 다시 돌리는 중...` }
+    : { color: COLORS.info, icon: '🎰', sub: '릴이 돌아가는 중...', footer: '🎰 두근두근... 릴이 하나씩 멈춰요' };
+  const image = gif ?? renderSlot({ reels, bet, phase: 1, right: '돌리는 중...', rightColor: '#c9b8a0', hacked: hacks > 0 || wall, wall });
+  const name = gif ? 'slot.gif' : SLOT_FILE;
   return payload(card({
-    color: hacks > 0 ? HACK_COLOR : COLORS.info,
-    header: hacks > 0 ? `${hackToolEmoji()} 룰렛머신` : '🎰 룰렛머신',
-    sub: [`<@${lobby.userId}>`, hacks > 0 ? null : '릴이 돌아가는 중...', hackLabel(hacks)].filter(Boolean),
-    blocks: [{ image: SLOT_URL, divider: true }], // 결과 카드와 같은 자리에 구분선(그림이 위아래로 움직이지 않게)
-    footer: hacks > 0 ? `${hackToolEmoji()} ${hackToolWith('으로')} 결과를 다시 돌리는 중...` : '🎰 두근두근... 릴이 하나씩 멈춰요',
-  }), { files: [slotFile(png)] });
+    color: look.color,
+    header: `${look.icon} 룰렛머신`,
+    sub: [`<@${lobby.userId}>`, look.sub, hackLabel(hacks)].filter(Boolean),
+    blocks: [{ image: `attachment://${name}`, divider: true }], // 결과 카드와 같은 자리에 구분선(그림이 위아래로 움직이지 않게)
+    footer: look.footer,
+  }), { files: [new AttachmentBuilder(image, { name })] });
 }
 
-// 블랙월 게이트웨이 발동: 돌리기 전에 평범한 룰렛이 가장자리부터 블랙월에 잠식당하는 장면(step 0~3, erosion 은 번진 정도).
-const WALL_EROSION = [0, 0.2, 0.45, 0.7, 0.92]; // 0단계는 잠식 전 멀쩡한 룰렛, 1~4단계가 잠식
-function buildWallErosionPayload(lobby, bet, step) {
-  const intact = step === 0;
-  const png = renderSlot({ reels: [null, null, null], bet, phase: step, right: intact ? '' : '잠식 중...', rightColor: '#ff6a78', hacked: !intact, wall: true, erosion: WALL_EROSION[step] });
-  return payload(card({
-    color: WALL_COLOR,
-    header: `${gatewayEmoji()} 룰렛머신`,
-    sub: [`<@${lobby.userId}>`, `${gatewayEmoji()} ${GATEWAY_NAME} 사용`],
-    blocks: [{ image: SLOT_URL, divider: true }],
-    footer: intact ? `${gatewayEmoji()} ${GATEWAY_NAME} 가동...` : `${gatewayEmoji()} 블랙월이 룰렛을 잠식하는 중... ${'▓'.repeat(step)}${'░'.repeat(Math.max(0, WALL_EROSION.length - 1 - step))}`,
-  }), { files: [slotFile(png)] });
-}
-
-// 해킹 침입 연출 카드(해킹 툴을 쓴 뒤 다시 돌리기 전). reels: 직전 꽝 결과, step: 단계 번호.
-const INTRO_STEP_MS = 900; // 단계 사이 간격(3단계 ≈ 2.7초). 디스코드 메시지 수정 제한(약 5초에 5번) 안쪽
-function buildHackIntroPayload(lobby, bet, reels, step, hacks) {
-  const png = renderHackIntro({ reels, bet, step });
-  return payload(card({
-    color: HACK_COLOR,
-    header: `${hackToolEmoji()} 룰렛머신`,
-    sub: [`<@${lobby.userId}>`, hackLabel(hacks)].filter(Boolean),
-    blocks: [{ image: SLOT_URL, divider: true }],
-    footer: `${hackToolEmoji()} ${hackToolWith('으로')} 시스템에 침입하는 중...`,
-  }), { files: [slotFile(png)] });
-}
-
-function buildResultPayload(lobby, { bet, resultLine, netLine, net, reels, multiplier = 0, hacks = 0, gateway = false, rerolled = null, rerollNote = '' }, extra = {}) {
+// 결과 그림에 넘길 값. 움직이는 그림의 마지막 장면도 이것으로 그린다.
+function resultSlot({ bet, net, reels, multiplier = 0, hacks = 0, gateway = false, rerolled = null }) {
   const win = net > 0;
   const jackpot = reels[0] === reels[1] && reels[1] === reels[2] && reels[0] === '7️⃣';
-  const png = renderSlot({
+  return {
     reels, bet, jackpot, winIdx: matchIndices(reels),
     right: net > 0 ? `+${net} XP` : net === 0 ? '본전' : `${net} XP`,
     rightColor: win ? '#7dff9d' : net === 0 ? '#ffe9a8' : '#ff9a9a',
@@ -257,7 +219,12 @@ function buildResultPayload(lobby, { bet, resultLine, netLine, net, reels, multi
     wall: gateway,
     rerolled,
     phase: hacks > 0 || gateway ? 7 : 0, // 해킹 모드 결과 그림의 글리치 모양(프레임 번호)
-  });
+  };
+}
+
+function buildResultPayload(lobby, view, extra = {}) {
+  const { resultLine, netLine, net, hacks = 0, gateway = false, rerolled = null, rerollNote = '' } = view, win = net > 0;
+  const png = renderSlot(resultSlot(view));
   return payload(card({
     color: gateway ? WALL_COLOR : rerolled != null ? REROLL_COLOR : hacks > 0 ? HACK_COLOR : win ? 0xFFD700 : COLORS.muted,
     header: gateway ? `${gatewayEmoji()} 룰렛머신` : rerolled != null ? `${rerollEmoji()} 룰렛머신` : hacks > 0 ? `${hackToolEmoji()} 룰렛머신` : '🎰 룰렛머신',
@@ -524,76 +491,23 @@ function resultView(bet, spin, hacks, reroll = null) {
   return { bet, resultLine, netLine, net, reels, multiplier, hacks, gateway: !!spin.gateway, ...(reroll ? { rerolled: reroll.index, rerollNote: reroll.note } : {}) };
 }
 
-// 역린 발동 장면(돌기 전 4장): 알바트리온 용 속성 도트 연출 — 용의 기운이 모이고, 칸의 그림이 타들어 가며 새 릴이 드러난다.
-const REROLL_FOOTERS = ['역린 발동 중...', '역린 발동 중...', '역린 발동 중...', '역린 발동 중...']; // 장면마다 다르던 문구를 모두 같게
-function buildRerollIntroPayload(lobby, bet, reels, index, step, hacks = 0) {
-  const png = renderRerollIntro({ reels, bet, index, step, hacked: hacks > 0 });
-  return payload(card({
-    color: REROLL_COLOR,
-    header: `${rerollEmoji()} 룰렛머신`,
-    sub: [`<@${lobby.userId}>`, `${rerollEmoji()} ${REROLL_NAME} 사용`, hackLabel(hacks)].filter(Boolean),
-    blocks: [{ image: SLOT_URL, divider: true }],
-    footer: `${rerollEmoji()} ${REROLL_FOOTERS[step] ?? REROLL_FOOTERS[0]}`,
-  }), { files: [slotFile(png)] });
-}
-// 역린 사용: 다시 돌릴 릴(index)만 금빛 테두리로 강조하고 그 칸만 돌아간다(나머지는 직전 결과 그대로 어둡게). reels 에서 null 인 칸이 도는 중.
-function buildRerollSpinPayload(lobby, bet, reels, index, phase = 0, hacks = 0) {
-  const png = renderSlot({ reels, bet, phase, rerollIdx: index, hacked: hacks > 0, right: '역린 발동 중...', rightColor: '#ffb0dc' });
-  return payload(card({
-    color: REROLL_COLOR,
-    header: `${rerollEmoji()} 룰렛머신`,
-    sub: [`<@${lobby.userId}>`, `${rerollEmoji()} ${REROLL_NAME} 사용`, hackLabel(hacks)].filter(Boolean),
-    blocks: [{ image: SLOT_URL, divider: true }],
-    footer: `${rerollEmoji()} 역린 발동 중...`,
-  }), { files: [slotFile(png)] });
-}
-
 // 채널에 릴이 하나씩 멈추는 연출을 보여 주고 결과로 고친다. message 가 있으면(해킹 툴로 다시 돌릴 때) 그 카드를 그대로 다시 돌린다.
 // 결과가 실제로 올라간 메시지를 돌려준다(수정이 끝내 실패해 새로 보냈으면 새 메시지).
-async function revealSpin(channel, message, lobby, bet, spin, hacks, introReels = null, reroll = null) {
-  const wall = !!spin.gateway; // 블랙월 게이트웨이 발동: 돌기 전에 평범한 룰렛이 블랙월에 잠식당하고, 덮인 뒤 붉은 블랙월 룰렛이 돈다
-  if (wall) {
-    for (let step = 0; step < WALL_EROSION.length; step++) {
-      const pl = buildWallErosionPayload(lobby, bet, step);
-      if (!message) message = await channel.send(pl);
-      else { try { await message.edit(pl); } catch { message = null; } }
-      if (message) await sleep(INTRO_STEP_MS);
-    }
-  }
-  // 해킹 툴을 처음 쓸 때만 바로 돌리지 않고 침입 연출부터(연속 2회째부터는 연출 없이 바로 돈다).
-  if (hacks === 1 && introReels && message) {
-    for (let step = 0; step < INTRO_STEP_COUNT && message; step++) {
-      try { await message.edit(buildHackIntroPayload(lobby, bet, introReels, step, hacks)); } catch { message = null; }
-      if (message) await sleep(INTRO_STEP_MS);
-    }
-  }
-  if (reroll) {
-    // 역린: 용의 기운에 칸이 타들어 가고(4장) → 그 칸만 돌다가 → 새 결과로 멈춘다(나머지 칸은 그대로)
-    const { index, prevReels } = reroll;
-    const spinning = prevReels.map((r, i) => (i === index ? null : r));
-    const frames = [
-      ...Array.from({ length: REROLL_INTRO_COUNT }, (_, step) => [buildRerollIntroPayload(lobby, bet, prevReels, index, step, hacks), INTRO_STEP_MS]),
-      // 돌아가는 칸을 충분히 보여 주려고 여러 장(한 장이 1.3초)으로 나눈다
-      ...[1, 2, 3].map(ph => [buildRerollSpinPayload(lobby, bet, spinning, index, ph, hacks), SPIN_STEP_MS]),
-    ];
-    for (const [pl, wait] of frames) {
-      if (message) { try { await message.edit(pl); } catch { message = null; } }
-      if (!message) message = await channel.send(pl);
-      await sleep(wait);
-    }
-  }
-  const first = buildSpinningPayload(lobby, bet, [null, null, null], 0, hacks, wall);
-  if (!reroll && message) {
-    try { await message.edit(first); } catch { message = null; } // 카드가 지워졌으면 새로 올린다
-  }
-  if (!reroll) {
-    if (!message) message = await channel.send(first);
-    await animateSpin(message, lobby, bet, spin.reels, hacks, wall);
-  }
+// prevReels: 해킹 툴로 다시 돌릴 때의 직전 릴. 처음 쓸 때(hacks 1)는 침입하는 장면부터 보여 준다.
+// 블랙월은 도는 동안 잠식되고, 역린은 고른 칸만 타 버리고 다시 돈다.
+async function revealSpin(channel, message, lobby, bet, spin, hacks, prevReels = null, reroll = null) {
+  const view = resultView(bet, spin, hacks, reroll), mode = { hacks, wall: !!spin.gateway, reroll: reroll ? reroll.index : null, intro: hacks === 1 && !!prevReels && !reroll };
+  const from = reroll?.prevReels ?? prevReels ?? SYMBOLS.map(s => [Math.random(), s.key]).sort((a, b) => a[0] - b[0]).slice(0, 3).map(v => v[1]); // 처음에 보이는 심볼(서로 다른 셋)
+  const play = { reels: spin.reels, from, bet, net: view.net, final: resultSlot(view), hacked: hacks > 0, wall: mode.wall, reroll: mode.reroll, intro: mode.intro, seed: Math.floor(Math.random() * 1e6) };
+  const gif = await paint('slotSpin', play).catch(err => { logError('게임 오류', '룰렛 연출을 그리지 못해 멈춘 그림으로 보여 줌', err); return null; });
+  const turning = buildSpinningPayload(lobby, bet, { ...mode, reels: reroll ? from.map((r, i) => (i === reroll.index ? null : r)) : undefined }, gif);
+  if (message) { try { await message.edit(turning); } catch { message = null; } } // 카드가 지워졌으면 새로 올린다
+  if (!message) message = await channel.send(turning);
+  await sleep(gif ? playMs(play) + LOAD_MS : STILL_MS);
 
   // 결과 수정이 일시적 오류(네트워크/레이트리밋)로 한 번 실패하면 메시지가 "릴이 돌아가는 중..."에
   // 영영 멈춰 보였다. 몇 번 재시도하고, 그래도 안 되면 결과를 새 메시지로 보낸다.
-  const finalPayload = buildResultPayload(lobby, resultView(bet, spin, hacks, reroll ? { index: reroll.index, note: reroll.note } : null));
+  const finalPayload = buildResultPayload(lobby, view);
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       // 응답이 영영 오지 않고 매달리는 경우(재시도 로직이 못 도는 경우)도 있어 시간 제한을 둔다.
@@ -875,4 +789,4 @@ async function handleRouletteButton(interaction) {
 }
 
 // buildLobbyPayload/buildResultPayload는 화면 모음·테스트에서 직접 그려 보려고 함께 내보낸다.
-module.exports = { buildLobbyPayload, buildWallErosionPayload, WALL_EROSION, buildSpinningPayload, buildResultPayload, buildHackPromptPayload, buildRerollPromptPayload, buildRerollIntroPayload, buildRerollSpinPayload, rerollReel, buildHackIntroPayload, startRouletteCommand, handleRouletteButton, loadRoulette, saveRoulette, MIN_BET, MAX_BET };
+module.exports = { buildLobbyPayload, buildSpinningPayload, resultSlot, buildResultPayload, buildHackPromptPayload, buildRerollPromptPayload, rerollReel, __setSleep: fn => { sleep = fn; }, startRouletteCommand, handleRouletteButton, loadRoulette, saveRoulette, MIN_BET, MAX_BET };

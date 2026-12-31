@@ -1120,6 +1120,11 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
   // ── 룰렛 ──
   const lv = require(path.join(root, 'handlers/레벨/레벨링.js'));
   const roulette = require(path.join(root, 'handlers/게임/룰렛.js'));
+  // 연출 그림은 한 장에 1~2초 걸려서 여기서는 가짜로 바꾸고, 무엇을 그리라고 했는지만 적어 둔다(진짜 그림은 룰렛연출테스트.js)
+  const slotShow = require(path.join(root, 'handlers/게임/룰렛연출.js')), drawSlot = slotShow.spin, plays = [];
+  slotShow.spin = view => { plays.push(structuredClone(view)); return Buffer.from('GIF89a'); };
+  let waited = 0;
+  roulette.__setSleep(async ms => { waited += ms; });
   await flow('룰렛: 로비 → 베팅 → 돌리기 → 결과 / 취소', async () => {
     lv.loadLevels(); lv.applyXp('g1', 'u1', 800, 'test');
     const s = mkInteraction({ user: 'u1', command: '룰렛' });
@@ -1128,8 +1133,19 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     await roulette.handleRouletteButton(mkInteraction({ user: 'u1', customId: `roulette:bet:${lobbyId}:50`, message: s._reply }));
     await roulette.handleRouletteButton(mkInteraction({ user: 'u1', customId: `roulette:max:${lobbyId}`, message: s._reply }));
     const spin = mkInteraction({ user: 'u1', customId: `roulette:spin:${lobbyId}`, message: s._reply });
+    // 카드는 두 번만 움직인다: 움직이는 그림으로 올리고 → 그 길이만큼 기다렸다가 결과로 고친다
+    const steps = [], send = channel.send.bind(channel);
+    channel.send = async p => { const m = await send(p); steps.push(p); const edit = m.edit.bind(m); m.edit = async q => { steps.push(q); return edit(q); }; return m; };
+    waited = 0;
     await roulette.handleRouletteButton(spin);
-    assert(channel.sent.some(m => JSON.stringify(m.components || []).includes('룰렛머신')), '룰렛 결과 카드가 채널에 안 올라옴');
+    channel.send = send;
+    const card = channel.sent.find(m => JSON.stringify(m.components || []).includes('룰렛머신'));
+    assert(card, '룰렛 결과 카드가 채널에 안 올라옴');
+    assert(steps.length === 2 && steps[0].files[0].name === 'slot.gif' && steps[1].files[0].name === 'slot.png', `움직이는 그림 → 결과 그림(${steps.map(p => p.files?.[0]?.name)})`);
+    assert(JSON.stringify(steps[0].components).includes('attachment://slot.gif') && !/꽝|매칭|JACKPOT/.test(JSON.stringify(steps[0].components)), '도는 동안에는 글로 결과를 알리지 않는다');
+    const play = plays.at(-1);
+    assert(new Set(play.from).size === 3 && play.final.reels.join() === play.reels.join() && !play.hacked && !play.wall && play.reroll === null, '처음에는 서로 다른 심볼에서 돌기 시작한다');
+    assert(waited >= slotShow.playMs(play) + 1000, `그림이 다 돌 때까지 기다린다(${waited}ms)`);
     const s2 = mkInteraction({ user: 'u2', command: '룰렛' });
     lv.applyXp('g1', 'u2', 500, 'test');
     await roulette.startRouletteCommand(s2);
@@ -1152,6 +1168,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
     await roulette.handleRouletteButton(mkInteraction({ user: 'gwuser', customId: `roulette:spin:${lobbyId}`, message: s._reply }));
     const shown = channel.sent.map(m => JSON.stringify(m.components || [])).join(' ');
     assert(shown.includes('JACKPOT') && shown.includes('블랙월 게이트웨이 사용'), '게이트웨이를 사용하고 돌리면 결과가 JACKPOT + 발동 표시');
+    assert(plays.at(-1).wall && plays.at(-1).final.wall && plays.at(-1).final.jackpot, '블랙월이 잠식하는 연출이어야 함');
     const left = gw.getGateways('g1', 'gwuser');
     assert(left === 0 || left === Infinity, '아이템은 돌릴 때 1개만 소모됨(남은 ' + left + '개)');
     // 사용 버튼을 누르면 걸 수 있는 최댓값으로 자동 베팅 — 베팅을 따로 고르지 않아도 바로 돌릴 수 있다
@@ -1243,6 +1260,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
       assert(hack.getHackTools('g1', 'h1') === 0, '해킹 툴이 안 줄어듦');
       assert(lv.getXp('g1', 'h1') === xp0 + 10, `번복 후 손익 ${lv.getXp('g1', 'h1') - xp0}(+10 기대)`);
       assert(JSON.stringify(resultCard.components).includes('1회 사용'), '공개 카드에 해킹 툴 사용 표시가 없음');
+      assert(plays.at(-1).hacked && plays.at(-1).intro && plays.at(-1).from.join() === '🍒,🍋,🍇', '처음 쓰면 직전 꽝에서 이어지는 침입 연출이어야 함');
       assert(!client.rouletteHacks.has(use.id), '꽝이 아닌데 또 물어봄');
       assert(use.replyDeleted && spin.replyDeleted, '다시 돌린 결과가 나왔는데 "사용했어요" 안내나 "돌리는 중" 안내가 안 지워짐');
       await roulette.handleRouletteButton(mkInteraction({ user: 'h1', customId: `roulette:hack:${spin.id}`, message: prompt.msg }));
@@ -1327,6 +1345,7 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
       const newPay = roulette.rerollReel({ reels: ['🍒', '🍒', '🍋'], payout: 0 }, 2, 10, () => '🍒').payout;
       assert(lv.getXp('g1', 'rr1') === xp0 - 10 + newPay, `재회전 뒤 손익 = 새 지급 ${newPay} - 베팅 10 (실제 ${lv.getXp('g1', 'rr1') - xp0})`);
       assert(newPay > paidBefore, '재회전으로 지급이 늘어남');
+      assert(plays.at(-1).reroll === 2 && plays.at(-1).from.join() === '🍒,🍒,🍋' && plays.at(-1).final.rerolled === 2, '고른 칸만 직전 결과에서 다시 돌아야 함');
       assert(use.replyDeleted && spin.replyDeleted, '끝나면 확인 메시지와 "돌리는 중" 안내가 지워짐');
       // 연타: 같은 버튼을 또 누르면 아무 일도 없다
       const again = mkInteraction({ user: 'rr1', customId: `roulette:rr:${spin.id}:1`, message: prompt.msg });
@@ -1404,6 +1423,19 @@ const assert = (cond, msg) => { if (!cond) fail(msg); };
   const panel = require(path.join(root, 'handlers/관리/패널.js'));
   const xp = require(path.join(root, 'handlers/관리/XP.js'));
   const quizAdmin = require(path.join(root, 'handlers/관리/퀴즈관리.js'));
+  await flow('룰렛: 연출을 그리지 못해도 멈춘 그림을 거쳐 결과가 나온다', async () => {
+    slotShow.spin = () => { throw new Error('시험용 오류'); };
+    lv.applyXp('g1', 'still', 800, 'test');
+    channel.sent.length = 0; waited = 0;
+    const s = mkInteraction({ user: 'still', command: '룰렛' });
+    await roulette.startRouletteCommand(s);
+    await roulette.handleRouletteButton(mkInteraction({ user: 'still', customId: `roulette:bet:${s.id}:10`, message: s._reply }));
+    await roulette.handleRouletteButton(mkInteraction({ user: 'still', customId: `roulette:spin:${s.id}`, message: s._reply }));
+    const card = JSON.stringify(channel.sent.find(m => JSON.stringify(m.components || []).includes('룰렛머신'))?.components ?? []);
+    assert(card.includes('결과') && card.includes('attachment://slot.png') && waited > 1000, '그림이 없어도 결과 카드가 나와야 함');
+    slotShow.spin = drawSlot;
+  });
+
   await flow('/관리: 홈 → 소식 알림 → 퀴즈 → 패널 → 채널 관리 → XP 관리/조정 → 홈', async () => {
     const s = mkInteraction({ user: ADMIN, command: '관리' });
     await home.openAdminHome(s);

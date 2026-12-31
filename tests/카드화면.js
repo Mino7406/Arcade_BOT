@@ -101,7 +101,10 @@ async function buildScreens() {
   };
   const base = (g, extra = {}) => ({ game: g === 'custom' ? 'custom' : g, gameInfo: GAMES[g], title: `${GAMES[g].name} ${extra.label ?? '내전'}`, datetime: '11월 15일 오후 9시', players: '10', description: '', organizer: { id: '1', displayName: '민호' }, ...extra.data });
   const nowPlus = h => Date.now() + h * 3600e3;
-  const png = files => Object.fromEntries((files || []).map(f => [f.name, 'data:image/png;base64,' + Buffer.from(f.attachment).toString('base64')]));
+  // 첨부 그림(만든 그림 또는 파일 경로) → 이름별 데이터 주소
+  const png = files => Object.fromEntries((files || []).map(f => [f.name, `data:image/${{ gif: 'gif', jpg: 'jpeg' }[f.name.split('.').pop()] ?? 'png'};base64,` + (typeof f.attachment === 'string' ? fs.readFileSync(f.attachment) : Buffer.from(f.attachment)).toString('base64')]));
+  // 움직이는 그림은 그리는 데 몇 초 걸려서, 그림으로 볼 때만 진짜로 그린다
+  const moving = draw => (require.main === module ? draw() : Buffer.from('GIF89a'));
 
   const screens = [];
   const add = (group, title, note, p, extra = {}) => screens.push({
@@ -163,8 +166,8 @@ async function buildScreens() {
     const named = users(10);
     const histBoard = { data: base('lol'), participants: users(10), closed: true, board: { current: { how: 'balance', at: Date.now(), no: 3, teams: halves(users(10)) }, history: [2, 1].map(n => ({ at: Date.now() - n * 3600e3, no: n, how: n === 2 ? 'input' : 'balance', teams: halves(users(10)) })) } };
     add('내전 · 모집', '팀 설정 내전 내역(📜 버튼)', '카드는 짧게 두고 이전 팀표는 두 번째 줄의 📜 내전 내역 버튼으로 나만 보이는 창에 열어요', team.buildHistoryPayload(histBoard, '1'));
-    // 🗺️ 맵 추첨: 발로란트·오버워치 카드(결과·연출 중). 첨부 그림(파일 또는 만든 그림)은 데이터 주소로 넣는다.
-    const pics = p => ({ files: Object.fromEntries((p.files || []).map(f => [f.name, `data:image/${f.name.endsWith('.gif') ? 'gif' : 'jpeg'};base64,` + (Buffer.isBuffer(f.attachment) ? f.attachment : fs.readFileSync(f.attachment)).toString('base64')])) });
+    // 🗺️ 맵 추첨: 발로란트·오버워치 카드(결과·연출 중)
+    const pics = p => ({ files: png(p.files) });
     const mapBoard = (game, info, title, map) => ({ data: { ...base('lol'), game, gameInfo: info, title }, participants: named, closed: true, board: { current: { how: 'balance', at: Date.now(), no: 1, teams: halves(named) }, history: [], ...(map ? { map } : {}) } });
     const valBoard = mapBoard('valorant', GAMES.val, '발로란트 내전', { game: 'valorant', key: 'ascent', at: Date.now() - team.MAP_LOCK_MS - 60e3 });
     const owBoard = mapBoard('overwatch', owInfo, '오버워치 내전', { game: 'overwatch', key: 'grimsvotn', at: Date.now() });
@@ -172,9 +175,7 @@ async function buildScreens() {
     add('내전 · 모집', '팀 설정 카드(맵 추첨 결과 · 발로란트)', '윗줄 ✔️ 맵 추첨 완료 - **[맵 이름]** 아래에 이름이 알약 박스 위에 박힌 맵 이미지 · 뽑은 지 5분이 지나서 두 번째 줄의 🔍 맵 추첨가 눌려요', valP, pics(valP));
     const owP = team.buildBoardPayload(owBoard, '1');
     add('내전 · 모집', '팀 설정 카드(맵 추첨 결과 · 오버워치)', '오버워치는 호위·혼합·밀기·쟁탈·플래시포인트 전체 맵에서 같은 확률 · 방금 뽑아서 🔒 맵 추첨 버튼이 5분간 비활성화(회색)돼요', owP, pics(owP));
-    // 움직이는 그림은 그리는 데 몇 초 걸려서, 그림으로 볼 때만 진짜로 그린다
-    const spinGif = require.main === module ? req('handlers/매치/맵연출.js').spin('overwatch', req('handlers/매치/맵.js').reelPlan('overwatch', 'busan')) : Buffer.from('GIF89a');
-    team.__mapSpin.set('1', { key: 'busan', gif: spinGif });
+    team.__mapSpin.set('1', { key: 'busan', gif: moving(() => req('handlers/매치/맵연출.js').spin('overwatch', req('handlers/매치/맵.js').reelPlan('overwatch', 'busan'))) });
     const spinP = team.buildBoardPayload(mapBoard('overwatch', owInfo, '오버워치 내전', null), '1');
     team.__mapSpin.delete('1');
     add('내전 · 모집', '팀 설정 카드(맵 뽑는 중)', '누르는 순간 헤더가 ### 🔍 맵 추첨 중... 이 되고 버튼이 잠겨요 · 맵 카드가 슬롯처럼 흐르다 멈추는 움직이는 그림(약 6초) 다음에 결과가 나와요', spinP, pics(spinP));
@@ -249,8 +250,15 @@ async function buildScreens() {
   const rlWith = (p) => ({ files: png(p.files) });
   const rlLobby = rl.buildLobbyPayload(rlb, { ephemeral: true, withImage: true });
   add('룰렛', '베팅 선택(본인에게만)', '그림으로 그린 슬롯머신(대기 화면은 한 번만 그려 재사용)', rlLobby, rlWith(rlLobby));
-  const rlSpin = rl.buildSpinningPayload(rlb, 100, ['🍒', '🍋', null], 2);
-  add('룰렛', '릴 도는 중', '릴이 하나씩 멈춰요(수정 3번)', rlSpin, rlWith(rlSpin));
+  // 도는 중인 카드: 움직이는 그림 한 장. 결과 카드에 넘기는 값과 같은 것으로 만든다
+  const rlTurn = (name, note, mode, view) => {
+    const gif = moving(() => req('handlers/게임/룰렛연출.js').spin({ from: ['🍒', '🍋', '🔔'], hacked: !!mode.hacks, wall: false, reroll: null, intro: false, seed: 3, ...mode, reels: view.reels, bet: view.bet, net: view.net, final: rl.resultSlot(view) }));
+    const p = rl.buildSpinningPayload(rlb, view.bet, mode, gif);
+    add('룰렛', name, note, p, rlWith(p));
+  };
+  rlTurn('릴 도는 중', '릴이 흐르다 하나씩 덜컥 멈춰요 · 앞의 두 칸이 같으면 주위가 어두워지고 마지막 릴이 천천히 멈춰요 · 맞으면 칸이 번쩍이며 금액이 올라가요', {}, { bet: 100, net: 20, reels: ['🍇', '🍇', '🔔'], multiplier: 1.2 });
+  const rlStill = rl.buildSpinningPayload(rlb, 100);
+  add('룰렛', '릴 도는 중(연출을 그리지 못했을 때)', '멈춘 그림을 잠깐 보여 준 뒤 결과가 나와요', rlStill, rlWith(rlStill));
   const rlWin = rl.buildResultPayload(rlb, { bet: 100, resultLine: '🙂 **더블 매칭!** (x1.2)', netLine: '📈 **+20 XP**', net: 20, reels: ['🍇', '🍇', '🔔'], multiplier: 1.2 });
   add('룰렛', '결과 — 더블 매칭', '', rlWin, rlWith(rlWin));
   const rlJack = rl.buildResultPayload(rlb, { bet: 300, resultLine: '🎉 **JACKPOT!** (x10)', netLine: '📈 **+2700 XP**', net: 2700, reels: ['7️⃣', '7️⃣', '7️⃣'], multiplier: 10 });
@@ -260,35 +268,19 @@ async function buildScreens() {
   add('룰렛', '꽝 → 해킹 툴 사용 확인(본인에게만)', '해킹 툴이 있을 때만 · 60초 지나면 결과 확정', rl.buildHackPromptPayload({ id: '1', bet: 300 }, 2, { ephemeral: true }));
   add('룰렛', '결과 직후 → 역린 사용 확인(본인에게만)', '알바트리온 MVP 보상 · 역린이 있을 때만 · 릴 한 칸만 다시 돌림 · 60초 지나면 결과 확정', rl.buildRerollPromptPayload({ id: '1', bet: 300, spin: { reels: ['🍒', '🍒', '🍋'], kind: 'two', multiplier: 1.5, payout: 450 } }, 1, { ephemeral: true }));
   const rlHack = rl.buildResultPayload(rlb, { bet: 300, resultLine: '**🍋 레몬 트리플 매칭!** (×2.5)', netLine: '📈 **+450 XP**', net: 450, reels: ['🍋', '🍋', '🍋'], multiplier: 2.5, hacks: 1 });
-  [0, 1, 2].forEach(step => {
-    const intro = rl.buildHackIntroPayload(rlb, 300, ['💎', '🍒', '🍋'], step, 1);
-    add('룰렛', `해킹 침입 연출 ${step + 1}/3`, ['기계가 물들고 ARCADE ROULETTE 글자가 깨지기 시작 · 해골 등장', 'ARCADE ROULETTE 글자가 더 깨짐 · 해골 커짐', '해킹된 기계 정중앙에 큰 해골'][step], intro, rlWith(intro));
-  });
-  const rlHackSpin = rl.buildSpinningPayload(rlb, 300, ['🍋', null, null], 1, 1);
-  add('룰렛', '해킹 툴로 다시 돌리는 중', '해킹된 기계 — 보라·시안 + 해골 + 글리치', rlHackSpin, rlWith(rlHackSpin));
-  // 블랙월 게이트웨이 룰렛(사전 해킹): 로비의 사용 버튼 → 돌리기 전 잠식 4단계 → 블랙월 룰렛(7️⃣만 돎) → 100% 잭팟
+  rlTurn('해킹 툴로 다시 돌리는 중', '직전 꽝에서 시작해 가운데 해골부터 칸칸이 뒤집히며 해킹된 기계가 되고, 그대로 이어서 돌아요(두 번째부터는 바로 돌기)', { hacks: 1, intro: true }, { bet: 300, net: 450, reels: ['🍋', '🍋', '🍋'], multiplier: 2.5, hacks: 1 });
+  // 블랙월 게이트웨이 룰렛(사전 해킹): 로비의 사용 버튼 → 도는 동안 잠식 → 블랙월 룰렛(7️⃣만 돎) → 100% 잭팟
   const gwLobby = { ...rlb, gateways: 2, gatewayArmed: false };
   const gwL0 = rl.buildLobbyPayload(gwLobby, { ephemeral: true, withImage: true });
   add('룰렛', '게이트웨이 — 로비(사용 전)', '게이트웨이가 있으면 로비에 보유 수와 🌐 사용 버튼이 보임', gwL0, rlWith(gwL0));
   const gwL1 = rl.buildLobbyPayload({ ...gwLobby, gatewayArmed: true }, { ephemeral: true, withImage: true });
   add('룰렛', '게이트웨이 — 로비(사용됨)', '사용하면 버튼이 초록 "사용됨"으로 바뀜(다시 누르면 취소)', gwL1, rlWith(gwL1));
-  for (let step = 0; step < rl.WALL_EROSION.length; step++) {
-    const er = rl.buildWallErosionPayload(rlb, 300, step);
-    add('룰렛', `게이트웨이 — 돌리기 전 잠식 ${step}/${rl.WALL_EROSION.length - 1}`, ['사용 직후 — 아직 멀쩡한 평범한 룰렛', '평범한 룰렛이 가장자리부터 붉은 선·막대·테두리 사각형으로 잠식당함', '잠식이 번져 나감', '대부분 블랙월로 덮임', '거의 다 덮임 — 곧 블랙월 룰렛이 돌아감'][step], er, rlWith(er));
-  }
-  const gwSpin = rl.buildSpinningPayload(rlb, 300, ['7️⃣', null, null], 1, 0, true);
-  add('룰렛', '게이트웨이 — 잠식이 끝난 뒤 도는 중', '완전히 블랙월이 된 룰렛 · 릴엔 7️⃣만 돎', gwSpin, rlWith(gwSpin));
+  rlTurn('게이트웨이 — 잠식되며 도는 중', '평범한 룰렛이 도는 채로 가장자리부터 블랙월에 덮이고, 다 덮이면 7️⃣만 돌다 잭팟에서 멈춰요', { wall: true }, { bet: 300, net: 2700, reels: ['7️⃣', '7️⃣', '7️⃣'], multiplier: 10, gateway: true });
   const gwWin = rl.buildResultPayload(rlb, { bet: 300, resultLine: '🎉 **JACKPOT!** (x10)', netLine: '📈 **+2700 XP**', net: 2700, reels: ['7️⃣', '7️⃣', '7️⃣'], multiplier: 10, gateway: true });
   add('룰렛', '게이트웨이 — 결과(100% 잭팟)', '블랙월 테마 결과 카드 · 부제에 블랙월 게이트웨이 사용', gwWin, rlWith(gwWin));
   add('룰렛', '결과 — 해킹 툴로 번복', '해킹된 기계 그림 · 보라 띠 · 부제에 사용 횟수', rlHack, rlWith(rlHack));
-  // 역린(알바트리온 MVP 보상): 결과 직후 한 릴만 다시 돌림 — 용 속성 도트 연출(4장) → 그 칸만 도는 화면 → 결과(분홍·보랏빛 테두리)
-  const rrPrev = ['🍒', '🍒', '🍋'];
-  ['용의 기운이 고른 칸에 맺히고 도트 고리가 돈다', '기운이 커지며 방사 빛줄기가 뻗고 칸의 그림이 타들어 감', '빛줄기가 기계 전체로 번지고 충격 고리 · 대부분 타서 새 릴이 드러남', '불씨가 흩날리고 칸은 용의 빛 테두리로 남음'].forEach((note, step) => {
-    const it = rl.buildRerollIntroPayload(rlb, 300, rrPrev, 2, step, 0);
-    add('룰렛', `역린 발동 연출 ${step + 1}/4`, note, it, rlWith(it));
-  });
-  const rrSpin = rl.buildRerollSpinPayload(rlb, 300, ['🍒', '🍒', null], 2, 1, 0);
-  add('룰렛', '역린으로 그 칸만 도는 중', '고른 칸만 돌고 나머지는 어둡게 · 둘레에서 불씨만 반짝임', rrSpin, rlWith(rrSpin));
+  // 역린(알바트리온 MVP 보상): 결과 직후 한 릴만 다시 돌림 — 용 속성 도트 연출에 이어 그 칸만 돈다 → 결과(분홍·보랏빛 테두리)
+  rlTurn('역린으로 한 칸만 다시 도는 중', '용의 기운이 맺혔다 터지며 칸의 그림이 타 버리고, 그 자리에서 새 릴이 돌아요 · 나머지 칸은 어둡게', { reroll: 2, from: ['🍒', '🍒', '🍋'] }, { bet: 300, net: 300, reels: ['🍒', '🍒', '🍒'], multiplier: 2, rerolled: 2 });
   const rrWin = rl.buildResultPayload(rlb, { bet: 300, resultLine: '**🍒 체리 트리플 매칭!** (×2)', netLine: '📈 **+300 XP**', net: 300, reels: ['🍒', '🍒', '🍒'], multiplier: 2, rerolled: 2, rerollNote: '3번 릴: 🍋 → 🍒 · 더블 → 🍒 트리플' });
   add('룰렛', '결과 — 역린으로 뒤집음(이득)', '다시 돌린 칸에 분홍·보랏빛 테두리 · 빛줄기·불씨 · 부제에 역린 · 바뀐 내용 한 줄', rrWin, rlWith(rrWin));
   const rrLose = rl.buildResultPayload(rlb, { bet: 300, resultLine: '😢 **꽝**', netLine: '📉 **-300 XP**', net: -300, reels: ['🍒', '🍋', '🍇'], multiplier: 0, rerolled: 1, rerollNote: '2번 릴: 🍒 → 🍋 · 더블 → 꽝' });
