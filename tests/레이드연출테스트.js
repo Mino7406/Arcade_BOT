@@ -27,12 +27,13 @@ const gap = (a, b) => { let sum = 0; for (let i = 0; i < a.length; i++) sum += M
 let moves = 0;
 for (const monster of ALL_MONSTERS) for (const key of Object.keys(monster.moves)) {
   const { r } = play(monster.id, key), T = plan(r), name = `${monster.name} ${key}`;
-  assert.ok(Number.isFinite(T.ms) && T.ms > 1500 && T.ms < 7000, `${name}: 길이 ${T.ms}ms`);
+  assert.ok(Number.isFinite(T.ms) && T.ms > 1500 && T.ms < (T.scene ? 8000 : 7000), `${name}: 길이 ${T.ms}ms`);
   assert.strictEqual(T.beats.length, r.battle.lastTurn.steps.length, `${name}: 행동한 사람마다 한 번씩`);
   for (const [i, x] of T.beats.entries()) assert.ok(x.land > x.at && (i === 0 || x.at >= T.beats[i - 1].land) && x.land < T.party, `${name}: 차례대로 행동한다`);
   assert.ok(T.wind >= T.party && T.strike > T.wind && T.hit >= T.strike && T.end > T.hit, `${name}: 파티 다음에 몬스터가 모았다가 터뜨린다`);
   assert.strictEqual(turnMs(r), T.ms);
   for (const t of [0, T.beats[0].land, T.party, T.strike, T.end]) assert.ok(Math.abs(T.at(T.real(t)) - t) < 0.01, `${name}: 보이는 시각과 장면 안의 시각이 맞는다`);
+  for (const x of T.beats.filter(x => x.kind === 'heal' && x.big)) assert.ok(T.real(x.next) - T.real(x.land) >= 1000, `${name}: 모두를 회복하는 빛이 다 걷힌 뒤에 넘어간다`);
   for (const x of T.beats.filter(x => x.kind === 'hit')) assert.ok(T.real(x.land) - T.real(x.at) >= (x.big ? 800 : 350), `${name}: 공격과 스킬이 눈으로 따라갈 만큼 천천히 지나간다`);
   assert.ok(ART[T.art] || T.scene, `${name}: 그 기술만의 효과가 있다(${T.art})`); // 혜성·에스카톤은 전용 장면
   moves++;

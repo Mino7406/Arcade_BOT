@@ -237,8 +237,19 @@ const TAPS = { sword: [278, 64], fire: [160, 80], thunder: [160, 80] };
 const tapsOf = beat => (beat.big && beat.kind === 'hit' ? (TAPS[beat.role] ?? []).map(ms => beat.land - ms) : []);
 
 // ── 회복 ──────────────────────────────────────────────────────
-// 카드 위로 솟는 빛과 십자. potion 이면 병이 먼저 나타나 기울어진다
+// 모두를 회복하기 전: 쓰는 사람의 카드에 모인 빛이 저마다의 카드로 건너간다. k: 0~1
+function kindle(p, from, cols, k, role, t) {
+  const ramp = role === 'water' ? RAMP.water : RAMP.heal, x0 = cardMid(from), y0 = CARD.y + 60, y1 = CARD.y + CARD.h - 30, go = smooth((k - 0.35) / 0.65);
+  orb(p, x0, y0 - 14 * easeOut(k * 2, 2), 30 * easeOut(k * 2.4, 2) * (1 - 0.7 * go), ramp, { power: 1.1, rough: 0.35, t: t * 2 });
+  if (k < 0.5) inhale(p, x0, y0 - 10, k * 1.9, 120, ramp, from + 3);
+  if (role !== 'water' && go > 0) for (const c of cols) for (let i = 9; i >= 0; i--) {
+    const q = go - i * 0.03, lift = 46 + 16 * Math.abs(c - from);
+    if (q > 0) orb(p, x0 + (cardMid(c) - x0) * q, y0 - 14 + (y1 - y0 + 14) * q - Math.sin(q * Math.PI) * lift, 14 - i * 1.15, ramp, { power: 1.15 - i * 0.08 });
+  }
+}
+// 카드 위로 솟는 빛과 십자. potion 이면 병이 먼저 나타나 기울어진다. 모두를 회복하는 빛은 더 천천히 피어올랐다 걷힌다
 function heal(p, col, age, seed, role) {
+  if (role !== 'potion') age *= 0.66;
   const x = cardMid(col), base = CARD.y + CARD.h - 6;
   if (role === 'potion' && age >= -160 && age < 200) { const k = clamp01((age + 160) / 120); weapon(p, 'bottle', x - 48 + 6 * k, CARD.y + 40 - 18 * easeOut(k, 2), { px: 4.6, turn: 1.9 * smooth((age + 40) / 120), flash: age < -120 ? 0.9 : 0, melt: clamp01((age - 80) / 120) }); }
   if (age < 0 || age >= 560) return;
@@ -289,4 +300,4 @@ function shield(p, col, age, look, seed) {
 // 방어한 카드가 맞는 순간: 막이 다시 켜지며 부딪친 자리에서 물결친다
 const block = (p, col, age) => barrier(p, [cardX(col) + 3, CARD.y + 3, cardX(col) + CARD.w - 3, CARD.y + CARD.h - 3], [cardMid(col), CARD.y + 40], age, RAMP.guard, { life: 460, power: 1.15 });
 
-module.exports = { strike, tapsOf, heal, shield, block };
+module.exports = { strike, tapsOf, kindle, heal, shield, block };

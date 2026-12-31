@@ -13,14 +13,14 @@ const {
   cut, stand, patch, same, tear, fade, label, pop, trail, HP_BAR, ALAT_BAR, memberBar, cardLight,
 } = require('./연출도구');
 const { TAU, RAMP, dots, noise, cloud, ray, chips, flare, ring, orb, bolt, jagged, plus, blaze, weapon, wave, inhale, seep, dissolve } = require('./도트효과');
-const { strike: blow, tapsOf, heal, shield, block } = require('./타격연출');
+const { strike: blow, tapsOf, kindle, heal, shield, block } = require('./타격연출');
 const skill = require('./기술연출');
 const sky = require('./낙하연출');
 const { ELEMENT } = skill;
 
 const LEAD = 160;                            // 첫 장면(고르던 화면 그대로)을 보여 주는 시간
 // 파티원 한 명의 차례: [준비하는 시간, 다음 사람까지의 시간]. 맞은 뒤의 여운은 다음 사람의 준비와 겹친다
-const BEAT = { hit: [230, 360], big: [440, 660], miss: [230, 340], heal: [160, 340], guard: [80, 200], cast: [160, 340], care: [160, 460], idle: [40, 160] }; // big 때리는 스킬 · care 지키거나 회복하는 스킬
+const BEAT = { hit: [230, 360], big: [440, 660], miss: [230, 340], heal: [160, 340], guard: [80, 200], cast: [160, 340], stance: [160, 460], mend: [260, 960], idle: [40, 160] }; // big 때리는 스킬 · stance 지키는 스킬 · mend 모두를 회복하는 스킬(빛이 다 걷힌 뒤에 넘어간다)
 const POISON = 380;                          // 독·즉사 피해가 뜨는 시간
 const SETTLE = 560, RAGE = 760, DEATH = 1200;
 // 이 파일과 효과가 재는 시간이 실제로 흐르는 빠르기. 때리고 맞는 모습을 눈으로 따라갈 수 있게 천천히 돌린다(1 보다 작으면 느리다)
@@ -50,7 +50,7 @@ function plan(r) {
     const me = prev.members.findIndex(m => m.userId === now.by), { role } = prev.members[me], act = now.act ?? {};
     const minion = now.minions.findIndex((hp, k) => hp < was.minions[k]), dealt = minion >= 0 ? was.minions[minion] - now.minions[minion] : Math.max(0, was.hp - now.hp);
     const kind = act.heal ? 'heal' : dealt ? 'hit' : act.label === '방어' ? 'guard' : act.value === 0 || ['빗나감', '헛손질'].includes(act.label) ? 'miss' : act.skill ? 'cast' : 'idle';
-    const [lead, next] = BEAT[!act.skill ? kind : kind === 'hit' ? 'big' : kind === 'heal' || kind === 'cast' ? 'care' : kind];
+    const [lead, next] = BEAT[!act.skill ? kind : kind === 'hit' ? 'big' : kind === 'heal' ? 'mend' : kind === 'cast' ? 'stance' : kind];
     beats.push({ at: t, next: t + next, land: t + lead, kind, big: !!act.skill, crit: !!act.crit, step: i + 1, who: me, col: order.indexOf(role), role, minion, value: dealt, was, now });
     t += next;
     was = now;
@@ -170,7 +170,7 @@ function turn(r, part) {
   }
   const spotOf = x => (x.kind === 'miss' ? [MX + 128, MY - 30] : x.minion >= 0 ? [MX + MINION_AT[x.minion % 3], 218] : [MX + [-16, 14, 0, 20][x.step % 4], MY + [6, -10, 12, -4][x.step % 4]]);
   function act(x, t) {
-    if (t < x.at || t >= x.land + 700) return;
+    if (t < x.at || t >= x.land + (x.kind === 'heal' ? 860 : 700)) return;
     const age = t - x.land, i = x.who, spot = spotOf(x);
     if (x.kind === 'hit') {
       blow(p, x, t, spot);
@@ -182,10 +182,11 @@ function turn(r, part) {
       if (!clumsy) blow(p, x, t, spot);
       pop(p, x.now.act?.label === '빗나감' || clumsy ? x.now.act.label : '0', at[0], at[1], age, { size: 28, color: '#c8c0b4', life: 460 });
     } else if (x.kind === 'heal') {
+      if (x.big && age < 0) kindle(p, x.col, prev.members.map(m => order.indexOf(m.role)), (t - x.at) / (x.land - x.at), x.role, t);
       x.now.members.forEach((hp, m) => {
         const c = order.indexOf(prev.members[m].role), up = hp - x.was.members[m];
         if (!x.big && m !== i) return;
-        heal(p, c, age, x.step, x.big ? x.role : 'potion'); if (up > 0) pop(p, `+${up}`, cardX(c) + CARD.w - 44, CARD.y + 84, age, { size: 28, color: '#7cff9a', rise: 20, life: 620 });
+        heal(p, c, age, x.step, x.big ? x.role : 'potion'); if (up > 0) pop(p, `+${up}`, cardX(c) + CARD.w - 44, CARD.y + 84, age, { size: 28, color: '#7cff9a', rise: 20, life: x.big ? 860 : 620 });
       });
     }
   }
@@ -494,8 +495,8 @@ function turn(r, part) {
     if (T.rage != null && t >= T.rage) return fury(t);
     if (T.wind != null && t >= T.wind - 60) {
       if (!T.scene || t < T.wind) monsterTurn(t); else if (t >= T.strike) return impact(t); else if (T.scene === 'escaton') charging(t); else falling(t);
-      if (t < T.wind + 200) for (const x of T.beats) if (x.kind === 'hit') act(x, t);
-    } else if (T.poison != null && t >= T.poison) sickness(t);
+      for (const x of T.beats) if (x.kind === 'hit' ? t < T.wind + 200 : x.kind === 'heal' && t < T.strike) act(x, t); // 마지막 사람의 효과는 몬스터가 힘을 모으는 동안 마저 걷힌다
+    } else if (T.poison != null && t >= T.poison) { sickness(t); for (const x of T.beats) if (x.kind === 'heal') act(x, t); }
     else partyTurn(t);
     guards(t);
   }
