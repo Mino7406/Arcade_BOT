@@ -34,5 +34,25 @@ const far = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.m
   let sum = 0; for (let i = 0; i < a[1].rgb.length; i++) sum += Math.abs(a[1].rgb[i] - b[1].rgb[i]);
   assert.ok(sum / a[1].rgb.length < 12, '갈음해도 평균 차이가 작다');
 }
+// 세로 구역마다 색을 따로 쓰는 그림: 첫 장면은 통째로 나오고, 한 장면은 바뀐 구역만큼 나뉘어 담기되 전체 길이는 그대로다
+{
+  const W = 120, H = 40, cuts = [40, 80], tone = k => scene(W, H, (x, y) => (x < 40 ? [6 * x, 4 * y, k] : x < 80 ? [k, 6 * (x - 40), 4 * y] : [4 * y, k, 6 * (x - 80)]));
+  const first = tone(0), all = tone(60), mid = Buffer.from(all), same = mid;
+  for (let y = 10; y < 20; y++) for (let x = 50; x < 60; x++) mid.set([250, 250, 250], (y * W + x) * 3);
+  const wide = Buffer.from(mid);
+  for (const x of [5, 100]) for (let y = 0; y < H; y++) wide.set([0, 255, 0], (y * W + x) * 3);
+  const make = zones => { const g = createGif(W, H, { cuts: zones }); g.palette([first, all, mid, wide]); for (const [s, ms] of [[first, 100], [all, 100], [mid, 100], [same, 100], [wide, 100], [first, 100]]) g.add(s, ms); return readGif(g.done()).frames; };
+  const frames = make(cuts), box = f => [f.x, f.y, f.w, f.h], total = frames.slice(0, -1).reduce((t, f) => t + f.ms, 0);
+  assert.deepStrictEqual(box(frames[0]), [0, 0, W, H], '첫 장면만 보이는 사람도 그림 전체를 본다');
+  assert.ok(far(frames[3].rgb, first) <= 20, '첫 장면은 구역마다 고른 색으로 곧바로 또렷해진다');
+  assert.ok(frames.every(f => f.ms >= 20), '간격이 20ms 보다 짧으면 브라우저가 느리게 재생한다');
+  assert.ok(frames.slice(1).every(f => cuts.every(c => f.x >= c || f.x + f.w <= c)), '그 뒤로는 구역을 넘나드는 장면이 없다');
+  const dot = frames.findIndex(f => f.w === 10 && f.h === 10);
+  assert.deepStrictEqual([box(frames[dot]), frames[dot].ms], [[50, 10, 10, 10], 200], '한 구역만 바뀌면 한 번만 담고, 그대로인 장면은 앞 장면을 늘린다');
+  assert.ok(far(frames[dot].rgb, mid) <= 20 && far(frames[dot + 2].rgb, wide) <= 20 && far(frames.at(-1).rgb, first) <= 20, '나눠 담아도 장면이 맞게 이어진다');
+  assert.ok(Math.abs(total - (500 + 40)) <= 20, `나눠 담느라 길어지지 않는다(${total}ms)`);
+  const spread = zones => { let sum = 0; const last = make(zones).at(-1).rgb; for (let i = 0; i < last.length; i++) sum += Math.abs(last[i] - first[i]); return sum / last.length; };
+  assert.ok(spread(cuts) < spread([]) * 0.75, `구역을 나누면 더 선명하다(차이 ${spread([]).toFixed(1)} → ${spread(cuts).toFixed(1)})`);
+}
 assert.ok(pickColors([scene(64, 64, (x, y) => [x * 4, y * 4, 0])]).length === 255 && pickColors([scene(4, 4, () => [1, 2, 3])]).length === 1);
 console.log('움짤 테스트 통과');

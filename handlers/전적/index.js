@@ -31,6 +31,7 @@ const { fetchValorant } = require('./헨릭');
 const { recordEmoji, movingEmoji } = require('./이모지');
 const { createOwnerStore } = require('./소유자');
 const { buildCompare, addArt } = require('./비교');
+const { playMs } = require('./비교연출');
 const painter = require('../공통/그림일꾼');
 const { warmLolRender } = require('./롤그림');
 const { warmValorantRender } = require('./발로그림');
@@ -134,7 +135,10 @@ function resultPayload(res, game, row, requester, locked = true) {
   return { ...payload(card({ color: game.color, top: requesterLine(requester), topButton: lockButton(locked), blocks: [{ image: 'attachment://record.png', divider: true }], footer: ZOOM_FOOTER, rows })), files: [new AttachmentBuilder(res.png, { name: 'record.png' })] };
 }
 
-function createRecordHandlers({ compare = view => painter.paint('compare', view), owners, canUse, canUseHere, getLinked, setLinked, save, lol, valorant, er, ow, verifyLol, verifyValorant, verifyEr, verifyOw }) {
+// 전적 비교의 움직이는 그림을 선명한 그림으로 바꾸는 때: 받기 시작하는 시간 + 크기에 따른 받는 시간 + 재생 시간. 마지막 장면이 그 그림과 같아서 조금 늦어도 티가 나지 않는다.
+const SPIN_LOAD_MS = 1000, SPIN_BYTES_PER_MS = 1500;
+
+function createRecordHandlers({ compare = view => painter.paint('compare', view), compareSpin = view => painter.paint('compareSpin', view), wait = ms => new Promise(done => setTimeout(done, ms)), owners, canUse, canUseHere, getLinked, setLinked, save, lol, valorant, er, ow, verifyLol, verifyValorant, verifyEr, verifyOw }) {
   const services = { lol, valorant, er, ow };
   const verifiers = { lol: verifyLol, valorant: verifyValorant, er: verifyEr, ow: verifyOw }; // 입력한 계정 → 확인된 계정(없으면 오류)
   // 쓸 수 없는 곳이면 안내 카드, 쓸 수 있으면 null(서버 한정 → 채널 제한 순서)
@@ -215,18 +219,26 @@ function createRecordHandlers({ compare = view => painter.paint('compare', view)
     if (bad >= 0) return again(`<@${pair[bad]}>님: ${found[bad].kind === 'not_found' ? renamedMessage(false) : found[bad].message}`);
     const view = buildCompare(game.id, found[0].view, found[1].view);
     if (view.empty !== undefined) return again(`<@${pair[view.empty]}>님은 비교할 **${game.name}** 기록이 없어요.`);
-    const png = await compare(await addArt(view, services[game.id].art));
+    await addArt(view, services[game.id].art);
+    const noSpin = err => { console.error('전적 비교 연출을 못 그려 멈춘 그림만 올립니다:', err?.message ?? err); return null; };
+    const [png, gif] = await Promise.all([compare(view), compareSpin(view).catch(noSpin)]);
     if (!png) return again('그림을 만들지 못했어요. 잠시 후 다시 해 주세요.');
+    const shot = (file, name) => ({
+      ...payload(card({ color: game.color, top: requesterLine(requesterOf(interaction)), blocks: [{ image: `attachment://${name}`, divider: true }], footer: ZOOM_FOOTER })),
+      files: [new AttachmentBuilder(file, { name })],
+    });
+    let sent;
     try {
-      await interaction.channel.send({
-        ...payload(card({ color: game.color, top: requesterLine(requesterOf(interaction)), blocks: [{ image: 'attachment://compare.png', divider: true }], footer: ZOOM_FOOTER })),
-        files: [new AttachmentBuilder(png, { name: 'compare.png' })],
-      });
+      sent = await interaction.channel.send(gif ? shot(gif, 'compare.gif') : shot(png, 'compare.png'));
     } catch (err) {
       console.error('전적 비교 이미지를 올리지 못함:', err);
       return again('이미지를 올리지 못했어요.\n봇이 이 채널에 파일을 올릴 수 있는지 확인해 주세요.');
     }
-    return interaction.deleteReply().catch(() => {});
+    await interaction.deleteReply().catch(() => {});
+    if (!gif) return;
+    // 다 재생되면 선명한 그림으로 바꾼다. 나중에 보는 사람은 기다리지 않고 결과를 바로 본다
+    await wait(SPIN_LOAD_MS + gif.length / SPIN_BYTES_PER_MS + playMs(view));
+    await sent.edit(shot(png, 'compare.png')).catch(err => console.error('전적 비교 그림을 바꾸지 못해 움직이는 그림의 마지막 장면을 남깁니다:', err?.message ?? err));
   }
 
   // 대상 키(me | u:<id>) → 조회할 계정. 연결이 없으면 target 이 null.

@@ -50,6 +50,7 @@ function draw(d, v) {
     const r = v.top[i], first = i === 0, mid = x + w / 2, base = y + h;
     if (!r) { d.glass(x, y, w, h); text('기록 없음', mid, y + h / 2, { font: 'semi', size: 26, color: INK.dim }); return; }
     d.card(x, y, w, h, { ...look(r), color, first, shade: 0.4, art: { size: Math.max(1, h * 0.9 / w), at: [0.5, 0.43], veil: t => 1 - smooth((t - 0.6) / 0.28) } });
+    if (first) d.wear(mid, y);
     soft(fit(r.name, w - 32, first ? 34 : 28), mid, base - (first ? 134 : 118), { size: first ? 48 : 38, color: WHITE, maxWidth: w - 32 });
     soft(r.text, mid, base - (first ? 87 : 78), { size: first ? 40 : 32, color: GOLD, maxWidth: w - 32 });
     if (r.up) text(r.up, mid, base - (first ? 49 : 44), { font: 'semi', size: 24, color: INK.up });

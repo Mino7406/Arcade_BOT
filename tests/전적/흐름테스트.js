@@ -24,12 +24,14 @@ const idsOf = p => {
   return ids;
 };
 
-function setup({ lolLookup, compareResult, linked = {}, lolResult, valResult, erResult, owResult, verifyLol, verifyVal, verifyEr, verifyOw } = {}) {
-  const lookups = { lol: [], val: [], valTabs: [], er: [], ow: [] };
+function setup({ lolLookup, compareResult, spinResult = null, linked = {}, lolResult, valResult, erResult, owResult, verifyLol, verifyVal, verifyEr, verifyOw } = {}) {
+  const lookups = { lol: [], val: [], valTabs: [], er: [], ow: [], waits: [] };
   const saved = { links: [], saves: 0 };
   const ownerMap = new Map();
   const handlers = createRecordHandlers({
     compare: async view => { lookups.compared = view; return compareResult === undefined ? Buffer.from('png') : compareResult; },
+    compareSpin: async () => { if (spinResult instanceof Error) throw spinResult; return spinResult; },
+    wait: async ms => { lookups.waits.push(ms); },
     owners: { get: k => ownerMap.get(k), set: (k, v) => ownerMap.set(k, v), del: k => ownerMap.delete(k) },
     canUse: g => g === TEST_GUILD || g === 'PUB',
     canUseHere: (g, c) => g === TEST_GUILD || ['MAIN', 'TTS', 'TEMPVC'].includes(c),
@@ -53,7 +55,7 @@ function fakeInteraction(over = {}) {
   const i = {
     calls, guildId: TEST_GUILD, user: { id: 'U1', username: 'user1', globalName: null }, member: { displayName: '닉네임1' }, customId: '',
     fields: { getTextInputValue: id => (over.fieldValues ?? {})[id] ?? '' },
-    channel: { send: async p => { calls.push(['send', p]); return { id: 'MSG' }; } },
+    channel: { send: async p => { calls.push(['send', p]); return { id: 'MSG', edit: async q => { calls.push(['edit', q]); } }; } },
     message: { id: 'MSG' },
     reply: async p => { calls.push(['reply', p]); },
     deferReply: async p => { calls.push(['deferReply', p]); },
@@ -594,6 +596,24 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
     assert.ok(!first(done, 'send') && textOf(first(done, 'editReply')[1]).includes('요청이 몰렸어요'), '조회 실패');
     done = await service(open({ lolLookup: lookup, compareResult: null }).handlers, 'record:vs:lol:U1:U2');
     assert.ok(!first(done, 'send') && textOf(first(done, 'editReply')[1]).includes('그림을 만들지 못했어요'));
+    // 움직이는 그림을 먼저 올리고, 다 재생되면 같은 메시지를 선명한 그림으로 바꾼다
+    const { playMs } = require(path.join(root, 'handlers', '전적', '비교연출.js'));
+    x = open({ lolLookup: lookup, spinResult: Buffer.alloc(300_000) });
+    done = await service(x.handlers, 'record:vs:lol:U1:U2');
+    assert.deepStrictEqual(done.calls.map(c => c[0]), ['update', 'send', 'deleteReply', 'edit'], '선택 카드는 재생을 기다리지 않고 바로 지운다');
+    const imageOf = p => JSON.stringify(p.components.map(json)).match(/attachment:\/\/([\w.]+)/)[1];
+    for (const [step, name] of [['send', 'compare.gif'], ['edit', 'compare.png']]) { const p = first(done, step)[1]; assert.ok(p.files[0].name === name && imageOf(p) === name, `${step}: ${name}`); }
+    assert.deepStrictEqual(first(done, 'edit')[1].attachments, [], '움직이는 그림은 메시지에서 뺀다');
+    assert.ok(x.lookups.waits.length === 1 && x.lookups.waits[0] > playMs(x.lookups.compared) + 500, '받는 시간과 재생 시간을 기다린다');
+    const said = []; console.error = (...a) => said.push(a.join(' '));
+    x = open({ lolLookup: lookup, spinResult: new Error('일꾼이 바쁨') });
+    done = await service(x.handlers, 'record:vs:lol:U1:U2');
+    assert.ok(first(done, 'send')[1].files[0].name === 'compare.png' && !first(done, 'edit') && !x.lookups.waits.length && said.length === 1, '움직이는 그림을 못 그리면 멈춘 그림만 올린다');
+    const gone = fakeInteraction({ customId: 'record:vs:lol:U1:U2' });
+    gone.channel = { send: async () => ({ id: 'MSG', edit: async () => { throw new Error('지워진 메시지'); } }) };
+    await open({ lolLookup: lookup, spinResult: Buffer.alloc(10) }).handlers.handleRecordButton(gone);
+    assert.strictEqual(said.length, 2, '재생 중에 메시지가 지워져도 오류로 끝나지 않는다');
+    console.error = () => {};
     done = await service(open({ lolLookup: lookup }).handlers, 'record:vs:lol:U1:U2', { guildId: 'OTHER' });
     assert.ok(textOf(first(done, 'reply')[1]).includes('준비 중'), '쓸 수 없는 서버');
   }

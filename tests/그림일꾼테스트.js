@@ -53,7 +53,7 @@ const isPng = b => Buffer.isBuffer(b) && b.subarray(1, 4).toString() === 'PNG';
   const [gif] = await Promise.all([spin(), ...Array.from({ length: 10 }, () => painter.paint('lol', view))]);
   clearInterval(beat);
   assert.strictEqual(gif.toString('latin1', 0, 6), 'GIF89a', '움직이는 그림도 일꾼이 그린다');
-  await assert.rejects(painter.paint('mapSpin', 'valorant', null), '움직이는 그림은 못 그리면 봇 스레드에서 다시 그리지 않고 오류를 돌려준다');
+  for (const args of [['mapSpin', 'valorant', null], ['compareSpin', null]]) await assert.rejects(painter.paint(...args), '움직이는 그림은 못 그리면 봇 스레드에서 다시 그리지 않고 오류를 돌려준다');
   assert.ok(ticks > 5 && worst < 100, `그리는 동안 봇이 멈추지 않아야 함(최대 ${worst.toFixed(0)}ms, ${ticks}번)`);
 
   // 일꾼이 그리다 오류를 내거나 죽으면 직접 그린다

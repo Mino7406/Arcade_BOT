@@ -2,6 +2,8 @@
 // 한 번만 재생하고 마지막 장면에서 멈춘다: 반복 표시를 넣지 않고, 되풀이하는 앱에서도 멈춰 보이게 마지막 장면을 오래 붙잡아 둔다.
 //
 // 쓰는 법: const g = createGif(w, h); g.palette([대표 장면들]); g.add(장면, ms)...; g.done()   (장면은 그림판의 RGB 버퍼)
+// 사진이 큰 그림은 cuts 로 세로 구역을 나누면 구역마다 색 255개를 따로 써서 훨씬 선명하다. 한 장면에서 구역 둘이 바뀌면 20ms 간격으로 두 번에 나눠 담긴다.
+// 자동 재생을 끈 사람에게는 첫 장면만 보이므로, 구역을 나눠도 첫 장면은 통째로 한 번 담고 시작한다.
 // 크기 줄이기: 앞 장면과 같은 칸은 투명으로 비워 두고, lossy 만큼 비슷한 색은 같은 색으로 갈음해 더 길게 묶는다(빠르게 움직이는 장면에서는 티가 나지 않는다).
 const COLORS = 255, CLEAR_INK = 255; // 256칸 가운데 하나는 "앞 장면 그대로"
 const HOLD_MS = 60_000;
@@ -123,34 +125,44 @@ function lzw(out, ink, n, dist, limit) {
   out.byte(0);
 }
 
-function createGif(w, h, { lossy = 0 } = {}) {
-  const out = bytes(), n = w * h, shown = new Uint8Array(n), ink = new Uint8Array(n);
-  let table = null, look = null, near = null, dist = null, started = false, local = false, fresh = true, delayAt = 0, last = 0;
+const GAP = 2; // 한 장면을 구역마다 나눠 담을 때의 간격(1/100초). 더 짧으면 브라우저가 0.1초로 늘려 버린다
+
+function createGif(w, h, { lossy = 0, cuts = [] } = {}) {
+  const out = bytes(), shown = new Uint8Array(w * h), ink = new Uint8Array(w * h);
+  const zoneOf = (from, to, local) => ({ from, to, table: null, look: null, near: null, dist: null, local, fresh: true });
+  const zones = [0, ...cuts].map((from, i) => zoneOf(from, cuts[i] ?? w, cuts.length > 0));
+  let started = false, delayAt = 0, last = 0, owed = 0;
 
   // 이 뒤의 장면이 쓸 색을 정한다. 장면 분위기가 크게 바뀔 때(번쩍임 등) 다시 부르면 그때부터 새 색을 쓴다
   function palette(samples) {
+    for (const z of zones) {
+      ink255(z, zones.length > 1 ? samples.map(s => column(s, z)) : samples);
+      if (started) z.local = true;
+      z.fresh = true;
+    }
+  }
+  function ink255(z, samples) {
     const colors = pickColors(samples);
-    table = Buffer.alloc(768);
-    colors.forEach((c, i) => table.set(c, i * 3));
-    look = new Int16Array(1 << 18).fill(-1);
-    near = finder(colors);
-    dist = new Float32Array(65536).fill(Infinity);
+    z.table = Buffer.alloc(768);
+    colors.forEach((c, i) => z.table.set(c, i * 3));
+    z.look = new Int16Array(1 << 18).fill(-1);
+    z.near = finder(colors);
+    z.dist = new Float32Array(65536).fill(Infinity);
     colors.forEach((a, i) => {
       const dark = 1 + 4 * Math.max(0, 1 - (a[0] * 0.3 + a[1] * 0.59 + a[2] * 0.11) / 90); // 어두운 바탕에서는 조금만 달라도 잡티로 보여 엄하게 잰다
-      colors.forEach((b, j) => { dist[j << 8 | i] = dark * ((a[0] - b[0]) ** 2 * WEIGHT[0] + (a[1] - b[1]) ** 2 * WEIGHT[1] + (a[2] - b[2]) ** 2 * WEIGHT[2]); });
+      colors.forEach((b, j) => { z.dist[j << 8 | i] = dark * ((a[0] - b[0]) ** 2 * WEIGHT[0] + (a[1] - b[1]) ** 2 * WEIGHT[1] + (a[2] - b[2]) ** 2 * WEIGHT[2]); });
     });
-    if (started) local = true;
-    fresh = true;
+  }
+  function column(rgb, { from, to }) {
+    const bw = to - from, part = Buffer.allocUnsafe(bw * h * 3);
+    for (let y = 0; y < h; y++) rgb.copy(part, y * bw * 3, (y * w + from) * 3, (y * w + to) * 3);
+    return part;
   }
 
-  function add(rgb, ms) {
-    if (!table) palette([rgb]);
-    if (!started) {
-      started = true;
-      out.put(Buffer.from('GIF89a', 'latin1')); out.word(w); out.word(h); out.byte(0xf7); out.byte(0); out.byte(0); out.put(table);
-    }
+  // 구역에서 앞 장면과 달라진 칸을 ink 에 적고, 그 칸들을 둘러싼 네모를 돌려준다(없으면 null)
+  function changed(rgb, { from, to, look, near, dist, fresh }) {
     let x0 = w, x1 = -1, y0 = h, y1 = -1;
-    for (let y = 0, i = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, i++, o += 3) {
+    for (let y = 0; y < h; y++) for (let x = from, i = y * w + from, o = i * 3; x < to; x++, i++, o += 3) {
       const k = fine(rgb[o], rgb[o + 1], rgb[o + 2]);
       let c = look[k];
       if (c < 0) c = look[k] = near(rgb[o], rgb[o + 1], rgb[o + 2]);
@@ -158,16 +170,33 @@ function createGif(w, h, { lossy = 0 } = {}) {
       ink[i] = c;
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y;
     }
-    const delay = Math.max(2, Math.round(ms / 10));
-    if (x1 < 0) { last += delay; out.patch(delayAt, Math.min(65535, last)); return; } // 바뀐 것이 없으면 앞 장면을 더 오래 보여 준다
-    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, part = new Uint8Array(bw * bh);
+    return x1 < 0 ? null : { x0, y0, bw: x1 - x0 + 1, bh: y1 - y0 + 1 };
+  }
+  function put(z, { x0, y0, bw, bh }, delay) {
+    const part = new Uint8Array(bw * bh);
     for (let y = 0; y < bh; y++) part.set(ink.subarray((y0 + y) * w + x0, (y0 + y) * w + x0 + bw), y * bw);
     out.put([0x21, 0xf9, 4, 0x05]); delayAt = out.at(); out.word(delay); out.byte(CLEAR_INK); out.byte(0);
-    out.byte(0x2c); out.word(x0); out.word(y0); out.word(bw); out.word(bh); out.byte(local ? 0x87 : 0);
-    if (local) out.put(table);
-    lzw(out, part, part.length, dist, lossy);
+    out.byte(0x2c); out.word(x0); out.word(y0); out.word(bw); out.word(bh); out.byte(z.local ? 0x87 : 0);
+    if (z.local) out.put(z.table);
+    lzw(out, part, part.length, z.dist, lossy);
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const c = part[y * bw + x]; if (c !== CLEAR_INK) shown[(y0 + y) * w + x0 + x] = c; } // 갈음한 색까지 그대로 기억해 다음 장면과 견준다
-    last = delay; fresh = false;
+    last = delay; z.fresh = false;
+  }
+
+  function add(rgb, ms) {
+    if (!zones[0].table) palette([rgb]);
+    if (!started) {
+      started = true;
+      const whole = cuts.length ? zoneOf(0, w, false) : zones[0];
+      if (cuts.length) ink255(whole, [rgb]);
+      out.put(Buffer.from('GIF89a', 'latin1')); out.word(w); out.word(h); out.byte(0xf7); out.byte(0); out.byte(0); out.put(whole.table);
+      if (cuts.length) { put(whole, changed(rgb, whole), GAP); owed = GAP; }
+    }
+    const moved = zones.map(z => [z, changed(rgb, z)]).filter(([, box]) => box), want = Math.max(GAP, Math.round(ms / 10));
+    if (!moved.length) { last += want; out.patch(delayAt, Math.min(65535, last)); return; } // 바뀐 것이 없으면 앞 장면을 더 오래 보여 준다
+    const rest = Math.max(GAP, want - owed - GAP * (moved.length - 1)); // 나눠 담느라 늦어진 만큼은 다음 장면에서 줄인다
+    owed += rest + GAP * (moved.length - 1) - want;
+    moved.forEach(([z, box], i) => put(z, box, i === moved.length - 1 ? rest : GAP));
   }
 
   function done(hold = HOLD_MS) {

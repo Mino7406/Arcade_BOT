@@ -24,7 +24,7 @@ function createDecor(p, fonts) {
   const text = (s, x, y, { font = 'extra', ...o } = {}) => p.text(fonts[font], String(s), x, y, { size: 24, color: INK.text, ...o });
   const SHADOW = [[0, 6, 0.16], [0, 3, 0.4], [-3, 3, 0.12], [3, 3, 0.12], [-2, 1, 0.16], [2, 1, 0.16], [0, -2, 0.12]];
   // 그림 위에서도 읽히게 부드러운 그림자를 깐 글자
-  const soft = (s, x, y, o = {}) => { for (const [dx, dy, alpha] of SHADOW) text(s, x + dx, y + dy, { ...o, color: '#000000', alpha, under: true }); text(s, x, y, o); };
+  const soft = (s, x, y, o = {}) => { for (const [dx, dy, a] of SHADOW) text(s, x + dx, y + dy, { ...o, color: '#000000', alpha: a * (o.alpha ?? 1), under: true }); text(s, x, y, o); };
   const width = (s, size, font = 'extra') => p.textWidth(fonts[font], String(s), size);
   // 글자를 min 크기까지 줄여도 폭 wide 를 넘는 이름은 끝을 줄임표로 바꾼다
   const fit = (s, wide, min) => {
@@ -144,7 +144,7 @@ function createDecor(p, fonts) {
     else { grad([disc(cx, cy, d / 2)], [[0, mix(tint, '#ffffff', 0.12)], [1, mix(tint, '#000000', 0.35)]], cy - d / 2, cy + d / 2); text(letter, cx, cy, { size: d * 0.48, maxWidth: d * 0.6 }); }
     grad([disc(cx, cy, d / 2 + 2), Painter.reversed(disc(cx, cy, d / 2 - 1))], [[0, '#ffffff', 0.7], [1, '#ffffff', 0.2]], cy - d / 2, cy + d / 2);
   }
-  // 금속 테두리를 두른 세로 카드. 아래쪽은 글자를 놓을 수 있게 어두워진다. first 면 금테에 빛이 나고 왕관을 쓴다
+  // 금속 테두리를 두른 세로 카드. 아래쪽은 글자를 놓을 수 있게 어두워진다. first 면 금테에 빛이 난다
   function card(x, y, w, h, { file, art, tint, color, first = false, letter, shade = 0.5 }) {
     const shape = [box(x, y, w, h, 20)], mid = x + w / 2;
     glow(x, y, w, h, 20, 32, '#000000', 0.6, 9);
@@ -155,7 +155,11 @@ function createDecor(p, fonts) {
     frame(x, y, w, h, 20, 5, metal(first ? METAL.gold : color));
     frame(x + 9, y + 9, w - 18, h - 18, 12, 1.5, [[0, '#ffffff', 0.45], [0.5, '#ffffff', 0.08], [1, '#ffffff', 0.3]]);
     grad([[x + w * 0.52, y + 5, x + w * 0.86, y + 5, x + w * 0.3, y + h * 0.62, x + 5, y + h * 0.62, x + 5, y + h * 0.56]], [[0, '#ffffff', 0.1], [1, '#ffffff', 0]], y, y + h * 0.6); // 비스듬히 비치는 빛
-    if (first) { glow(mid - 14, y - 12, 28, 18, 9, 26, '#ffcf5c', 0.5); crown(mid, y - 6, 27); }
+  }
+  // 카드 위에 얹는 왕관. (mid, y): 카드 윗변의 가운데
+  function wear(mid, y) {
+    glow(mid - 14, y - 12, 28, 18, 9, 26, '#ffcf5c', 0.5);
+    crown(mid, y - 6, 27);
   }
   // 어두운 유리 같은 판
   function glass(x, y, w, h) {
@@ -164,22 +168,27 @@ function createDecor(p, fonts) {
     frame(x, y, w, h, 22, 1.5, [[0, '#ffffff', 0.28], [0.5, '#ffffff', 0.06], [1, '#ffffff', 0.18]]);
   }
 
-  return { p, text, soft, width, fit, grad, glow, frame, picture, emblem, scene, sparkle, streak, crown, plate, medal, portrait, card, glass };
+  return { p, text, soft, width, fit, grad, glow, frame, picture, emblem, scene, sparkle, streak, crown, plate, medal, portrait, card, wear, glass };
 }
 
+// 그림판과 폰트를 쥔 도구 묶음. 한 벌만 만들어 여러 그림이 같이 쓴다
+let decor = null;
+function decorTools() {
+  if (!decor) {
+    const [extra, semi, more] = ['Pretendard-ExtraBold.ttf', 'Pretendard-SemiBold.ttf', 'NanumGothic-Bold.ttf'].map(f => loadFont(path.join(FONT_DIR, f)));
+    extra.fallback = semi.fallback = more; // 한자처럼 Pretendard 에 없는 글자
+    decor = createDecor(sharedPainter(W, H, SCALE), { extra, semi });
+  }
+  return decor;
+}
 // draw(장식, view) 로 그림 한 장을 만드는 함수를 돌려준다. 폰트를 못 읽거나 그리다 실패하면 null(부른 쪽이 글자로 대신한다).
 function decorRenderer(name, draw) {
-  let decor = null;
   return function render(view) {
     try {
-      if (!decor) {
-        const [extra, semi, more] = ['Pretendard-ExtraBold.ttf', 'Pretendard-SemiBold.ttf', 'NanumGothic-Bold.ttf'].map(f => loadFont(path.join(FONT_DIR, f)));
-        extra.fallback = semi.fallback = more; // 한자처럼 Pretendard 에 없는 글자
-        decor = createDecor(sharedPainter(W, H, SCALE), { extra, semi });
-      }
-      decor.p.clear(INK.bg);
-      draw(decor, view);
-      return decor.p.png({ width: W, height: H, smooth: true });
+      const d = decorTools();
+      d.p.clear(INK.bg);
+      draw(d, view);
+      return d.p.png({ width: W, height: H, smooth: true });
     } catch (err) {
       console.error(`${name} 그림 그리기 실패:`, err);
       return null;
@@ -187,4 +196,4 @@ function decorRenderer(name, draw) {
   };
 }
 
-module.exports = { decorRenderer, W, H, INK, METAL, GOLD, WHITE, mix, smooth };
+module.exports = { decorRenderer, decorTools, W, H, INK, METAL, GOLD, WHITE, mix, smooth };

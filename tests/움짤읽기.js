@@ -1,6 +1,7 @@
 // 움짤읽기.js — 테스트가 만든 GIF 를 장면마다 RGB 로 되읽는다(규격대로 읽어, 만든 쪽의 실수를 잡는다).
-// readGif(buf) → { w, h, loops(반복 표시가 있는지), frames: [{ rgb, ms, x, y, w, h, colors }] }
-function readGif(buf) {
+// readGif(buf) → { w, h, loops(반복 표시가 있는지), frames: [{ rgb, ms, x, y, w, h, table }] }
+// 장면이 수백 장인 그림은 readGif(buf, each) 로 읽는다: 장면마다 each({ rgb, ms, … }, 번호) 를 부르고 rgb 를 쌓아 두지 않는다(rgb 는 그때만 쓸 수 있다).
+function readGif(buf, each) {
   if (buf.toString('latin1', 0, 6) !== 'GIF89a') throw new Error('GIF 가 아님');
   const w = buf.readUInt16LE(6), h = buf.readUInt16LE(8), screen = Buffer.alloc(w * h * 3), frames = [];
   let off = 13, globalTable = null, loops = false, ctl = { ms: 0, clear: -1, dispose: 0 };
@@ -25,7 +26,9 @@ function readGif(buf) {
       const ink = unpack(Buffer.concat(parts), min, fw * fh);
       for (let i = 0; i < ink.length; i++) if (ink[i] !== ctl.clear) table.copy(screen, ((y + Math.floor(i / fw)) * w + x + i % fw) * 3, ink[i] * 3, ink[i] * 3 + 3);
       if (ctl.dispose !== 1) throw new Error('앞 장면을 남겨 두지 않음');
-      frames.push({ rgb: Buffer.from(screen), ms: ctl.ms, x, y, w: fw, h: fh, table });
+      const frame = { ms: ctl.ms, x, y, w: fw, h: fh, table };
+      if (each) each({ ...frame, rgb: screen }, frames.length); else frame.rgb = Buffer.from(screen);
+      frames.push(frame);
     } else throw new Error(`모르는 조각 ${kind} (${off - 1})`);
   }
   if (off !== buf.length) throw new Error('끝 뒤에 남은 자료가 있음');

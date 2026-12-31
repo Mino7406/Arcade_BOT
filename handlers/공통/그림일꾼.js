@@ -1,4 +1,4 @@
-// 그림일꾼.js — 전적·레이드·주간 결산 그림과 맵 추첨·룰렛·레이드 턴 연출을 별도 스레드에서 그린다. 한 장에 0.1~0.3초(움직이는 그림은 몇 초)씩 걸리는 순수 계산이라,
+// 그림일꾼.js — 전적·레이드·주간 결산 그림과 맵 추첨·룰렛·레이드 턴·전적 비교 연출을 별도 스레드에서 그린다. 한 장에 0.1~0.3초(움직이는 그림은 몇 초)씩 걸리는 순수 계산이라,
 // 봇 스레드에서 그리면 그동안 다른 버튼·명령이 모두 멈춘다.
 //
 // 쓰는 법: const png = await paint('lol', view)
@@ -20,6 +20,7 @@ const PAINTERS = {
   er: view => require('../전적/이리그림').renderEr(view),
   ow: view => require('../전적/오버그림').renderOw(view),
   compare: view => require('../전적/비교그림').renderCompare(view),
+  compareSpin: view => require('../전적/비교연출').spin(view),
   weekly: view => require('../레벨/주간그림').renderWeekly(view),
   mapSpin: (game, plan) => require('../매치/맵연출').spin(game, plan),
   slotSpin: view => require('../게임/룰렛연출').spin(view),
@@ -29,7 +30,7 @@ const PAINTERS = {
   raidTurn: r => require('../레이드/턴연출').turn(restoreMonsters(r)),
 };
 const isRaid = kind => kind.startsWith('raid');
-const MOVING = new Set(['mapSpin', 'slotSpin', 'raidTurn']);
+const MOVING = new Set(['mapSpin', 'slotSpin', 'raidTurn', 'compareSpin']);
 const MOVING_WAIT = 4;             // 한 일꾼에 이만큼 밀려 있으면 움직이는 그림은 받지 않는다(기다리다 연출이 너무 늦어진다)
 
 // ── 레이드 자료 ── 그림이 읽는 값만 추린다(메시지·타이머는 넘길 수 없다). 몬스터는 함수가 들어 있을 수 있어 id 만 보낸다.
