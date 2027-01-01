@@ -9,6 +9,7 @@
 //   record:pick         — 다른 사람 전적의 멤버 선택 메뉴
 //   record:char:<닉네임> — 메이플 캐릭터가 여럿일 때 고르는 버튼
 //   record:link / record:link_modal — 계정 연결 모달 열기 / 제출
+//   record:link:<게임,게임> / record:link_modal:again — 연결하지 못한 게임만 다시 입력하는 모달 열기 / 제출
 //   record:find / record:find_modal — 닉네임으로 검색 모달 열기 / 제출
 //   record:vs… · record:duel… — 전적 대결(대결.js)
 //   record:home         — 처음 선택 카드로
@@ -175,6 +176,8 @@ function createRecordHandlers({
     }
     return ownerId === i.user?.id ? requesterOf(i) : (nameOnCard(i) ?? requesterOf(i));
   }
+  // 연결하지 못한 칸에 적었던 글자(유저 id → { 게임 id: 글자 }). [다시 입력]이 그대로 채워 준다. 봇이 다시 켜져 비었으면 빈칸으로 열린다.
+  const failedInputs = new Map();
   const button = (id, label, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
   // 탭 버튼들을 정해 둔 줄 배치(game.rows)대로 만든다. 조회 키(key)를 customId 에 담는다. 결과 이미지가 있을 때만 붙는다.
   const tabRow = (game, key, current, locked = false) => game.rows.map(keys => new ActionRowBuilder().addComponents(keys.map(t =>
@@ -277,9 +280,13 @@ function createRecordHandlers({
 
     if (action === 'link' || action === 'find') {
       const [title, skip] = action === 'link' ? ['게임 계정 연결', '연결 안 함'] : ['닉네임으로 전적 검색', '조회 안 함'];
-      return interaction.showModal(new ModalBuilder().setCustomId(`record:${action}_modal`).setTitle(title)
-        .addLabelComponents(GAMES.map(g => new LabelBuilder().setLabel(`${g.name} ${g.nameLabel} (비워두면 ${skip})`).setTextInputComponent(
-          new TextInputBuilder().setCustomId(g.id).setStyle(TextInputStyle.Short).setPlaceholder(g.placeholder).setRequired(false).setMaxLength(g.max)))));
+      const again = parts[2]?.split(','), typed = (again && failedInputs.get(interaction.user.id)) ?? {}; // 다시 입력이면 연결하지 못한 게임만
+      return interaction.showModal(new ModalBuilder().setCustomId(`record:${action}_modal${again ? ':again' : ''}`).setTitle(title)
+        .addLabelComponents(GAMES.filter(g => !again || again.includes(g.id)).map(g => {
+          const input = new TextInputBuilder().setCustomId(g.id).setStyle(TextInputStyle.Short).setPlaceholder(g.placeholder).setRequired(false).setMaxLength(g.max);
+          if (typed[g.id]) input.setValue(typed[g.id]);
+          return new LabelBuilder().setLabel(`${g.name} ${g.nameLabel} (비워두면 ${skip})`).setTextInputComponent(input);
+        })));
     }
 
     if (action === 'home') return interaction.update(selectCard(interaction, null, false));
@@ -339,8 +346,8 @@ function createRecordHandlers({
     }
   }
 
-  // 모달에 적은 것 중 채운 칸만: [{ game, id }] (형식이 틀리면 id 가 null)
-  const readInputs = interaction => GAMES.map(game => ({ game, text: interaction.fields.getTextInputValue(game.id).trim() })).filter(x => x.text).map(({ game, text }) => ({ game, id: game.parse(text) }));
+  // 모달에 적은 것 중 채운 칸만: [{ game, text, id }] (형식이 틀리면 id 가 null). 다시 입력 모달에는 없는 칸이 있다
+  const readInputs = ({ fields }) => GAMES.filter(g => fields.fields?.has(g.id) !== false).map(game => ({ game, text: fields.getTextInputValue(game.id).trim() })).filter(x => x.text).map(x => ({ ...x, id: x.game.parse(x.text) }));
   const hintLines = inputs => inputs.filter(x => !x.id).map(x => problemLine(x.game.name, x.game.hint));
 
   // 닉네임으로 검색 모달 제출: 채운 게임의 전적을 이름으로 조회해 채널에 올린다(연결 불필요).
@@ -359,28 +366,39 @@ function createRecordHandlers({
     return interaction.deleteReply().catch(() => {}); // 올라갔으니 안내 메시지는 지운다
   }
 
-  // 계정 연결 모달 제출: 입력한 계정이 실제로 있는지 확인하고, 하나라도 틀리면 아무것도 저장하지 않는다.
+  // 계정 연결 모달 제출: 입력한 계정이 실제로 있는지 확인해 확인된 것은 바로 저장하고, 안 된 것만 이유와 [다시 입력] 버튼을 보여 준다.
   async function handleRecordModal(interaction) {
     const blocked = blockedCard(interaction, interaction.customId === 'record:find_modal' ? searchHere : eitherHere);
     if (blocked) return interaction.reply(blocked);
-    await interaction.deferReply({ flags: EPHEMERAL });
+    if (interaction.customId === 'record:link_modal:again') await interaction.update(info({ color: 'info', header: `${movingEmoji('loading', '⏳')} 계정을 확인하는 중이에요`, sub: '계정 연결' }, false)); // 실패 카드를 그 자리에서 바꾼다
+    else await interaction.deferReply({ flags: EPHEMERAL });
     if (interaction.customId === 'record:find_modal') return handleFind(interaction);
     const inputs = readInputs(interaction);
     if (!inputs.length) return interaction.editReply(info({ header: '✏️ 입력이 필요해요', sub: '계정 연결', lines: ['연결할 게임을 하나 이상 입력해 주세요.'] }, false));
-    const results = await Promise.all(inputs.map(async ({ game, id }) => {
-      if (!id) return { game, error: problemLine(game.name, game.hint) };
+    const results = await Promise.all(inputs.map(async ({ game, text, id }) => {
+      if (!id) return { game, text, error: problemLine(game.name, game.hint) };
       try {
         return { game, account: await verifiers[game.id](id.name, id.tag) };
       } catch (err) {
-        return { game, error: problemLine(game.name, verifyErrorText(err)) };
+        return { game, text, error: problemLine(game.name, verifyErrorText(err)) };
       }
     }));
-    const problems = results.map(x => x.error).filter(Boolean);
-    if (problems.length) return interaction.editReply(info({ color: 'err', header: '❌ 연결하지 않았어요', sub: '계정 연결', lines: problems, footer: '입력한 계정이 모두 확인돼야 연결돼요' }, false));
-    setLinked(interaction.user.id, Object.fromEntries(results.map(({ game, account }) => [game.id, game.linked(account)])));
-    save();
-    const lines = results.map(({ game, account }) => `${gameTag(game)} **${game.name}** · ${game.show(account)}`);
-    return interaction.editReply(info({ color: 'ok', header: '✅ 계정을 연결했어요', sub: '계정 연결', lines, footer: '이제 /전적에서 이름 없이 바로 볼 수 있어요' }, false));
+    const linked = results.filter(x => !x.error), failed = results.filter(x => x.error), userId = interaction.user.id;
+    if (linked.length) {
+      setLinked(userId, Object.fromEntries(linked.map(({ game, account }) => [game.id, game.linked(account)])));
+      save();
+    }
+    const lines = linked.map(({ game, account }) => `${gameTag(game)} **${game.name}** · ${game.show(account)}`);
+    if (!failed.length) {
+      failedInputs.delete(userId);
+      return interaction.editReply(info({ color: 'ok', header: '✅ 계정을 연결했어요', sub: '계정 연결', lines, footer: '이제 /전적에서 이름 없이 바로 볼 수 있어요' }, false));
+    }
+    failedInputs.set(userId, Object.fromEntries(failed.map(x => [x.game.id, x.text])));
+    const retry = button(`record:link:${failed.map(x => x.game.id).join(',')}`, '다시 입력', ButtonStyle.Primary).setEmoji('✏️');
+    return interaction.editReply(info({
+      ...(linked.length ? { color: 'warn', header: '⚠️ 일부만 연결했어요', footer: '연결된 계정은 저장됐어요. 안 된 것만 다시 입력해 주세요' } : { color: 'err', header: '❌ 연결하지 못했어요' }),
+      sub: '계정 연결', lines: [lines.map(line => `✅ ${line}`).join('\n'), ...failed.map(x => `❌ ${x.error}`)], rows: [new ActionRowBuilder().addComponents(retry)],
+    }, false));
   }
 
   return { startRecordCommand, handleRecordSelect, handleRecordButton, handleRecordModal };

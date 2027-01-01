@@ -2,7 +2,7 @@
 const assert = require('assert');
 const path = require('path');
 const root = path.join(__dirname, '..', '..');
-const { MessageFlags } = require('discord.js');
+const { MessageFlags, ModalSubmitFields } = require('discord.js');
 const { createRecordHandlers } = require(path.join(root, 'handlers', '전적', 'index.js'));
 const { ensureRecordEmojis } = require(path.join(root, 'handlers', '전적', '이모지.js'));
 const { RiotError } = require(path.join(root, 'handlers', '전적', '리오트.js'));
@@ -440,14 +440,38 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   assert.ok(first(i, 'deferReply')[0] && textOf(first(i, 'editReply')[1]).includes('연결'));
   const doneText = textOf(first(i, 'editReply')[1]);
   assert.ok(doneText.includes('계정을 연결했어요') && doneText.includes('Mino#KR1'), '연결 성공 카드');
-  // 롤 유효 + 발로란트 없는 계정 → 아무것도 저장 안 함, 발로란트 쪽 문구
+  // 롤 유효 + 발로란트 없는 계정 → 롤은 저장하고 발로란트만 이유를 알린다
   ctx = setup({ verifyVal: async () => { throw new RiotError('not_found', 404); } });
   i = fakeInteraction({ customId: 'record:link_modal', fieldValues: { lol: 'Mino#KR1', valorant: 'Ghost abc#KR1' } });
   await ctx.handlers.handleRecordModal(i);
-  assert.deepStrictEqual(ctx.saved.links, []);
+  assert.deepStrictEqual(ctx.saved.links, [['U1', { lol: { puuid: 'PUUID-Mino', name: 'Mino', tag: 'KR1' } }]], '하나가 틀려도 확인된 계정은 저장한다');
+  assert.strictEqual(ctx.saved.saves, 1);
   const failText = textOf(first(i, 'editReply')[1]);
+  assert.ok(failText.includes('일부만 연결했어요') && failText.includes('**롤** · Mino#KR1'), failText);
   assert.ok(failText.includes('발로란트') && failText.includes('찾을 수 없'), failText);
   assert.ok(failText.includes('**발로란트**' + String.fromCharCode(92) + 'n'), '게임 이름 다음에 줄바꿈(카드 JSON 에서는 줄바꿈이 백슬래시 n 으로 보인다): ' + failText);
+  // [다시 입력]: 틀린 칸만, 적었던 글자가 그대로 든 모달이 열린다
+  assert.deepStrictEqual(idsOf(first(i, 'editReply')[1]), ['record:link:valorant']);
+  const again = async (over = {}) => { const x = fakeInteraction({ customId: 'record:link:valorant', ...over }); await ctx.handlers.handleRecordButton(x); return first(x, 'showModal')[1].toJSON(); };
+  let retry = await again();
+  assert.strictEqual(retry.custom_id, 'record:link_modal:again');
+  assert.deepStrictEqual(retry.components.map(f => [f.component.custom_id, f.component.value]), [['valorant', 'Ghost abc#KR1']]);
+  retry = await again({ user: { id: 'U2' } });
+  assert.deepStrictEqual(retry.components.map(f => [f.component.custom_id, f.component.value]), [['valorant', undefined]], '남이 적은 글자는 보이지 않는다');
+  // 그 모달을 내면(없는 칸은 건너뛰고) 새 메시지를 더 만들지 않고 실패 카드가 결과로 바뀐다
+  const realFields = values => new ModalSubmitFields(Object.entries(values).map(([customId, value]) => ({ type: 18, component: { type: 4, customId, value } })));
+  ctx.saved.links.length = 0;
+  i = fakeInteraction({ customId: 'record:link_modal:again', fields: realFields({ valorant: 'Ghost abd#KR1' }) });
+  await ctx.handlers.handleRecordModal(i);
+  assert.deepStrictEqual(i.calls.map(c => c[0]), ['update', 'editReply']);
+  assert.ok(textOf(first(i, 'update')[1]).includes('확인하는 중'));
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('연결하지 못했어요') && !ctx.saved.links.length);
+  assert.strictEqual((await again()).components[0].component.value, 'Ghost abd#KR1', '또 틀리면 마지막에 적은 글자');
+  ctx = setup();
+  i = fakeInteraction({ customId: 'record:link_modal:again', fields: realFields({ valorant: 'Ghost abe#KR1' }) });
+  await ctx.handlers.handleRecordModal(i);
+  assert.deepStrictEqual(ctx.saved.links, [['U1', { valorant: { name: 'Ghost abe', tag: 'KR1', region: 'kr' } }]]);
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('계정을 연결했어요') && !idsOf(first(i, 'editReply')[1]).length);
   // 둘 다 빔 / 형식 오류
   ctx = setup();
   i = fakeInteraction({ customId: 'record:link_modal', fieldValues: {} });
@@ -457,6 +481,16 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   await ctx.handlers.handleRecordModal(i);
   assert.ok(textOf(first(i, 'editReply')[1]).includes('이름#태그'));
   assert.deepStrictEqual(ctx.saved.links, []);
+  assert.strictEqual(ctx.saved.saves, 0, '저장할 것이 없으면 저장하지 않는다');
+  // 다섯 칸 가운데 형식이 틀린 것·없는 계정이 섞여도 나머지는 저장한다
+  ctx = setup({ verifyOw: async () => { throw new OwError('hidden'); } });
+  i = fakeInteraction({ customId: 'record:link_modal', fieldValues: { lol: 'nohash', valorant: 'Mino#KR1', ow: 'runner#1234', er: 'mino', maple: 'mino' } });
+  await ctx.handlers.handleRecordModal(i);
+  assert.deepStrictEqual(Object.keys(ctx.saved.links[0][1]), ['valorant', 'er', 'maple']);
+  assert.deepStrictEqual(idsOf(first(i, 'editReply')[1]), ['record:link:lol,ow']);
+  i = fakeInteraction({ customId: 'record:link:lol,ow' });
+  await ctx.handlers.handleRecordButton(i);
+  assert.deepStrictEqual(first(i, 'showModal')[1].toJSON().components.map(f => [f.component.custom_id, f.component.value]), [['lol', 'nohash'], ['ow', 'runner#1234']]);
 
   // ── 오버워치: 배틀태그로 연결·조회·검색, 탭 4개 ──
   ctx = setup({ linked: { U1: { ow: { name: '아케이드', tag: '31618' } } } });
@@ -537,11 +571,12 @@ const tabButtons = (p, game) => { const out = []; (function walk(x) { if (x?.cus
   await ctx.handlers.handleRecordModal(i);
   assert.deepStrictEqual(ctx.saved.links, [['U1', { er: { name: 'MINO' } }]]);
   assert.ok(textOf(first(i, 'editReply')[1]).includes('**이터널 리턴** · MINO'));
-  // 없는 닉네임이면 같이 적은 롤도 저장하지 않는다. #태그를 붙이면 형식 안내
+  // 없는 닉네임이어도 같이 적은 롤은 저장한다. #태그를 붙이면 형식 안내
   ctx = setup({ verifyEr: async () => { throw new ErError('not_found', 404); } });
   i = fakeInteraction({ customId: 'record:link_modal', fieldValues: { lol: 'Mino#KR1', er: 'ghost' } });
   await ctx.handlers.handleRecordModal(i);
-  assert.ok(textOf(first(i, 'editReply')[1]).includes('그 닉네임을 찾을 수 없어요') && !ctx.saved.links.length);
+  assert.ok(textOf(first(i, 'editReply')[1]).includes('그 닉네임을 찾을 수 없어요'));
+  assert.deepStrictEqual(Object.keys(ctx.saved.links[0][1]), ['lol']);
   for (const customId of ['record:link_modal', 'record:find_modal']) {
     ctx = setup();
     i = fakeInteraction({ customId, fieldValues: { er: 'Mino#KR1' } });
