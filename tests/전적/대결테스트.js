@@ -6,6 +6,7 @@ const { MessageFlags } = require('discord.js');
 const load = name => require(path.join(root, 'handlers', '전적', name));
 const { createRecordHandlers } = load('index.js');
 const { createDuelRules } = load('대결규칙.js');
+const { RiotError } = load('리오트.js');
 const { summarize } = load('집계.js');
 const { playMs } = load('비교연출.js');
 
@@ -28,12 +29,13 @@ function open({ spin = Buffer.alloc(300_000), lookup, png = Buffer.from('png'), 
   const xp = { isMinigameXpFrozen: () => !!t.frozen, isRaidXpFrozen: () => false, isUserXpFrozen: () => false, isExcludedGuild: () => false, isLevelsLoaded: () => true, applyXp: (g, id, n) => { t.given.push([id, n]); return { leveledUp: !!t.levelUp, newLevel: 5 }; } };
   t.handlers = createRecordHandlers({
     owners: { get() {}, set() {}, del() {} }, canUse: () => true, canUseHere: (g, c) => g === 'TEST' || c === 'MAIN' || c === 'CHAT', canCompareHere: (g, c) => g === 'TEST' || c === 'PLAY' || c === 'CHAT',
-    getLinked: id => t.links[id] ?? ({ U1: { ...acc('나'), er: { name: '나' } }, U2: acc('너'), U3: acc('새내기'), U4: {}, U5: acc('비김'), U6: acc('입문') })[id] ?? null, setLinked() {}, save() {},
+    getLinked: id => t.links[id] ?? ({ U1: { ...acc('나'), er: { name: '나' } }, U2: acc('너'), U3: acc('새내기'), U4: {}, U5: acc('비김'), U6: acc('입문') })[id] ?? null, setLinked: (id, v) => { t.links[id] = { ...t.links[id], ...v }; }, save() {},
+    verifyLol: async (name, tag) => { const puuid = `P-${name[0]}`; if (!views[puuid]) throw new RiotError('not_found', 404); return { name, tag, puuid }; },
     memberNames: async () => new Map([['U1', '하나_별'], ['U2', '둘'], ['U5', '다섯']]), // U3 · U6 은 이름을 모른다(서버를 나감)
     lol: { lookup: lookup ?? (async x => ({ ok: true, png: Buffer.from('png'), text: 't', puuid: x.puuid, view: views[x.puuid] })) },
     compare: async view => { t.view = view; return png; },
     compareSpin: async () => { t.made++; if (spin instanceof Error) throw spin; return spin; },
-    wait: ms => { t.waits.push(ms); return ms === 10 * MINUTE ? new Promise(done => { t.expire = () => { done(); return new Promise(setImmediate); }; }) : Promise.resolve(); },
+    wait: ms => { t.waits.push(ms); return ms > MINUTE ? new Promise(done => { t.expire = () => { done(); return new Promise(setImmediate); }; }) : Promise.resolve(); },
     rules: createDuelRules({ file: path.join(root, '없는파일.json'), xp, linkProblem, now: () => t.now }), announce: async (...a) => { t.announced.push(a.slice(1)); }, now: () => t.now,
   });
   // 상호작용 하나: calls 에 한 일이 순서대로 남는다. 채널에 올린 글은 t.posts 에 모인다
@@ -42,11 +44,12 @@ function open({ spin = Buffer.alloc(300_000), lookup, png = Buffer.from('png'), 
     const calls = [], note = name => async p => { calls.push([name, p]); };
     const i = {
       calls, guildId: 'G', channelId: 'PLAY', user: { id: user }, member: { displayName: `별명${user}` }, customId, client: 'CLIENT',
-      reply: note('reply'), update: note('update'), deferUpdate: note('deferUpdate'), editReply: note('editReply'), deleteReply: note('deleteReply'), showModal: note('showModal'),
+      reply: note('reply'), update: async p => { calls.push(['update', p]); i.replied = true; }, deferUpdate: async () => { calls.push(['deferUpdate']); i.deferred = true; }, deferReply: note('deferReply'), followUp: note('followUp'),
+      editReply: note('editReply'), deleteReply: note('deleteReply'), showModal: note('showModal'), ...(over.typed !== undefined && { fields: { getTextInputValue: id => (id === 'lol' ? over.typed : '') } }),
       channel: { send: async p => { if (t.noSend) throw new Error('권한 없음'); calls.push(['send', p]); const m = { id: `M${t.nextId++}`, createdTimestamp: t.now, payload: p, edits: [], edit: async q => { if (t.gone) throw new Error('지워진 글'); calls.push(['edit', q]); m.edits.push(q); } }; t.posts.push(m); return m; } },
       ...over,
     };
-    if (!customId) await t.handlers.startRecordCommand(i); else if (over.values) await t.handlers.handleRecordSelect(i); else await t.handlers.handleRecordButton(i);
+    if (!customId) await t.handlers.startRecordCommand(i); else if (over.values) await t.handlers.handleRecordSelect(i); else if (over.typed !== undefined) await t.handlers.handleRecordModal(i); else await t.handlers.handleRecordButton(i);
     i.steps = calls.map(c => c[0]); i.last = calls.at(-1)?.[1]; i.get = name => calls.find(c => c[0] === name)?.[1];
     return i;
   };
@@ -84,12 +87,16 @@ function open({ spin = Buffer.alloc(300_000), lookup, png = Buffer.from('png'), 
 
   // ── 상대 고르기 ──
   let card = await t.pick(['U2']);
-  assert.deepStrictEqual(gamesOf(card), { lol: true, val: false, ow: false, er: false }, '둘 다 연결한 게임만 켜진다');
+  assert.deepStrictEqual(gamesOf(card), { lol: true, val: true, ow: true, er: true }, '연결하지 않은 게임도 이어서 연결하면 되니 켜진다');
+  assert.ok(textOf(card).includes('나(발로란트, 오버워치) · 상대(발로란트, 오버워치, 이터널 리턴)'), '누가 무엇을 연결하지 않았는지');
   assert.ok(idsOf(card).includes('record:vs:lol:U1:U2') && textOf(card).includes('신청을 보내요'), '한 명을 고르면 나와 겨룬다');
   card = await t.pick(['U3', 'U2']);
   assert.ok(idsOf(card).includes('record:vs:lol:U3:U2') && !textOf(card).includes('신청을 보내요'), '두 명을 고르면 그 둘이 바로 겨룬다');
+  assert.deepStrictEqual(gamesOf(card), { lol: true, val: false, ow: false, er: false }, '남의 둘은 둘 다 연결한 게임만');
   assert.ok(textOf(await t.pick(['U1'])).includes('나 말고'));
-  assert.ok(textOf(await t.pick(['U4'])).includes('함께 연결해 둔 게임이 없어요'));
+  assert.ok(textOf(await t.pick(['U3', 'U4'])).includes('함께 연결해 둔 게임이 없어요'));
+  card = (await t.act('U1', 'record:vs_pick', { values: ['BOT'], users: [{ bot: true }] })).last;
+  assert.ok(textOf(card).includes('봇과는') && !Object.values(gamesOf(card)).some(Boolean), '봇에게는 신청하지 못한다');
 
   // ── 신청 → 수락 → 결과 ──
   i = await t.act('U1', 'record:vs:lol:U1:U2');
@@ -168,6 +175,101 @@ function open({ spin = Buffer.alloc(300_000), lookup, png = Buffer.from('png'), 
   assert.ok(textOf(i.last).includes('+100 XP') && again.given.length === 1);
   i = await again.press('U2', 'ok', { id: 'OLDER', createdTimestamp: again.now - 11 * MINUTE });
   assert.ok(i.steps.join() === 'update' && textOf(i.last).includes('시간이 지나') && again.given.length === 1);
+
+  // ── 연결하지 않은 상대: 신청을 받고 → 수락하면 연결 창 → 연결되면 바로 대결 ──
+  const modalOf = x => { const j = json(x.get('showModal')); return { id: j.custom_id, title: j.title, fields: j.components.map(c => [c.component.custom_id, c.component.required, c.component.value]) }; };
+  const submit = (who, kind, typed, over, pair) => t.act(who, `record:${kind}_link:lol:${pair}`, { typed, ...over });
+  t = open();
+  card = await t.pick(['U4']);
+  assert.ok(Object.values(gamesOf(card)).every(Boolean) && textOf(card).includes('상대(전부)'));
+  i = await t.act('U1', 'record:vs:lol:U1:U4');
+  m = t.posts[0];
+  assert.deepStrictEqual(i.steps, ['deferUpdate', 'send', 'deleteReply'], '연결하지 않은 상대에게도 신청이 간다');
+  assert.deepStrictEqual(idsOf(m.payload), ['ok', 'no'].map(a => `record:duel:${a}:lol:U1:U4`), '기록이 없으니 XP 없이 보기는 없다');
+  assert.ok(textOf(m.payload).includes('연결 전이에요') && !t.made);
+  assert.ok((await t.press('U1', 'ok', m, 'U1:U4')).steps.join() === 'reply', '수락은 여전히 상대만');
+  i = await t.press('U4', 'ok', m, 'U1:U4');
+  assert.deepStrictEqual(i.steps, ['showModal'], '수락하면 연결 창');
+  assert.deepStrictEqual(modalOf(i), { id: 'record:duel_link:lol:U1:U4', title: '롤 연결하고 대결 시작', fields: [['lol', true, undefined]] });
+  // 틀리면 신청은 그대로 남고, 까닭은 상대에게만, 다시 누르면 적은 글자가 그대로
+  i = await submit('U4', 'duel', '없는사람#KR1', { message: m }, 'U1:U4');
+  assert.deepStrictEqual(i.steps, ['update', 'editReply', 'followUp']);
+  assert.ok(!idsOf(i.get('update')).length && textOf(i.get('update')).includes('확인하는 중'), '확인하는 동안에는 버튼이 없다');
+  assert.deepStrictEqual(textOf(i.get('editReply')), textOf(m.payload), '신청 글이 처음 모습으로 돌아온다');
+  assert.ok(isEph(i.last) && textOf(i.last).includes('찾을 수 없') && textOf(i.last).includes('수락'));
+  assert.ok(textOf((await t.act('U1', 'record:vs:lol:U1:U2')).last).includes('기다리는 신청'), '아직 기다리는 신청이다');
+  assert.deepStrictEqual(modalOf(await t.press('U4', 'ok', m, 'U1:U4')).fields, [['lol', true, '없는사람#KR1']]);
+  assert.strictEqual(textOf((await submit('U4', 'duel', '   ', { message: m }, 'U1:U4')).last).includes('이름#태그'), true, '빈칸만 적음');
+  // 맞으면 신청 글이 그 자리에서 대결로 이어진다
+  i = await submit('U4', 'duel', '너라는사람#KR1', { message: m }, 'U1:U4');
+  assert.deepStrictEqual(i.steps, ['update', 'editReply', 'editReply', 'editReply'], '확인 중 → 준비 중 → 움직이는 그림 → 결과');
+  assert.deepStrictEqual(t.links.U4, { lol: { name: '너라는사람', tag: 'KR1', puuid: 'P-너' } });
+  assert.ok(titleOf(i.last).startsWith('## 🏆 하나') && textOf(i.last).includes('+100 XP') && t.given.length === 1);
+  assert.deepStrictEqual((await t.press('U4', 'ok', m, 'U1:U4')).steps, ['deferUpdate']);
+  await t.expire();
+  assert.ok(!m.edits.length);
+  // 그 사이 /전적에서 직접 연결했으면 연결 창 없이 바로
+  t = open(); m = await t.invite('lol', 'U1', 'U4'); t.links.U4 = acc('너');
+  assert.ok(textOf((await t.press('U4', 'ok', m, 'U1:U4')).last).includes('+100 XP'));
+  // 적는 사이 신청한 사람이 취소함: 대결은 없고 계정은 연결된다
+  t = open(); m = await t.invite('lol', 'U1', 'U4');
+  await t.press('U4', 'ok', m, 'U1:U4'); await t.press('U1', 'no', m, 'U1:U4');
+  i = await submit('U4', 'duel', '너라는사람#KR1', { message: m }, 'U1:U4');
+  assert.ok(i.steps.join() === 'deferReply,editReply' && textOf(i.last).includes('그 사이') && textOf(i.last).includes('연결해 뒀') && t.links.U4.lol && !t.given.length);
+  // 마감 직전에 수락해 적고 있으면 5분까지 기다린다
+  t = open(); m = await t.invite('lol', 'U1', 'U4');
+  t.now += 9 * MINUTE; await t.press('U4', 'ok', m, 'U1:U4');
+  t.now += MINUTE; await t.expire();
+  assert.ok(!m.edits.length && t.waits.at(-1) === 4 * MINUTE, '적는 중이면 바로 닫지 않는다');
+  t.now += MINUTE;
+  assert.ok(textOf((await submit('U4', 'duel', '너라는사람#KR1', { message: m }, 'U1:U4')).last).includes('+100 XP'));
+  t = open(); m = await t.invite('lol', 'U1', 'U4');
+  t.now += 9 * MINUTE; await t.press('U4', 'ok', m, 'U1:U4');
+  t.now += MINUTE; await t.expire(); t.now += 4 * MINUTE; await t.expire();
+  assert.ok(m.edits.length === 1 && textOf(m.edits[0]).includes('시간이 지나'), '끝내 답이 없으면 닫는다');
+  t = open(); m = await t.invite('lol', 'U1', 'U4');
+  t.now += 11 * MINUTE;
+  i = await submit('U4', 'duel', '없는사람#KR1', { message: m }, 'U1:U4');
+  assert.ok(textOf(i.get('editReply')).includes('시간이 지나') && textOf(i.last).includes('찾을 수 없'), '마감이 지난 뒤에 틀리면 신청을 닫는다');
+  assert.ok(textOf((await t.act('U1', 'record:vs:lol:U1:U2')).get('send') ?? {}).includes('신청'), '닫힌 신청은 다음 신청을 막지 않는다');
+  // 봇이 다시 켜져도 연결 창은 이어진다. 너무 늦으면 연결만 한다
+  for (const [minutes, done] of [[12, true], [16, false]]) {
+    t = open();
+    i = await submit('U4', 'duel', '너라는사람#KR1', { message: { id: 'OLD', createdTimestamp: t.now - minutes * MINUTE } }, 'U1:U4');
+    assert.ok(t.given.length === +done && t.links.U4.lol, `${minutes}분 뒤`);
+  }
+
+  // ── 내가 연결하지 않은 게임: 누르면 연결 창 → 연결되면 바로 신청 ──
+  t = open();
+  i = await t.act('U4', 'record:vs:lol:U4:U2');
+  assert.deepStrictEqual(modalOf(i), { id: 'record:vs_link:lol:U4:U2', title: '롤 연결하고 신청 보내기', fields: [['lol', true, undefined]] });
+  i = await submit('U4', 'vs', '없는사람#KR1', {}, 'U4:U2');
+  assert.ok(i.steps.join() === 'update,editReply' && textOf(i.last).includes('찾을 수 없') && idsOf(i.last).includes('record:vs:lol:U4:U2') && !t.posts.length, '틀리면 고르던 카드로');
+  i = await submit('U4', 'vs', '너라는사람#KR1', {}, 'U4:U2');
+  assert.deepStrictEqual(i.steps, ['update', 'send', 'deleteReply'], '연결되면 바로 신청이 나간다');
+  assert.deepStrictEqual(idsOf(t.posts[0].payload), ['ok', 'no', 'see'].map(a => `record:duel:${a}:lol:U4:U2`));
+  assert.ok(textOf((await t.press('U2', 'ok', t.posts[0], 'U4:U2')).last).includes('비겼어요'));
+  // 둘 다 연결하지 않았어도 이어진다
+  t = open();
+  await submit('U4', 'vs', '나라는사람#KR1', {}, 'U4:U7');
+  i = await submit('U7', 'duel', '너라는사람#KR1', { message: t.posts[0] }, 'U4:U7');
+  assert.ok(textOf(i.last).includes('+100 XP') && t.given[0][0] === 'U4');
+  // 신청할 수 없으면 연결 창보다 그 까닭이 먼저다
+  t = open({ }); t.links.U1 = { er: { name: '나' } };
+  await t.act('U1', 'record:vs:er:U1:U4');
+  i = await t.act('U1', 'record:vs:lol:U1:U2');
+  assert.ok(i.steps.join() === 'update' && textOf(i.last).includes('기다리는 신청'));
+  // XP 를 걸 수 없어 신청 없이 바로 겨룰 때: 상대가 연결한 게임만 되고, 내 연결은 이어서 한다
+  t = open(); t.frozen = true;
+  card = await t.pick(['U2'], 'U4');
+  assert.deepStrictEqual(gamesOf(card), { lol: true, val: false, ow: false, er: false });
+  assert.ok(textOf(card).includes('상대가 연결해 둔 게임만'));
+  assert.ok(textOf(await t.pick(['U4'])).includes('상대가 연결해 둔 게임이 없어요'));
+  assert.strictEqual(modalOf(await t.act('U4', 'record:vs:lol:U4:U2')).title, '롤 연결하고 대결 시작');
+  i = await submit('U4', 'vs', '나라는사람#KR1', {}, 'U4:U2');
+  assert.ok(i.steps.join() === 'update,editReply,send,deleteReply,edit' && titleOf(i.last).includes('승리') && !t.given.length);
+  i = await t.act('U4', 'record:vs_link:lol:U4:U2', { typed: '나라는사람#KR1', channelId: 'MAIN' });
+  assert.ok(i.steps.join() === 'reply' && textOf(i.last).includes('이 채널에서는'));
 
   // ── XP 를 걸 수 없는 계정이면 신청하지 않고 바로 겨룬다 ──
   t = open({ linkProblem: (id, game) => (id === 'U2' && game === 'lol' ? 'swapped' : null) });

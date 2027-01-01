@@ -434,7 +434,7 @@ async function buildScreens() {
       const { createDuelRules } = req('handlers/전적/대결규칙.js');
       const levels = { isMinigameXpFrozen: () => false, isUserXpFrozen: () => false, isExcludedGuild: () => false, isLevelsLoaded: () => true, applyXp: () => ({ leveledUp: false }) };
       const vs = createRecordHandlers({
-        canUse: () => true, canUseHere: () => false, canCompareHere: () => true, setLinked() {}, save() {}, getLinked: id => ({ lol: { name: id, tag: 'KR1', puuid: id } }), lol: { lookup: async t => ({ ok: true, png: lolPng, text: 'x', puuid: t.puuid, view: sides[t.puuid === '1' ? 0 : 1] }) },
+        canUse: () => true, canUseHere: () => false, canCompareHere: () => true, setLinked() {}, save() {}, getLinked: id => (id === '3' ? null : { lol: { name: id, tag: 'KR1', puuid: id } }), lol: { lookup: async t => ({ ok: true, png: lolPng, text: 'x', puuid: t.puuid, view: sides[t.puuid === '1' ? 0 : 1] }) },
         compare: async v => req('handlers/전적/비교그림.js').renderCompare(v), compareSpin: async () => null, // 움직이는 그림이 끝난 뒤의 모습
         rules: createDuelRules({ file: '없는파일.json', xp: levels, linkProblem: () => null }), wait: () => new Promise(() => {}), memberNames: async () => new Map([['1', '민호'], ['2', '윤수']]),
       });
@@ -444,9 +444,11 @@ async function buildScreens() {
       await vs.handleRecordButton({ ...shotBase, customId: 'record:vs:lol:1:2', deferUpdate: async () => {}, channel: { send: async p => { shots.invite = p; return { id: 'M' }; } } });
       await vs.handleRecordButton({ ...shotBase, user: { id: '2' }, customId: 'record:duel:ok:lol:1:2', message: { id: 'M', createdTimestamp: Date.now() }, editReply: take('result') });
       await vs.handleRecordButton({ ...shotBase, customId: 'record:vs:lol:1:2', channel: { send: async () => ({ edit: take('again') }) } });
+      await vs.handleRecordButton({ ...shotBase, user: { id: '2' }, customId: 'record:vs:lol:2:3', deferUpdate: async () => {}, channel: { send: async p => { shots.unlinked = p; return { id: 'N' }; } } });
       add('전적 대결', '/전적 — 놀이터에서 열린 카드 (나에게만 보임)', '한 명을 고르면 나와 겨루고, 두 명을 고르면 그 둘이 겨뤄요', shots.start);
-      add('전적 대결', '상대를 고른 뒤', '두 사람 모두 연결한 게임만 켜져요 · 누르면 채널에 신청이 올라가요', shots.pick);
+      add('전적 대결', '상대를 고른 뒤', '누르면 채널에 신청이 올라가요 · 내가 연결하지 않은 게임이면 연결 창이 먼저 떠요', shots.pick);
       add('전적 대결', '신청 (채널에 공개)', '수락은 상대만, 거절은 상대와 신청한 사람(취소), XP 없이 보기는 신청한 사람만 · 10분 동안 답이 없으면 닫혀요', shots.invite);
+      add('전적 대결', '신청 — 상대가 그 게임을 연결하지 않았을 때', '수락을 누르면 연결 창이 뜨고, 연결되면 이 글이 그대로 대결로 바뀌어요', shots.unlinked);
       add('전적 대결', '결과', '움직이는 그림이 다 재생되면 이 모습으로 바뀌고 그때 XP를 받아요', shots.result, { files: png(shots.result.files) });
       add('전적 대결', '결과 — XP를 받을 수 없을 때', '까닭을 작은 글씨로 적어요 · 신청 없이 바로 겨뤄요', shots.again, { files: png(shots.again.files) });
     }

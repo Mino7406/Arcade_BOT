@@ -554,7 +554,7 @@ client.on('interactionCreate', async (interaction) => {
         await handleRealmModal(interaction);
       } else if (interaction.customId.startsWith('realm:roster:')) {
         await handleRealmRosterModal(interaction);
-      } else if (interaction.customId.startsWith('record:link_modal') || interaction.customId === 'record:find_modal') {
+      } else if (interaction.customId.startsWith('record:')) {
         await handleRecordModal(interaction);
       } else if (interaction.customId === 'admin:db:up_modal') {
         await handleDbModal(interaction); // /관리 → DB 관리: 올린 파일 확인
