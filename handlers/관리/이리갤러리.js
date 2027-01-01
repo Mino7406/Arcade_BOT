@@ -7,8 +7,7 @@ const { htmlToText } = require('./이리글');
 const BASE = 'https://gall.dcinside.com/mgallery/board';
 const LIST_URL = `${BASE}/lists/?id=bser&page=1`;
 const viewUrl = no => `${BASE}/view/?id=bser&no=${no}`;
-// 디시는 짧은 User-Agent 에 확인 화면을 준다. 윤수봇이 쓰던 헤더 그대로.
-const HEADERS = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36', Referer: `${BASE}/lists/?id=bser` };
+const HEADERS = { Referer: `${BASE}/lists/?id=bser` }; // 디시는 디시.js 가 HTTP/2 로 읽고, 봇 이름도 거기서 밝힌다
 
 const NOTICE_RECHECK_MS = 5 * 60_000;  // 고정 글(쿠폰 모음집)은 관리자가 고쳐 쓰므로 가끔 다시 읽는다
 const READS_PER_ROUND = 6;             // 쿠폰 제목 글이 쏟아져도 한 번에 이만큼만

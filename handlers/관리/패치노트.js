@@ -23,6 +23,7 @@ const { logSystem, logErrorThrottled } = require('../공통/로그');
 const { writeJsonIfChanged } = require('../공통/저장');
 const { newsCard, kstDayText } = require('./소식카드');
 const { createErSources } = require('./이리소식');
+const { isDcUrl, dcFetch } = require('./디시');
 
 const STORE_PATH = path.join(__dirname, '..', '..', 'DB', 'patchnote.json');
 
@@ -63,7 +64,7 @@ function describeFetchError(err, url) {
 async function fetchText(url, headers = {}) {
   let res;
   try {
-    res = await fetch(url, {
+    res = await (isDcUrl(url) ? dcFetch : fetch)(url, {
       headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'ko-KR,ko;q=0.9', ...headers },
       redirect: 'follow',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
